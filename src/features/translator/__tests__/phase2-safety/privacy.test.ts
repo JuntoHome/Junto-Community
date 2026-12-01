@@ -7,6 +7,7 @@ import { createScriptedAi, type FakeAi, loadAiScript } from "../../__fixtures__/
 import { importRows, importWorkbook } from "../../__fixtures__/import-pipeline";
 import { RS_CONTACT_ROWS, RS_SAMPLE_PATH, rsSheet, SAMPLE_PATH, syntheticRow, syntheticSheet } from "../../__fixtures__/records";
 import { fullRsRecord } from "../../__fixtures__/rs-row";
+import { buildGreeting } from "../../ai/greeting";
 import { buildIntroMessage, pickIntroFields, type IntroSource } from "../../ai/intro";
 import { buildFileSummary, type FileSummary } from "../../ai/summary";
 import { BUSINESS_OWNER_BRIEF } from "../../criteria/examples";
@@ -129,6 +130,23 @@ it("privacy: interview requests never contain row data", async () => {
     }
   }
   expect(requests).toBe(3 * Object.values(AI_CONVERSATIONS).reduce((n, c) => n + c.messages.length, 0));
+});
+
+it("privacy: the chat's greeting holds only the file summary's values, and is the first turn sent", async () => {
+  const forbidden = allForbidden();
+  for (const file of files) {
+    const greeting = buildGreeting(file.summary, 14);
+    // Every name it holds is one of the summary's cities or industries.
+    const named = [...file.summary.cities, ...file.summary.industries].map(({ value }) => value).filter((value) => greeting.includes(value));
+    expect(named.length, file.name).toBeGreaterThan(0);
+    expect(leaks([greeting], forbidden), file.name).toEqual([]);
+
+    const ai = createScriptedAi(loadAiScript(AI_CONVERSATIONS.businessOwner.script));
+    const harness = createRouteHarness(ai);
+    const chat = createChatDriver(harness, file.summary);
+    await chat.send(AI_CONVERSATIONS.businessOwner.messages[0]);
+    expect(JSON.parse(harness.bodies[0]).messages[0], file.name).toEqual({ role: "assistant", content: buildGreeting(file.summary, 9) });
+  }
 });
 
 it("privacy: the current criteria never carry a value the summary doesn't hold", async () => {

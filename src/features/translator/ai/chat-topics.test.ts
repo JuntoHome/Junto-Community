@@ -6,7 +6,20 @@ import { mapRow, type SourceCell } from "../import/map-row";
 import { SYNTHETIC_MAPPING } from "../import/mappings/synthetic";
 import { normalizeRecord } from "../normalize/normalize";
 import { GREETING, type ChatItem } from "./chat-session";
-import { askedTopic, CHAT_TOPICS, isPicked, pickOption, sizeRanges, suggestionsFor, topicProgress } from "./chat-topics";
+import {
+  askedTopic,
+  asksOnlyOrFirst,
+  CHAT_TOPICS,
+  chatSuggestions,
+  isPicked,
+  pickOption,
+  scopeSuggestions,
+  sizeRanges,
+  suggestionsFor,
+  TOPIC_TEXT,
+  topicProgress,
+} from "./chat-topics";
+import { buildGreeting } from "./greeting";
 import type { FileSummary } from "./summary";
 
 const value = (text: string, count: number) => ({ value: text, count });
@@ -40,8 +53,55 @@ describe("askedTopic", () => {
     ["Anything to leave out, such as an industry?", null],
     ["Which matters more, the industry or the title?", null],
     ["Thanks. I set Phoenix as a must-have.", null],
+    // Prompt 2.0's conversational questions.
+    [buildGreeting(summary, 9), "goal"],
+    ["Happy to help. What kind of businesses are you after, customers or partners, or a job with an employer?", "goal"],
+    ["Which city should I look in: Phoenix, Tempe or Mesa? Or somewhere else?", "location"],
+    ["What role are you aiming for? Or is there one you have in mind?", "title"],
+    ["Would you like to reach the owners, or someone else?", "title"],
+    ["Should I keep it to Phoenix only, or show Phoenix businesses first and keep the rest?", "location"],
+    ["Here is the plan. Does that sound right? Or should I change something?", null],
   ])("%s", (message, topic) => {
     expect(askedTopic(message, summary)).toBe(topic);
+  });
+});
+
+describe("asksOnlyOrFirst", () => {
+  it.each([
+    ["Should I keep it to Phoenix only, or show Phoenix businesses first and keep the rest?", true],
+    ["Should I focus only on Phoenix, or include nearby cities like Mesa with lower priority?", true],
+    ["Put Fabrication first, or only Fabrication?", true],
+    ["Would you like to keep it strictly to Glendale, or include Mesa or Phoenix too?", false],
+    ["Phoenix only, or also Tempe and Mesa?", false],
+    ["Which city should I look in? Only Phoenix, or Phoenix first?", true],
+    ["Only Phoenix, or Phoenix first? Thanks for that.", true],
+    ["Only Phoenix, or Phoenix first. Now, which industry?", false],
+  ])("%s", (message, expected) => {
+    expect(asksOnlyOrFirst(message)).toBe(expected);
+  });
+});
+
+describe("chatSuggestions", () => {
+  const ONLY_OR_FIRST = "Should I keep it to Phoenix only, or show Phoenix businesses first and keep the rest?";
+
+  it("offers the two scope answers for 'only those, or those first?', each standing alone", () => {
+    const progress = topicProgress(chat(["assistant", GREETING], ["user", "Customers"], ["assistant", ONLY_OR_FIRST]), null, summary);
+    expect(progress.askedOnlyOrFirst).toBe(true);
+    expect(chatSuggestions(progress, summary)).toEqual(scopeSuggestions());
+    expect(scopeSuggestions().options.map((option) => [option.text, option.only])).toEqual([
+      [TOPIC_TEXT.scope.only, true],
+      [TOPIC_TEXT.scope.first, true],
+    ]);
+  });
+
+  it("offers the asked topic's options otherwise, and nothing once the user has answered", () => {
+    const asked = topicProgress(chat(["assistant", "Which city should I look in?"]), null, summary);
+    expect(asked.askedOnlyOrFirst).toBe(false);
+    expect(chatSuggestions(asked, summary)).toEqual(suggestionsFor("location", summary));
+
+    const answered = topicProgress(chat(["assistant", ONLY_OR_FIRST], ["user", "Only those"]), null, summary);
+    expect(answered.askedOnlyOrFirst).toBe(false);
+    expect(chatSuggestions(answered, summary)).toBeNull();
   });
 });
 

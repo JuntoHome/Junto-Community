@@ -10,6 +10,7 @@ import {
   settleRevision,
   withheldNote,
 } from "../ai/chat-session";
+import { buildGreeting } from "../ai/greeting";
 import { handleAiRequest, type AiRouteDeps } from "../ai/handle-request";
 import type { IntroFields } from "../ai/intro";
 import { buildIntroRequest, interpretIntroResult, type IntroOutcome } from "../ai/intro-session";
@@ -31,7 +32,8 @@ import type { BriefIntent, SearchBrief } from "../criteria/schema";
  *   order with the same functions: `send`, `currentBriefFor()`, `buildChatRequest()`, `postAi()`,
  *   `interpretAiResult()`, `settleRevision()` on the Results step, then the reply. `tryAgain()` is
  *   the Try again button: it sends the message the failure put back in the box. If the hook's
- *   `send()` changes, change this to match.
+ *   `send()` changes, change this to match. On the Criteria step it opens, as the hook does, with
+ *   `buildGreeting()` for the summary (at 9 in the morning, so the text is fixed).
  * - `requestIntro()` does what `ui/chat/use-intro-drafts.ts` does for Write draft.
  *
  * The route turns an exception from the AI call into a `502`, which would hide the strict fake's
@@ -127,7 +129,8 @@ export function createChatDriver(
   summary: FileSummary | ((currentBrief: SearchBrief | undefined) => FileSummary),
   { mode = "criteria", base = null }: { mode?: ChatMode; base?: SearchBrief | null } = {},
 ): ChatDriver {
-  let state = initialChatState(mode === "revise" ? REVISE_TEXT.opening : undefined);
+  const opening = mode === "revise" ? REVISE_TEXT.opening : buildGreeting(typeof summary === "function" ? summary(undefined) : summary, 9);
+  let state = initialChatState(opening);
   let lastNote: string | null = null;
 
   async function sendDraft(): Promise<ChatState> {

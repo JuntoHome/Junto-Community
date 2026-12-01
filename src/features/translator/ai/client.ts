@@ -10,7 +10,12 @@ import OpenAI, { APIConnectionTimeoutError } from "openai";
 import { AI_ATTEMPT_TIMEOUT_MS } from "./guardrails";
 import type { AiCall, AiFormat } from "./types";
 
-const DEFAULT_MODEL = "gpt-4o-mini";
+/**
+ * gpt-4.1-mini since prompt 2.0: in side-by-side runs of the same conversations it followed the
+ * conversation rules (one question, no stock openers, no yes/no confirm loops) far better than
+ * gpt-4o-mini, for a few tenths of a cent more per chat. `OPENAI_MODEL` still overrides it.
+ */
+const DEFAULT_MODEL = "gpt-4.1-mini";
 
 /** True when Chat with AI may run: the key is set and `TRANSLATOR_AI` isn't "off". */
 export function aiEnabled(): boolean {
@@ -33,7 +38,7 @@ export function aiFailureSimulationAllowed(): boolean {
   return process.env.NODE_ENV !== "production";
 }
 
-/** The model to use: `OPENAI_MODEL`, or gpt-4o-mini when it is empty. */
+/** The model to use: `OPENAI_MODEL`, or gpt-4.1-mini when it is empty. */
 export function aiModel(): string {
   return process.env.OPENAI_MODEL?.trim() || DEFAULT_MODEL;
 }

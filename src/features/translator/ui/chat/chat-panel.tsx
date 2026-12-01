@@ -12,6 +12,7 @@ import {
   canUseAi,
   changesAnnouncement,
   CHAT_TEXT,
+  chatSuggestions,
   type ChatItem,
   type ChatMode,
   characterCount,
@@ -34,7 +35,6 @@ import {
   shouldSwitchToForm,
   sizeRanges,
   type Suggestions,
-  suggestionsFor,
   TOPIC_TEXT,
   type TopicProgress,
   topicProgress,
@@ -215,8 +215,7 @@ export function ChatPanel({
   const summary = useMemo(() => (revise ? null : buildFileSummary(records, layout)), [revise, records, layout]);
   const sizes = useMemo(() => (summary ? sizeRanges(records, summary.employees.max) : []), [summary, records]);
   const progress = summary && topicProgress(state.items, proposal ?? getCurrentBrief(), summary);
-  const suggestions =
-    summary && progress?.asked && !waiting && !full && !atLimit ? suggestionsFor(progress.asked, summary, sizes) : null;
+  const suggestions = summary && progress && !waiting && !full && !atLimit ? chatSuggestions(progress, summary, sizes) : null;
 
   function submit() {
     if (atLimit || !canSend(state, state.draft)) return;

@@ -11,10 +11,17 @@
  * rejects it ("'oneOf' is not permitted"). So the transport schema is written out here, from the
  * same constants as the brief, and the full zod check on the server stays the real gate.
  *
+ * Each part of the transport brief allows only the fields the form can edit there
+ * (`MUST_HAVE_FIELDS`, `PREFERENCE_DIMENSIONS`, `EXCLUSION_FIELDS` in criteria/from-form.ts), so
+ * the model can't send, for example, a company size must-have: before this, it often did, and the
+ * reply check then dropped the whole proposal with the "can't edit" note. `priorityOrder` allows
+ * only the preference dimensions. The reply check (validate.ts) still checks the same rules.
+ *
  * Privacy: shapes only, no data. This module is pure (zod only, no React, no I/O).
  */
 import { z } from "zod";
-import { BRIEF_DIMENSIONS, BRIEF_INTENTS, OPERATOR_FIELDS, searchBriefSchema } from "../criteria/schema";
+import { EXCLUSION_FIELDS, MUST_HAVE_FIELDS, PREFERENCE_DIMENSIONS } from "../criteria/from-form";
+import { BRIEF_INTENTS, BRIEF_OPERATORS, type BriefField, type BriefOperator, OPERATOR_FIELDS, searchBriefSchema } from "../criteria/schema";
 
 /** Longest message the AI may show, in characters. */
 export const MAX_REPLY_MESSAGE_CHARS = 800;
@@ -22,7 +29,7 @@ export const MAX_REPLY_MESSAGE_CHARS = 800;
 export const interviewReplySchema = z
   .object({
     message: z.string().min(1).max(MAX_REPLY_MESSAGE_CHARS), // what the user sees
-    proposal: searchBriefSchema.nullable(), // null while still asking questions
+    proposal: searchBriefSchema.nullable(), // the brief so far, or null before the first criterion
   })
   .strict();
 
@@ -41,24 +48,26 @@ const closedObject = (properties: Record<string, object>) => ({
 
 const oneOf = (values: readonly string[]) => ({ type: "string", enum: [...values] });
 
-/** One criterion per operator, from OPERATOR_FIELDS, so a new field or operator shows up here. */
-const transportCriterion = {
-  anyOf: [
-    closedObject({ field: oneOf(OPERATOR_FIELDS.equals), operator: oneOf(["equals"]), value: { type: "string" } }),
-    closedObject({
-      field: oneOf(OPERATOR_FIELDS.in),
-      operator: oneOf(["in"]),
-      value: { type: "array", items: { type: "string" } },
-    }),
-    closedObject({
-      field: oneOf(OPERATOR_FIELDS.range),
-      operator: oneOf(["range"]),
-      value: closedObject({ min: { type: "integer" }, max: { type: "integer" } }),
-    }),
-  ],
+/** Each operator's value. Keyed by operator, so a new operator fails to compile until it has one. */
+const OPERATOR_VALUE: Record<BriefOperator, object> = {
+  equals: { type: "string" },
+  in: { type: "array", items: { type: "string" } },
+  range: closedObject({ min: { type: "integer" }, max: { type: "integer" } }),
 };
 
-const transportCriteria = { type: "array", items: transportCriterion };
+/**
+ * The criteria one part of a brief may hold: one kind of criterion per operator that has a field
+ * in `fields` (from OPERATOR_FIELDS), with only those fields. A new field or operator shows up here.
+ */
+function transportCriteria(fields: readonly BriefField[]) {
+  const kinds = BRIEF_OPERATORS.flatMap((operator) => {
+    const allowed = OPERATOR_FIELDS[operator].filter((field) => fields.includes(field));
+    return allowed.length === 0
+      ? []
+      : [closedObject({ field: oneOf(allowed), operator: oneOf([operator]), value: OPERATOR_VALUE[operator] })];
+  });
+  return { type: "array", items: { anyOf: kinds } };
+}
 
 /**
  * The brief for transport: the keys with a default are required and never null, the optional
@@ -67,10 +76,10 @@ const transportCriteria = { type: "array", items: transportCriterion };
  */
 const transportBrief = closedObject({
   intent: oneOf(BRIEF_INTENTS),
-  mustHaves: transportCriteria,
-  preferences: transportCriteria,
-  exclusions: transportCriteria,
-  priorityOrder: { anyOf: [{ type: "array", items: oneOf(BRIEF_DIMENSIONS) }, { type: "null" }] },
+  mustHaves: transportCriteria(MUST_HAVE_FIELDS),
+  preferences: transportCriteria(PREFERENCE_DIMENSIONS),
+  exclusions: transportCriteria(EXCLUSION_FIELDS),
+  priorityOrder: { anyOf: [{ type: "array", items: oneOf(PREFERENCE_DIMENSIONS) }, { type: "null" }] },
   listSize: { type: "integer" },
   assumptions: { type: "array", items: { type: "string" } },
 });

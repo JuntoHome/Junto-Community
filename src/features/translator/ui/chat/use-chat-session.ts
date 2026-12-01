@@ -5,13 +5,13 @@ import type { SearchBrief } from "../../criteria/schema";
 import {
   buildChatRequest,
   buildFileSummary,
+  buildGreeting,
   canSend,
   chatReducer,
   type ChatMode,
   currentBriefFor,
   type FileSummary,
   failingFetch,
-  GREETING,
   initialChatState,
   interpretAiResult,
   postAi,
@@ -35,6 +35,10 @@ import type { GroupedRecord } from "../../normalize/duplicates";
  * `lastValidBrief` together, so the next message sends the edited brief as `currentBrief`. It
  * makes no request.
  *
+ * The chat opens with `opening` when given; otherwise with `buildGreeting()`: the time of day on
+ * the user's clock and a look at the file summary, written in the browser with no request. The
+ * hour is read once, when the chat starts, and never sent; Restart chat keeps the same opening.
+ *
  * The same hook runs the Results step's chat (TR-46): `opening` is its first line, `mode` is
  * "revise" (the confirmed brief is always the `currentBrief`, and a proposal that changes nothing
  * becomes a note), and `dismissProposal()` closes the card on Cancel or after a confirm.
@@ -52,7 +56,7 @@ export function useChatSession({
   records,
   layout,
   getCurrentBrief,
-  opening = GREETING,
+  opening,
   mode = "criteria",
   simulateFailure = false,
   onSent,
@@ -65,7 +69,7 @@ export function useChatSession({
    * confirmed one on the Results step. `currentBriefFor()` decides what is sent.
    */
   getCurrentBrief: () => SearchBrief | null;
-  /** The chat's first assistant message. */
+  /** The chat's first assistant message. Left out: `buildGreeting()` for this file and the time of day. */
   opening?: string;
   mode?: ChatMode;
   /** TR-50 test mode: every message fails after 1.5 seconds, without calling the route. */
@@ -75,7 +79,11 @@ export function useChatSession({
   /** The session's AI limit is reached (TR-51): nothing more is sent. */
   limitReached?: boolean;
 }) {
-  const [state, dispatch] = useReducer(chatReducer, opening, initialChatState);
+  // The opening is worked out once, when the chat starts (the chat only mounts in the browser,
+  // after a file is loaded, so the user's clock is the one read).
+  const [state, dispatch] = useReducer(chatReducer, null, () =>
+    initialChatState(opening ?? buildGreeting(buildFileSummary(records, layout), new Date().getHours())),
+  );
   // The request in flight, if any. Set at once, so a double click can't send twice.
   const inFlight = useRef<AbortController | null>(null);
   // The withheld-values note last added to this chat (fix B), so it is added once, not per message.
