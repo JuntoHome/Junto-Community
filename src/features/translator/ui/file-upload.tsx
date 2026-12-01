@@ -2,6 +2,7 @@
 
 import { useId, useState, type DragEvent } from "react";
 import { buttonClasses } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
 import { XLSX_MIME_TYPE } from "./samples";
 
@@ -42,16 +43,19 @@ export function FileUpload({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-1 flex-col gap-3">
       <div
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
         onDrop={onDrop}
         className={cn(
-          "flex flex-col items-center gap-3 rounded-xl border-2 border-dashed px-6 py-8 text-center transition-colors",
-          dragging ? "border-navy bg-mist" : "border-sand bg-ivory",
+          "flex flex-col items-center gap-3 justify-center rounded-xl border-2 border-dashed px-5 py-10 flex-1 text-center transition-colors lg:min-h-80",
+          dragging ? "border-navy bg-mist" : "border-field bg-panel",
         )}
       >
+        <span aria-hidden="true" className="flex size-12 items-center justify-center rounded-xl bg-peach text-gold-text">
+          <Icon name="upload" size={24} />
+        </span>
         <p className="text-base text-muted">Drag a workbook here, or</p>
         {/* Hidden but focusable; the label below is its button. */}
         <input

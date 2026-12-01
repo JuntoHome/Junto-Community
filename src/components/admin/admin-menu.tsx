@@ -72,7 +72,7 @@ export function AdminMenu({ email }: { email: string }) {
           role="dialog"
           aria-modal="true"
           aria-label="Admin menu"
-          className="absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto bg-navy-deep shadow-card-strong"
+          className="absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto bg-navy shadow-card-strong"
         >
           <button
             type="button"

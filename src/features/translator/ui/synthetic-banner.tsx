@@ -3,7 +3,7 @@ export function SyntheticBanner() {
   return (
     <p
       role="note"
-      className="rounded-xl border border-gold-light bg-parchment px-5 py-4 text-base font-medium text-parchment-text"
+      className="rounded-xl border border-peach-border bg-peach-soft px-4 py-2 text-sm text-peach-text"
     >
       <strong className="font-bold text-ink">Synthetic demonstration.</strong> All companies and people are fictional.
     </p>

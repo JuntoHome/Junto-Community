@@ -21,7 +21,7 @@ export const FALLBACK_TEXT = {
   somethingWrong: "Something went wrong with that request. Try again, or use the form.",
   tryAgain: "Try again",
   useForm: "Use the form",
-  startOverChat: "Start over chat",
+  startOverChat: "Restart chat",
   /** Above the form after two AI failures in a row on the Criteria step. */
   switchedToForm: "The AI isn't responding, so we switched to the form. Your criteria so far are filled in.",
   /** Above the form after Use the form on the Results step's chat. */

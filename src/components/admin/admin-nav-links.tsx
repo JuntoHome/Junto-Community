@@ -25,13 +25,13 @@ export function AdminNavLinks({ onNavigate }: { onNavigate?: () => void }) {
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] no-underline transition-colors",
+          "flex min-h-11 items-center gap-3 rounded-lg border-l-[3px] px-3 py-2 text-[15px] no-underline transition-colors",
           active
-            ? "bg-white/10 font-semibold text-white before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-full before:bg-gold hover:text-white"
-            : "text-fog hover:bg-white/5 hover:text-white",
+            ? "border-gold bg-navy-soft font-semibold text-white hover:text-white"
+            : "border-transparent text-fog hover:bg-white/5 hover:text-white",
         )}
       >
-        <Icon name={link.icon} size={20} className={active ? "text-gold" : undefined} />
+        <Icon name={link.icon} size={20} className={active ? "shrink-0 text-gold" : "shrink-0"} />
         {link.label}
       </Link>
     );

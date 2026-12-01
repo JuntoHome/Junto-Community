@@ -5,7 +5,14 @@ import type { Counts } from "../ranking/counts";
 import { setTextCell } from "./cells";
 import { type CriteriaSection, criteriaTable, type ExportBriefOrigin, type ExportSource } from "./criteria-rows";
 import { type ExportIntroDraft, type IntroDraftColumnKey, type IntroDraftsTable, introDraftsTable } from "./intro-drafts-rows";
-import { SYNTHETIC_NOTE, WORKBOOK_SUBJECT, WORKBOOK_TITLE } from "./labels";
+import {
+  CRITERIA_SHEET_NAME,
+  INTRO_DRAFTS_SHEET_NAME,
+  SHORTLIST_SHEET_NAME,
+  SYNTHETIC_NOTE,
+  WORKBOOK_SUBJECT,
+  WORKBOOK_TITLE,
+} from "./labels";
 import { type ShortlistColumnKey, shortlistTable } from "./shortlist-rows";
 
 /**
@@ -26,9 +33,7 @@ import { type ShortlistColumnKey, shortlistTable } from "./shortlist-rows";
 /** Shown in the file's properties. */
 export const WORKBOOK_CREATOR = "JCA Data Axle Translator";
 
-export const SHORTLIST_SHEET_NAME = "Shortlist";
-export const CRITERIA_SHEET_NAME = "Criteria";
-export const INTRO_DRAFTS_SHEET_NAME = "Intro drafts";
+export { CRITERIA_SHEET_NAME, INTRO_DRAFTS_SHEET_NAME, SHORTLIST_SHEET_NAME };
 
 /**
  * The Shortlist sheet's layout (TR-28): row 1 is the synthetic note, row 2 is blank, the table

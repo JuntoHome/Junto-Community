@@ -25,7 +25,7 @@ export function NoResults({ diagnosis, onEdit }: { diagnosis: EmptyDiagnosis; on
   return (
     <section
       aria-labelledby={HEADING_ID}
-      className="flex flex-col gap-3 rounded-xl border border-gold bg-ivory p-4 text-base md:p-5"
+      className="flex flex-col gap-3 rounded-2xl border border-peach-border bg-peach-soft p-4 text-base md:p-5"
     >
       <h3 id={HEADING_ID} className="font-serif text-xl font-bold text-navy">
         {TEXT.heading}

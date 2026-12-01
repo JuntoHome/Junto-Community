@@ -1,8 +1,10 @@
 "use client";
 
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { buttonClasses } from "@/components/ui/button";
 import { inputClasses } from "@/components/ui/form";
+import { Icon, type IconName } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
 import { canUseAi, diffBriefs, explainChange, type FileSummary, type IntroFields, limitNotice, REVISE_TEXT, SESSION_LIMIT_TEXT } from "../ai";
 import type { CriteriaForm } from "../criteria/from-form";
@@ -15,12 +17,16 @@ import { buildCounts } from "../ranking/counts";
 import { diagnoseEmpty } from "../ranking/diagnose";
 import { checkPin, hasId, omit, type Overrides, pin, type PinContext, restore, unpin } from "../ranking/overrides";
 import { type AiBudget, ChatPanel, type ChatPanelHandle } from "./chat/chat-panel";
+import { ChipLine } from "./chat/chip-groups";
 import { IntroPanel } from "./chat/intro-panel";
 import type { IntroDrafts } from "./chat/use-intro-drafts";
 import { CountsSummary } from "./counts-summary";
 import { errorText } from "./criteria-controls";
 import { CRITERIA_SUMMARY_HEADING_ID, CriteriaSummary, type CriteriaSummaryHandle } from "./criteria-summary";
 import { NoResults } from "./no-results";
+import { StatTiles } from "./stat-tiles";
+import { stepCard } from "./step-card";
+import { TopMatches } from "./top-matches";
 import { type IntroControls, ResultsTable, type ResultsView, type RowControls } from "./results-table";
 
 /** "SYN-0001", "SYN-0001 and SYN-0016", "SYN-0001, SYN-0016 and SYN-0021". */
@@ -29,7 +35,18 @@ function joinIds(ids: readonly string[]): string {
 }
 
 const TEXT = {
+  searchHeading: "Your search",
   editCriteria: "Edit criteria",
+  askAssistant: "Ask for a change",
+  counts: "How we got here",
+  pinRecord: "Pin a record",
+  shortlistHeading: (count: number) => `Your shortlist (${count})`,
+  stats: {
+    rowsRead: "Rows in your file",
+    uniqueRecords: "Unique businesses",
+    eligible: "Match your criteria",
+    exported: "In your shortlist",
+  },
   continueToExport: "Continue to export",
   restore: "Restore",
   pinByIdLabel: "Pin by Record ID",
@@ -57,15 +74,21 @@ type OverrideAction = "pin" | "omit" | "restore";
 type OverrideList = ResultsView | "omitted";
 type PendingFocus = { list: OverrideList; action: OverrideAction; recordId: string; index: number };
 
+/** The parts of "Your search" that open under its buttons. */
+type SearchPanel = "criteria" | "chat" | "counts" | "pin";
+
 const buttonKey = (list: OverrideList, action: OverrideAction, recordId: string) => `${list}:${action}:${recordId}`;
 
 /**
  * The Results step: the criteria summary (TR-16), then, once confirmed, the results.
  *
- * Above the shortlist: the counts summary (TR-23, from the rows read to the rows in the
- * shortlist and export), Edit criteria (focus to the summary's heading) and "Pin by Record
- * ID". Then the shortlist as a table, or cards on a phone (`ResultsTable`, TR-22), then
- * "Omitted by you" with Restore. An empty shortlist shows the no-results helper instead of the
+ * With results, "Your search" shows the criteria as chips and four buttons, each opening one part
+ * under them: Edit criteria (the summary, with focus on its heading), Ask for a change (the chat),
+ * How we got here (the counts summary, TR-23, from the rows read to the rows in the shortlist and
+ * export) and Pin a record ("Pin by Record ID"). One part is open at a time and all stay mounted,
+ * hidden, so an open editor, the chat and a typed ID are kept. Then the main figures, the first
+ * three rows (`TopMatches`), and the shortlist as a table, or cards on a phone (`ResultsTable`,
+ * TR-22), then "Omitted by you" with Restore. An empty shortlist shows the no-results helper instead of the
  * table (TR-24, `NoResults` with `diagnoseEmpty()`), whose Edit buttons open that item in the
  * summary through its `openItem()`. Last, Continue to export opens the Export step (TR-25);
  * it isn't shown for an empty shortlist.
@@ -79,8 +102,8 @@ const buttonKey = (list: OverrideList, action: OverrideAction, recordId: string)
  * The summary describes `results.brief` once there are results, the exact brief `rank()` got,
  * and the pending brief before that. It is never rebuilt from form state.
  *
- * With the AI on and results showing, "Want to change something? Tell me." (TR-46) sits under
- * the summary: a compact chat of its own (not the Criteria step's), whose proposals are compared
+ * With the AI on and results showing, "Want to change something? Tell me." (TR-46) is under Ask
+ * for a change: a compact chat of its own (not the Criteria step's), whose proposals are compared
  * with the confirmed brief. Nothing re-ranks until Confirm and rank on its card, which goes
  * through the same wizard path as the Criteria step's card (`onConfirmRevision`). Then the card
  * closes and, once the results have re-ranked, the explanation of how the list moved (TR-47,
@@ -278,11 +301,24 @@ export function ResultsStep({
     },
   };
 
-  /** Edit criteria: scrolls to the criteria summary and moves focus to its heading. */
+  // The part of "Your search" that is open, once there are results.
+  const [panel, setPanel] = useState<SearchPanel | null>(null);
+  const panelIdPrefix = useId();
+  const panelId = (id: SearchPanel) => `${panelIdPrefix}-${id}`;
+
+  /** Opens a part of "Your search", or closes it when it is the open one. */
+  function togglePanel(id: SearchPanel) {
+    if (panel === id) setPanel(null);
+    else if (id === "criteria") editCriteria();
+    else setPanel(id);
+  }
+
+  /** Edit criteria: opens the criteria summary, scrolls to it and moves focus to its heading. */
   function editCriteria() {
+    flushSync(() => setPanel("criteria"));
     const heading = document.getElementById(CRITERIA_SUMMARY_HEADING_ID);
     if (!heading) return;
-    heading.scrollIntoView({ block: "start" });
+    heading.scrollIntoView({ block: "nearest" });
     heading.focus({ preventScroll: true });
   }
 
@@ -307,117 +343,190 @@ export function ResultsStep({
 
   const pinIds = { input: "translator-pin-id", hint: "translator-pin-id-hint", message: "translator-pin-id-message" };
 
+  const panelButtons: { id: SearchPanel; label: string; icon: IconName }[] = [
+    { id: "criteria", label: TEXT.editCriteria, icon: "pencil" },
+    ...(aiEnabled ? [{ id: "chat" as const, label: TEXT.askAssistant, icon: "sparkles" as const }] : []),
+    { id: "counts", label: TEXT.counts, icon: "filter" },
+    { id: "pin", label: TEXT.pinRecord, icon: "pin" },
+  ];
+  // A part that is gone (the chat, once the AI turns off) is closed.
+  const openPanel = panelButtons.some(({ id }) => id === panel) ? panel : null;
+
+  const continueButton = (
+    <button type="button" onClick={onContinueToExport} className={buttonClasses("navy", "md", "cursor-pointer")}>
+      {TEXT.continueToExport}
+    </button>
+  );
+
   return (
-    <div className="flex flex-col gap-8">
-      <CriteriaSummary
-        ref={summaryRef}
-        records={records}
-        brief={results?.brief ?? pendingBrief}
-        form={pendingForm}
-        afterRanking={results !== null}
-        onSave={onSave}
-        onConfirm={() => {
-          focusResults.current = true;
-          onConfirm();
-        }}
-      />
-      {aiEnabled && results && (
-        <section aria-labelledby="translator-revise-heading" className="flex flex-col gap-3 border-t border-sand pt-6">
-          <h3 id="translator-revise-heading" className="font-serif text-xl font-bold text-navy">
-            {REVISE_TEXT.opening}
-          </h3>
-          <ChatPanel
-            ref={chatRef}
+    <div className="flex flex-col gap-6">
+      <section aria-label={results ? TEXT.searchHeading : undefined} className={stepCard}>
+        {results && (
+          <div className="flex flex-col gap-4">
+            <ChipLine brief={results.brief} />
+            <div className="flex flex-wrap gap-2 border-t border-sand pt-4">
+              {panelButtons.map(({ id, label, icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => togglePanel(id)}
+                  aria-expanded={openPanel === id}
+                  aria-controls={panelId(id)}
+                  className={buttonClasses(
+                    openPanel === id ? "navy" : "subtle",
+                    "xs",
+                    "cursor-pointer max-sm:flex-1 max-sm:basis-[calc(50%-0.25rem)] max-sm:px-2",
+                  )}
+                >
+                  <Icon name={icon} size={16} className="shrink-0" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {/* Before there are results the criteria summary is the whole step, with its Confirm and rank. */}
+        <Panel id={panelId("criteria")} framed={results !== null} open={results === null || openPanel === "criteria"}>
+          <CriteriaSummary
+            ref={summaryRef}
             records={records}
-            layout={layout}
-            mode="revise"
-            opening={REVISE_TEXT.opening}
-            getCurrentBrief={() => results.brief}
-            simulateFailure={simulateAiFailure}
-            aiBudget={aiBudget}
-            onUseForm={onUseForm}
-            onAiUnavailable={onAiUnavailable}
-            onConfirmProposal={(brief, firstRequest) => {
-              pendingRevision.current = { before: results, brief };
-              onConfirmRevision(brief, firstRequest);
+            brief={results?.brief ?? pendingBrief}
+            form={pendingForm}
+            afterRanking={results !== null}
+            onSave={onSave}
+            onConfirm={() => {
+              focusResults.current = true;
+              onConfirm();
             }}
-            onEditProposal={onEditRevision}
           />
-        </section>
-      )}
+        </Panel>
+        {aiEnabled && results && (
+          <Panel id={panelId("chat")} framed open={openPanel === "chat"}>
+            <section aria-labelledby="translator-revise-heading" className="flex flex-col gap-3">
+              <h3 id="translator-revise-heading" className="font-serif text-xl font-bold text-navy">
+                {REVISE_TEXT.opening}
+              </h3>
+              <ChatPanel
+                ref={chatRef}
+                records={records}
+                layout={layout}
+                mode="revise"
+                opening={REVISE_TEXT.opening}
+                getCurrentBrief={() => results.brief}
+                simulateFailure={simulateAiFailure}
+                aiBudget={aiBudget}
+                onUseForm={onUseForm}
+                onAiUnavailable={onAiUnavailable}
+                onConfirmProposal={(brief, firstRequest) => {
+                  pendingRevision.current = { before: results, brief };
+                  onConfirmRevision(brief, firstRequest);
+                }}
+                onEditProposal={onEditRevision}
+              />
+            </section>
+          </Panel>
+        )}
+        {results && counts && (
+          <Panel id={panelId("counts")} framed open={openPanel === "counts"}>
+            <CountsSummary counts={counts} />
+          </Panel>
+        )}
+        {results && (
+          <Panel id={panelId("pin")} framed open={openPanel === "pin"}>
+            <form onSubmit={pinById} noValidate className="flex flex-col gap-2">
+              <label htmlFor={pinIds.input} className="font-semibold text-ink">
+                {TEXT.pinByIdLabel}
+              </label>
+              <p id={pinIds.hint} className="-mt-1 text-[15px] text-slate">
+                {TEXT.pinByIdHint}
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <input
+                  id={pinIds.input}
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={pinId}
+                  onChange={(event) => setPinId(event.target.value)}
+                  aria-describedby={`${pinIds.hint} ${pinIds.message}`}
+                  aria-invalid={pinMessage.error ? true : undefined}
+                  className={cn(inputClasses, "w-56 max-w-full")}
+                />
+                <button type="submit" className={buttonClasses("outline", "sm", "cursor-pointer")}>
+                  {TEXT.pinByIdButton}
+                </button>
+              </div>
+              <p id={pinIds.message} aria-live="polite" className={pinMessage.error ? errorText : "text-[15px] text-ink"}>
+                <span key={pinMessage.count}>{pinMessage.text}</span>
+              </p>
+            </form>
+          </Panel>
+        )}
+      </section>
+
       {/* Always rendered, so the note is announced when it appears. */}
-      <div role="status">
+      <div role="status" className="empty:hidden">
         {aiOffNote && results && (
-          <p className="rounded-lg border border-gold bg-ivory p-3 text-base text-ink">{aiOffNote}</p>
+          <p className="rounded-lg border border-peach-border bg-peach-soft p-3 text-base text-peach-text">{aiOffNote}</p>
         )}
       </div>
+
       {results && counts && (
-        <div ref={resultsRef} tabIndex={-1} className="border-t border-sand pt-6 focus:outline-none">
-          <CountsSummary counts={counts} />
-
-          <div className="mt-5 flex">
-            <button type="button" onClick={editCriteria} className={buttonClasses("outline", "sm", "cursor-pointer")}>
-              {TEXT.editCriteria}
-            </button>
-          </div>
-
-          <form onSubmit={pinById} noValidate className="mt-5 flex flex-col gap-2">
-            <label htmlFor={pinIds.input} className="font-semibold text-ink">
-              {TEXT.pinByIdLabel}
-            </label>
-            <p id={pinIds.hint} className="-mt-1 text-[15px] text-slate">
-              {TEXT.pinByIdHint}
-            </p>
-            <div className="flex flex-wrap gap-3">
-              <input
-                id={pinIds.input}
-                type="text"
-                autoComplete="off"
-                spellCheck={false}
-                value={pinId}
-                onChange={(event) => setPinId(event.target.value)}
-                aria-describedby={`${pinIds.hint} ${pinIds.message}`}
-                aria-invalid={pinMessage.error ? true : undefined}
-                className={cn(inputClasses, "w-56 max-w-full")}
-              />
-              <button type="submit" className={buttonClasses("outline", "sm", "cursor-pointer")}>
-                {TEXT.pinByIdButton}
-              </button>
-            </div>
-            <p id={pinIds.message} aria-live="polite" className={pinMessage.error ? errorText : "text-[15px] text-ink"}>
-              <span key={pinMessage.count}>{pinMessage.text}</span>
-            </p>
-          </form>
+        <div ref={resultsRef} tabIndex={-1} className="flex flex-col gap-6 focus:outline-none">
+          <StatTiles
+            stats={[
+              { label: TEXT.stats.rowsRead, value: counts.rowsRead },
+              { label: TEXT.stats.uniqueRecords, value: counts.uniqueRecords },
+              { label: TEXT.stats.eligible, value: counts.eligible },
+              { label: TEXT.stats.exported, value: counts.exported, main: true },
+            ]}
+          />
 
           {/* Always rendered, so the notice is announced when it appears. */}
-          <div role="status">
+          <div role="status" className="empty:hidden">
             {unpinned.length > 0 && (
-              <p className="mt-4 rounded-lg border border-gold bg-ivory p-3 text-base text-ink">
+              <p className="rounded-lg border border-peach-border bg-peach-soft p-3 text-base text-peach-text">
                 {TEXT.droppedPins(unpinned)}
               </p>
             )}
           </div>
 
           {introDrafts && atAiLimit && (
-            <p id={limitMessageId} className="mt-4 rounded-lg border border-gold bg-ivory p-3 text-base text-ink">
+            <p id={limitMessageId} className="rounded-lg border border-peach-border bg-peach-soft p-3 text-base text-peach-text">
               {SESSION_LIMIT_TEXT.reached}
             </p>
           )}
 
-          <div className="mt-4">
-            {diagnosis ? (
-              <NoResults diagnosis={diagnosis} onEdit={(id) => summaryRef.current?.openItem(id)} />
-            ) : (
-              <ResultsTable rows={shownRows} mapping={mapping} controls={rowControls} intro={introControls} />
-            )}
-          </div>
+          {diagnosis ? (
+            <NoResults
+              diagnosis={diagnosis}
+              onEdit={(id) => {
+                // Shown first, so the editor can take focus.
+                flushSync(() => setPanel("criteria"));
+                summaryRef.current?.openItem(id);
+              }}
+            />
+          ) : (
+            <>
+              <TopMatches rows={shownRows} mapping={mapping} />
+              <section aria-labelledby="translator-shortlist-heading" className="flex min-w-0 flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h3 id="translator-shortlist-heading" className="font-serif text-xl font-bold text-navy">
+                    {TEXT.shortlistHeading(shownRows.length)}
+                  </h3>
+                  {shownRows.length > 0 && <div className="max-md:hidden">{continueButton}</div>}
+                </div>
+                <ResultsTable rows={shownRows} mapping={mapping} controls={rowControls} intro={introControls} />
+              </section>
+            </>
+          )}
 
           {omittedRows.length > 0 && (
-            <section aria-labelledby="translator-omitted-heading" className="mt-6">
+            <section aria-labelledby="translator-omitted-heading" className={stepCard}>
               <h3 id="translator-omitted-heading" className="font-serif text-xl font-bold text-navy">
                 {TEXT.omittedHeading(omittedRows.length)}
               </h3>
-              <ul className="mt-2 flex flex-col gap-2 text-base text-muted">
+              <ul className="mt-3 flex flex-col gap-2 text-base text-muted">
                 {omittedRows.map((row, index) => {
                   const id = row.record.normalized.recordId;
                   return (
@@ -445,13 +554,7 @@ export function ResultsStep({
             </section>
           )}
 
-          {shownRows.length > 0 && (
-            <div className="mt-8 flex border-t border-sand pt-6">
-              <button type="button" onClick={onContinueToExport} className={buttonClasses("navy", "md", "cursor-pointer")}>
-                {TEXT.continueToExport}
-              </button>
-            </div>
-          )}
+          {shownRows.length > 0 && <div className="flex">{continueButton}</div>}
 
           <p role="status" className="sr-only">
             <span key={announcement.count}>{announcement.text}</span>
@@ -470,6 +573,18 @@ export function ResultsStep({
           onClose={closeIntro}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * One part of "Your search". Hidden rather than unmounted while closed, so what is in it is kept.
+ * `framed`: under the buttons, with a line above it.
+ */
+function Panel({ id, open, framed, children }: { id: string; open: boolean; framed: boolean; children: ReactNode }) {
+  return (
+    <div id={id} hidden={!open} className={framed ? "mt-5 border-t border-sand pt-5" : undefined}>
+      {children}
     </div>
   );
 }

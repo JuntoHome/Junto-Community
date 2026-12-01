@@ -16,11 +16,9 @@ export default async function TranslatorPage({ searchParams }: { searchParams: P
   const simulateAiFailure = aiFailureSimulationAllowed() && aiFail === "1";
 
   return (
-    <AdminPage
-      title="Data Axle Translator"
-      description="Turn a spreadsheet of business contacts into a ranked, explained shortlist. The workbook stays in your browser and is never uploaded."
-    >
-      <div className="flex flex-col gap-6">
+    // The wizard shows each step's own heading and description (ui/steps.ts).
+    <AdminPage title="Data Axle Translator" headerHidden>
+      <div className="flex flex-col gap-4">
         {/* Outside the session, so it stays on every step and through Start over. */}
         <SyntheticBanner />
         {simulateAiFailure && <SimulationBanner />}

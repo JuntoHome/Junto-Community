@@ -78,15 +78,15 @@ The scenario: a business owner in Phoenix wants fabrication companies, ideally r
 2. **Click** "Load sample (500 fictional records)".
    **Paul should see** on the Preview step: File name `JCA_Synthetic_Contacts.xlsx`, Layout Synthetic, Sheet Contacts. Rows read **500**, Duplicates grouped **1**, Unique records **499**, Rows left out 0, Rows with warnings 0. Under Duplicate groups: "SYN-0001 also appears as SYN-0500 (row 501)". Under Issues: "No problems found."
    **Say:** "Before anything else it checks the file. 500 rows, and one business is listed twice, so it folds the two together: 499 unique businesses. It tells us which row was the copy, so nothing disappears silently."
-3. **Click** "Continue to criteria". Choose the goal "Find prospective customers or partners". Under City tick **Phoenix (100)**; under State tick **AZ (499)**.
+3. **Click** "Continue to criteria", then "Use the form instead" if the chat opens (it does when the AI is on). Choose the goal "Find prospective customers or partners". Under City tick **Phoenix (100)**; under State tick **AZ (499)**.
    **Say:** "These are must-haves: anyone outside Phoenix, Arizona is removed. The choices and counts come from the file itself, so you can't pick a city that isn't there."
 4. Under Preferences: Industry, **Prefer**, tick **Fabrication**. Title, **Prefer**, tick **Owner**. Company size, **Prefer**, From **10** To **99**. Leave "Rank my preferences by importance" unticked. List size: **40**.
    **Say:** "Preferences don't remove anyone. They only change the order: the more preferences a business matches, the higher it goes."
 5. **Click** "Continue".
    **Paul should see** "Your criteria": "Goal: find prospective customers or partners.", "Must be in Phoenix, AZ.", "Prefer Fabrication, Owner, 10 to 99 employees.", "Show 40.", "No assumptions."
    **Say:** "Before anything is ranked, it reads back what I asked for, in plain English. I can change any single line here. Nothing is ranked until I confirm."
-6. **Click** "Confirm and rank".
-   **Paul should see** "From your file to your shortlist": 500 rows read from your file, 0 rows left out because of problems in the file, 1 duplicate grouped, 499 unique records, 0 removed by your Leave out rules, 399 didn't meet your must-haves (0 only because a value was blank), **100 match your criteria**, 60 more matches not shown (list size 40), **40 in your shortlist and export**.
+6. **Click** "Confirm and rank", then "How we got here".
+   **Paul should see** four figures (500 rows, 499 unique, 100 match, 40 in the shortlist), "Top of your shortlist" and, under "How we got here", "From your file to your shortlist": 500 rows read from your file, 0 rows left out because of problems in the file, 1 duplicate grouped, 499 unique records, 0 removed by your Leave out rules, 399 didn't meet your must-haves (0 only because a value was blank), **100 match your criteria**, 60 more matches not shown (list size 40), **40 in your shortlist and export**.
    **Say:** "Every row is accounted for, from the 500 in the file to the 40 on the list. 100 businesses are in Phoenix; we show the best 40."
 7. **Point at row 1** of the table and its Why column.
    **Paul should see:** rank 1, **SYN-0001**, Synthetic Company 0001, Phoenix, AZ, score **100**, Missing "None", and four reasons: "Location: Phoenix, AZ (required)", "Industry: Fabrication (preferred)", "Title: Owner (preferred)", "Company size: 25 employees (preferred)".
@@ -99,7 +99,7 @@ The scenario: a business owner in Phoenix wants fabrication companies, ideally r
 
 Still on the business owner list.
 
-1. In "Pin by Record ID" above the table, **type** `SYN-0496` and **click** "Pin record".
+1. **Click** "Pin a record" and, in "Pin by Record ID", **type** `SYN-0496` and **click** "Pin record".
    **Paul should see:** SYN-0496 at rank 1 with a "Pinned by user" badge, score **0**, "Pinned by user" as its first reason and Missing "Company size". SYN-0001 is now rank 2. The list is still 40 rows (the old 40th row, SYN-0441, has dropped off).
    **Say:** "Sometimes the patron knows a business they want on the list anyway. Pinning puts it at the top, clearly labelled, and it keeps its real score, so nobody is misled. It takes one of the 40 places." (Question 3.)
 2. **Click** "Unpin" on SYN-0496. SYN-0001 is back at rank 1.
@@ -110,7 +110,7 @@ Still on the business owner list.
 
 ## 4. Role change (3 min)
 
-1. **Click** "Edit criteria" above the table, then on the Preferences line **click** "Change title". Untick **Owner**, tick **Operations Manager**, and **click** "Save".
+1. **Click** "Edit criteria", then on the Preferences line **click** "Change title". Untick **Owner**, tick **Operations Manager**, and **click** "Save".
    **Say:** "The patron changes their mind: they'd rather reach operations managers than owners. I change just that one thing."
 2. **Paul should see:** "Updated. Results refreshed." The Preferences line now reads "Prefer Fabrication, Operations Manager, 10 to 99 employees." **SYN-0006** is first at **100**, with "Title: Operations Manager (preferred)" in its reasons. Ranks 1 to 6 are all 100 (SYN-0006, 0026, 0126, 0226, 0326, 0426). SYN-0001 is rank 7 at 64, now with "Title: Owner (not preferred)". SYN-0011 is rank 8 at 64, with Title "Unknown", Contact "Unknown", Missing "Title, Contact" and the reason "Title unknown".
    **Say:**
@@ -121,7 +121,7 @@ Still on the business owner list.
 ## 5. Export (3 min)
 
 1. **Click** "Continue to export".
-   **Paul should see:** "40 records will be exported.", the "Download Excel" button and "This file is a synthetic demonstration. All companies and people are fictional."
+   **Paul should see:** "40 records will be exported.", the "Download Excel" button, what is in the file with its first rows, and "This file is a synthetic demonstration. All companies and people are fictional."
 2. **Click** "Download Excel" and open the file in Excel. It is named `JCA_Shortlist_Synthetic_Demo_` plus today's date. (If Excel opens it in Protected View, that's normal for downloads; reading it doesn't need editing turned on.)
 3. **Sheet Shortlist. Paul should see:**
    - Row 1: "Synthetic demonstration. All companies and people are fictional." The headings are on row 3 and the list starts on row 4.

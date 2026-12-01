@@ -14,7 +14,7 @@ const TEXT = {
 } as const;
 
 /**
- * The Start over button (TR-28), shown next to the step indicator once a workbook is loaded.
+ * The Start over button (TR-28), shown next to the step heading once a workbook is loaded.
  * With results on screen it asks first, here on the page: "Clear everything" calls `onStartOver`,
  * Cancel (or Escape) closes the question and changes nothing. Before results exist there is
  * nothing to lose that the user can download, so it clears straight away.
@@ -47,7 +47,7 @@ export function StartOver({ confirm, onStartOver }: { confirm: boolean; onStartO
         ref={buttonRef}
         type="button"
         onClick={open}
-        className={buttonClasses("outline", "sm", "cursor-pointer self-end")}
+        className={buttonClasses("subtle", "xs", "cursor-pointer")}
       >
         {TEXT.button}
       </button>
@@ -59,7 +59,7 @@ export function StartOver({ confirm, onStartOver }: { confirm: boolean; onStartO
       role="group"
       aria-labelledby="translator-start-over-question"
       onKeyDown={cancelOnEscape}
-      className="rounded-xl border-2 border-red-700 bg-white p-5 md:p-6"
+      className="w-full rounded-xl border-2 border-red-700 bg-white p-5 md:p-6"
     >
       <h2
         id="translator-start-over-question"

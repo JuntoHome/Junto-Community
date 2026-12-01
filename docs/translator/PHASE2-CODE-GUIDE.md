@@ -49,7 +49,9 @@ src/
       simulation-banner.tsx # The ?aiFail=1 banner (TR-50)
     ui/chat/              # NEW. React only. No business rules here.
       chat-panel.tsx      # Render and forward only (TR-44)
-      proposal-card.tsx   # "Here's what I understood": chips, Confirm and rank, Keep chatting, Edit in form. Render only (TR-45)
+      criteria-panel.tsx  # Criteria step, beside the chat: chips, live match count, Confirm and rank, Keep chatting, Edit in form. Render only
+      proposal-card.tsx   # Results step, "Here's what I understood": changes, chips, Confirm and rank, Cancel, Edit in form. Render only (TR-45, TR-46)
+      chip-groups.tsx     # The chips both of them show. Render only
       intro-panel.tsx     # Draft an intro: native <dialog>, what will be sent, the note, the editable draft, Copy. Render only (TR-49)
       use-intro-drafts.ts # The intro drafts' thin hook: introReducer and the one fetch. Held by TranslatorWizard (TR-49)
       use-chat-session.ts # The only stateful hook: a thin wrapper around chatReducer and the one fetch (TR-44)
@@ -257,7 +259,7 @@ The chat is the pattern for any stateful AI feature. The rules are a pure reduce
 |---|---|---|
 | Rules | `ai/chat-session.ts` (pure) | `ChatState`, `chatReducer` (`edit`, `send`, `received`, `failed`, `remove-chip`, `dismiss-proposal`, `add-note`, `reset`), `isAddedNote()`, `buildChatRequest()`, `canSend()`, `limitReached()`, `currentBriefFor()`, `settleRevision()`, `changesAnnouncement()`, `interpretAiResult()`, `shouldSwitchToForm()`, `aiTurnedOff()`, `fallbackBrief()`, `firstUserMessage()`, `latestAnnouncement()`, `characterCount()`, `GREETING`, `CHAT_TEXT`, `PROPOSAL_TEXT`, `REVISE_TEXT` |
 | Wiring | `ui/chat/use-chat-session.ts` | `useReducer(chatReducer)`, the memoised `buildFileSummary()`, the one request through `postAi()`, the `AbortController`, the session limit (`onSent`, `limitReached`). Options: `getCurrentBrief`, `opening`, `mode` (TR-46) |
-| View | `ui/chat/chat-panel.tsx`, `ui/chat/proposal-card.tsx` | Markup, focus, scrolling, key handling. Every decision comes from the rules (the chips' from `criteria/chips.ts`) |
+| View | `ui/chat/chat-panel.tsx`, `ui/chat/criteria-panel.tsx`, `ui/chat/proposal-card.tsx`, `ui/chat/chip-groups.tsx` | Markup, focus, scrolling, key handling. Every decision comes from the rules (the chips' from `criteria/chips.ts`) |
 
 - **The request.** `postAi(fetch, body, signal)` sends `POST /api/translator/ai` with `Content-Type: application/json` (required: the route reads JSON only and answers anything else with `400`). The body is `buildChatRequest(state, summary, currentBrief)` and nothing else; build it from the state the reducer makes for the `send` (the hook runs `chatReducer` on the current state to get it), so the request holds exactly what is on screen.
 - **Stale replies.** Each `send` sets a new `requestId`; `received` and `failed` carry it and are ignored unless it matches and the chat is waiting. `reset` starts a new number. The hook also aborts the request on `resetChat()` and on unmount, and dispatches nothing after an abort.
@@ -271,6 +273,7 @@ The chat is the pattern for any stateful AI feature. The rules are a pure reduce
 - **`explainChange({ before, after, changes })`** (`ai/explain-change.ts`, TR-47) says how the list moved after a confirmed chat change. It is deterministic plain code and never AI-written: the same results and changes always give the same sentences. It compares the first non-pinned rows, and it reuses the rows' own `reasons` (TR-20) on the changed fields, quoted as they are, never reworded, so its wording can't drift from the table and the export. The Results step adds it to the chat with `addNote()` (the `add-note` action): a note, so it is never sent, and the live region reads only that note.
 - **The wizard owns what happens next.** Confirm and rank and Edit in form hand the proposal up (`ChatPanel` to `CriteriaStep` to `TranslatorWizard`). Confirm and rank also hands up the chat's first user message (`firstUserMessage(state)`). The wizard sets the form with `briefToFormState()`, the pending and confirmed brief, and how the brief was made. No ranking code in `ui/chat/`.
 - **How the brief was made lives in the wizard state, never in `SearchBrief` (TR-52).** One `BriefOrigin` in `TranslatorWizard`: `briefSource` (`"ai" | "form"`), `editedAfterAi` (a criteria summary Save changed an AI brief) and `firstAiRequest` (the first confirmed chat's first message, set once per session). It changes only through the pure functions in `ui/brief-origin.ts` (`confirmedFromAi()`, `confirmedFromForm()`, `savedInSummary()`, tested in Node), and Start over resets it with the remount. The Export step passes it, with `PROMPT_VERSION`, to `buildWorkbook()` as plain values, so `export/` stays pure and never imports from `ui/`. Never add these to the brief: the brief is what is ranked, and the same brief must rank the same whichever way it was made.
+- **Topic progress and suggested answers** (`ai/chat-topics.ts`, pure) are read from the items, the brief and the file summary in the browser. They never change the brief or the request and make no AI call; choosing a suggestion only edits the message box.
 - **The message box is in the state** (`draft`, changed with `edit`), so `failed` can put the failed message back for a retry inside the reducer.
 
 ## 6. When the AI is off or fails
