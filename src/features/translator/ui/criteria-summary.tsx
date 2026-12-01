@@ -266,7 +266,7 @@ export function CriteriaSummary({
   }
 
   return (
-    <section aria-labelledby={CRITERIA_SUMMARY_HEADING_ID} className="mt-5 flex flex-col gap-4 text-base">
+    <section aria-labelledby={CRITERIA_SUMMARY_HEADING_ID} className="flex flex-col gap-4 text-base">
       <div className="flex flex-col gap-2">
         <h3
           id={CRITERIA_SUMMARY_HEADING_ID}

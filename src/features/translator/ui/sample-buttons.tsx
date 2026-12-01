@@ -16,7 +16,7 @@ async function fetchSample(sample: SampleWorkbook): Promise<File> {
 }
 
 /**
- * One primary button per bundled sample. A loaded sample is handed to `onWorkbook`, the
+ * One button per bundled sample, the first one the primary. A loaded sample is handed to `onWorkbook`, the
  * same entry point an uploaded file uses.
  */
 export function SampleButtons({ onWorkbook }: { onWorkbook: (file: File) => void }) {
@@ -42,8 +42,8 @@ export function SampleButtons({ onWorkbook }: { onWorkbook: (file: File) => void
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap gap-3">
-        {SAMPLE_WORKBOOKS.map((sample) => {
+      <div className="flex flex-col gap-3">
+        {SAMPLE_WORKBOOKS.map((sample, index) => {
           const isLoading = loadingId === sample.id;
           return (
             <button
@@ -52,7 +52,7 @@ export function SampleButtons({ onWorkbook }: { onWorkbook: (file: File) => void
               onClick={() => load(sample)}
               disabled={loadingId !== null}
               aria-busy={isLoading}
-              className={buttonClasses("navy", "md", "cursor-pointer")}
+              className={buttonClasses(index === 0 ? "navy" : "outline", "sm", "w-full cursor-pointer px-3 py-2 leading-snug")}
             >
               {isLoading ? "Loading sample..." : sample.label}
             </button>

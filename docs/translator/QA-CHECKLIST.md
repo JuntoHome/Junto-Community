@@ -66,7 +66,7 @@ Where: All.
 
 | # | Do | Expected |
 |---|---|---|
-| 4.1 | In "Your criteria", click "Change title preference", untick Owner, tick Operations Manager, Save | "Updated. Results refreshed." The criteria line reads "Prefer Fabrication, Operations Manager, 10 to 99 employees." |
+| 4.1 | Click Edit criteria, then in "Your criteria" click "Change title preference", untick Owner, tick Operations Manager, Save | "Updated. Results refreshed." The criteria line reads "Prefer Fabrication, Operations Manager, 10 to 99 employees." |
 | 4.2 | Read the table | SYN-0006 first at 100. SYN-0011 is 8th with "Title unknown". Row 40 is SYN-0476 at 50 |
 | 4.3 | Click Cancel in an open editor instead of Save | Nothing changes |
 
@@ -162,10 +162,10 @@ Runs on staging or a branch preview, never on the live site, where `?aiFail=1` d
 | # | Do | Expected |
 |---|---|---|
 | 12.1 | Open `/admin/translator?aiFail=1` | A red banner: "Test mode: AI failures are simulated. Remove ?aiFail=1 from the address to turn it off." |
-| 12.2 | Load the sample, Continue to criteria, Chat with AI, send "owners in Phoenix" | After about 1.5 seconds: "The AI didn't respond. Your criteria so far are kept. You can try again or use the form." with Try again and Use the form. Your message is back in the box. In DevTools, Network: no request to `/api/translator/ai` |
+| 12.2 | Load the sample, Continue to criteria (the chat opens), send "owners in Phoenix" | After about 1.5 seconds: "The AI didn't respond. Your criteria so far are kept. You can try again or use the form." with Try again and Use the form. Your message is back in the box. In DevTools, Network: no request to `/api/translator/ai` |
 | 12.3 | Press Try again | After about 1.5 seconds the form opens on its own with "The AI isn't responding, so we switched to the form. Your criteria so far are filled in." above it |
 | 12.4 | Press Chat with AI instead | The same chat, with your earlier messages |
-| 12.5 | Without `?aiFail=1`: chat until "Here's what I understood" shows, then Confirm and rank. Add `?aiFail=1` and reload, run the business owner walkthrough through the chat again, then on Results send "favor operations managers" twice to the "Want to change something?" chat | You stay on Results, the shortlist doesn't change, and the message shows with Use the form |
+| 12.5 | Without `?aiFail=1`: chat until the criteria panel says it can be confirmed (Confirm and rank is enabled), then Confirm and rank. Add `?aiFail=1` and reload, run the business owner walkthrough through the chat again, then on Results open Ask for a change and send "favor operations managers" twice | You stay on Results, the shortlist doesn't change, and the message shows with Use the form |
 | 12.6 | Press Use the form | The Criteria form, filled in with the business owner criteria, with "Your current results haven't changed." above it |
 | 12.7 | Open `/admin/translator` without the parameter | No banner; the chat works normally |
 | 12.8 | On the live site, open `/admin/translator?aiFail=1` | No banner; nothing is simulated |
@@ -179,14 +179,14 @@ Runs on staging or a branch preview with the AI on (`OPENAI_API_KEY` set). Backg
 |---|---|---|
 | 13.1 | Run section 3 with the form, Continue to export | No line about intro drafts under Download Excel |
 | 13.2 | Download and open the file | Two sheets, Shortlist and Criteria. In Criteria, after the criteria lines: `Criteria set by` `Form`; no `What you asked for`, no `AI rules version` |
-| 13.3 | Start over, load the sample, Chat with AI, send "owners in Phoenix", chat until "Here's what I understood" shows, Confirm and rank | The shortlist shows |
+| 13.3 | Start over, load the sample, Continue to criteria, send "owners in Phoenix", chat until the criteria panel says it can be confirmed (Confirm and rank is enabled), Confirm and rank | The shortlist shows |
 | 13.4 | Draft intro on two rows (for example ranks 1 and 2); change a few words in one draft; close the dialog | Both drafts are kept when you reopen them |
 | 13.5 | Continue to export | Under Download Excel: "Your intro drafts are included on a separate sheet." |
 | 13.6 | Download and open the file in Excel | No repair message. Three sheets: Shortlist, Criteria, Intro drafts. Criteria: `Criteria set by` `AI chat`, `What you asked for` `owners in Phoenix`, `AI rules version` `1.0` |
 | 13.7 | In Intro drafts | Row 1 the synthetic note in bold, header on row 3, frozen and with a filter. Columns Rank, Record ID, Company, Draft. Rows in rank order; the edited draft shows your edited text; long drafts wrap |
 | 13.8 | Open the same file in Google Sheets (upload to your Drive; it's fictional data; delete it afterwards) | Same three sheets; the frozen header and filter work on Intro drafts |
-| 13.9 | Back on Results, change a criterion with Change in "Your criteria" and Save, then export again | `Criteria set by` `AI chat, then edited`; `What you asked for` is still `owners in Phoenix` |
-| 13.10 | On Results, ask the "Want to change something?" chat for a change that takes a drafted row out of the list (for example "only 1 row"), Confirm and rank, export again | `Criteria set by` `AI chat`, `What you asked for` still `owners in Phoenix`. The draft for the row that left is still on Intro drafts, with Rank `Not in shortlist`, after the ranked ones |
+| 13.9 | Back on Results, click Edit criteria, change a criterion with Change in "Your criteria" and Save, then export again | `Criteria set by` `AI chat, then edited`; `What you asked for` is still `owners in Phoenix` |
+| 13.10 | On Results, open Ask for a change and ask for a change that takes a drafted row out of the list (for example "only 1 row"), Confirm and rank, export again | `Criteria set by` `AI chat`, `What you asked for` still `owners in Phoenix`. The draft for the row that left is still on Intro drafts, with Rank `Not in shortlist`, after the ranked ones |
 | 13.11 | Start over and export again (form) | The drafts are gone: two sheets only |
 
 ## Reporting bugs

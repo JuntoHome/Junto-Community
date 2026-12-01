@@ -21,15 +21,14 @@ import { type BriefOrigin, confirmedFromAi, confirmedFromForm, INITIAL_BRIEF_ORI
 import { type CriteriaMode, initialCriteriaMode, MODE_ANNOUNCEMENT } from "./criteria-mode";
 import { CriteriaStep } from "./criteria-step";
 import { ExportStep } from "./export-step";
-import { FileUpload } from "./file-upload";
 import { logTranslatorError } from "./log-error";
 import { PreviewStep } from "./preview-step";
 import { useIntroDrafts } from "./chat/use-intro-drafts";
 import { ResultsStep } from "./results-step";
-import { SampleButtons } from "./sample-buttons";
 import { StartOver } from "./start-over";
 import { StepIndicator } from "./step-indicator";
 import { isStepAvailable, STEPS, type StepId } from "./steps";
+import { UploadStep } from "./upload-step";
 
 /**
  * A workbook that passed every check: the gated file and bytes, plus what the import made of
@@ -89,11 +88,11 @@ export function TranslatorWizard({
   const [fileError, setFileError] = useState<string | null>(null);
   // What the Criteria step's form holds, kept here so going back to Criteria shows the same choices.
   const [criteriaForm, setCriteriaForm] = useState<CriteriaForm>(EMPTY_CRITERIA_FORM);
-  // How the Criteria step is filled in (TR-43): the chooser, the chat or the form. Kept here, so
+  // How the Criteria step is filled in (TR-43): the chat or the form. Kept here, so
   // going back to Criteria shows the mode already chosen and the remount resets it.
   const [criteriaMode, setCriteriaMode] = useState<CriteriaMode>(() => initialCriteriaMode(aiEnabled));
   // Whether the AI may be used this session (TR-50): the server's `aiEnabled`, until the route
-  // answers 503. Then the chooser, both chats and the Draft intro buttons go, and the form shows.
+  // answers 503. Then both chats and the Draft intro buttons go, and the form shows.
   // Start over (the remount) sets it back to the server's value.
   const [aiAvailable, setAiAvailable] = useState(aiEnabled);
   // The note above the Criteria form (TR-50): why the form opened, or null.
@@ -281,143 +280,137 @@ export function TranslatorWizard({
   const step = STEPS.find((s) => s.id === current) ?? STEPS[0];
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <StepIndicator
-          current={current}
-          done={done}
-          onSelect={(id) => {
-            if (isStepAvailable(id, done)) setCurrent(id);
-          }}
-        />
-        {/* Once a workbook is loaded there is something to clear. Only results need a confirm. */}
-        {workbook && <StartOver confirm={results !== null} onStartOver={onStartOver} />}
-      </div>
-      <section
-        aria-labelledby="translator-step-title"
-        className="rounded-[18px] border border-sand bg-white p-6 md:p-8"
-      >
-        <h2
-          id="translator-step-title"
-          ref={headingRef}
-          tabIndex={-1}
-          className="font-serif text-2xl font-bold text-navy focus:outline-none"
-        >
-          {step.label}
-        </h2>
-        {step.id === "upload" ? (
-          <div className="mt-3 flex flex-col gap-5">
-            <p className="text-base text-muted">
-              Choose a contacts workbook from your computer.
-            </p>
-            <FileUpload onFiles={handleWorkbook} error={fileError} />
-            <p className="text-base text-muted">Or try the Translator with a bundled workbook of fictional records.</p>
-            <SampleButtons onWorkbook={handleWorkbook} />
-          </div>
-        ) : step.id === "preview" && workbook ? (
-          <PreviewStep
-            workbook={workbook}
-            onContinue={() => {
-              setDone(new Set<StepId>(["upload", "preview"]));
-              focusHeading.current = true;
-              setCurrent("criteria");
-            }}
-          />
-        ) : step.id === "criteria" && workbook ? (
-          <CriteriaStep
-            aiEnabled={aiAvailable}
-            simulateAiFailure={simulateAiFailure}
-            aiBudget={aiBudget}
-            formNote={formNote}
-            onFormNoteChange={setFormNote}
-            onAiUnavailable={turnAiOff}
-            layout={workbook.parsed.layout.id}
-            pendingBrief={pendingBrief}
-            mode={criteriaMode}
-            onModeChange={setCriteriaMode}
-            onAnnounce={onAnnounce}
-            focusStepHeading={() => headingRef.current?.focus()}
-            records={workbook.records}
-            form={criteriaForm}
-            onFormChange={setCriteriaForm}
-            onContinue={(next, form) => {
-              // A new brief from the form replaces the pending one and has to be confirmed again.
-              setFormNote(null);
-              setPendingBrief(next);
-              setPendingForm(form);
-              setConfirmedBrief(null);
-              setBriefOrigin(confirmedFromForm);
-              setDone(new Set<StepId>(["upload", "preview", "criteria"]));
-              focusHeading.current = true;
-              setCurrent("results");
-            }}
-            onConfirmProposal={(next, firstRequest) => {
-              // The brief ranked is the proposal as shown on the card, unchanged.
-              confirmAiBrief(next, firstRequest);
-              setDone(new Set<StepId>(["upload", "preview", "criteria"]));
-              focusHeading.current = true;
-              setCurrent("results");
-            }}
-          />
-        ) : step.id === "results" && workbook && importSummary && pendingBrief && pendingForm ? (
-          <ResultsStep
-            aiEnabled={aiAvailable}
-            aiOffNote={aiEnabled && !aiAvailable ? FALLBACK_TEXT.unavailable : null}
-            simulateAiFailure={simulateAiFailure}
-            aiBudget={aiBudget}
-            onAiUnavailable={turnAiOff}
-            introDrafts={aiAvailable ? introDrafts : null}
-            layout={workbook.parsed.layout.id}
-            onConfirmRevision={confirmAiBrief}
-            onEditRevision={openCriteriaForm}
-            onUseForm={(brief) => openCriteriaForm(brief, FALLBACK_TEXT.resultsUnchanged)}
-            records={workbook.records}
-            importSummary={importSummary}
-            pendingBrief={pendingBrief}
-            pendingForm={pendingForm}
-            results={results}
-            pinContext={pinCheckContext}
-            mapping={mapping}
-            unpinned={unpinned}
-            onSave={(next, form) => {
-              // The form is committed too, so going back to Criteria shows what the summary shows.
-              setCriteriaForm(form);
-              setPendingForm(form);
-              setPendingBrief(next);
-              // An AI brief changed by hand is reported as "AI chat, then edited" (TR-52).
-              setBriefOrigin((origin) => savedInSummary(origin, confirmedBrief ?? pendingBrief, next));
-              // With results showing, the edit re-ranks straight away. The overrides are kept.
-              if (confirmedBrief) {
+    <div className="flex flex-col gap-6 md:gap-7">
+      <StepIndicator
+        current={current}
+        done={done}
+        onSelect={(id) => {
+          if (isStepAvailable(id, done)) setCurrent(id);
+        }}
+      />
+      <section aria-labelledby="translator-step-title">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-3">
+          <h2
+            id="translator-step-title"
+            ref={headingRef}
+            tabIndex={-1}
+            className="font-serif text-2xl leading-tight font-bold text-navy focus:outline-none md:text-[32px]"
+          >
+            {step.heading}
+          </h2>
+          {/* Once a workbook is loaded there is something to clear. Only results need a confirm. */}
+          {workbook && <StartOver confirm={results !== null} onStartOver={onStartOver} />}
+        </div>
+        {step.description && <p className="mt-2 max-w-180 text-base text-muted">{step.description}</p>}
+        {/* Each step has cards of its own. The Criteria step's description is its first line. */}
+        <div className={step.id === "criteria" ? "mt-2" : "mt-5"}>
+          {step.id === "upload" ? (
+            <UploadStep onWorkbook={handleWorkbook} error={fileError} />
+          ) : step.id === "preview" && workbook ? (
+            <PreviewStep
+              workbook={workbook}
+              onContinue={() => {
+                setDone(new Set<StepId>(["upload", "preview"]));
+                focusHeading.current = true;
+                setCurrent("criteria");
+              }}
+            />
+          ) : step.id === "criteria" && workbook ? (
+            <CriteriaStep
+              aiEnabled={aiAvailable}
+              simulateAiFailure={simulateAiFailure}
+              aiBudget={aiBudget}
+              formNote={formNote}
+              onFormNoteChange={setFormNote}
+              onAiUnavailable={turnAiOff}
+              layout={workbook.parsed.layout.id}
+              pendingBrief={pendingBrief}
+              mode={criteriaMode}
+              onModeChange={setCriteriaMode}
+              onAnnounce={onAnnounce}
+              focusStepHeading={() => headingRef.current?.focus()}
+              records={workbook.records}
+              form={criteriaForm}
+              onFormChange={setCriteriaForm}
+              onContinue={(next, form) => {
+                // A new brief from the form replaces the pending one and has to be confirmed again.
+                setFormNote(null);
+                setPendingBrief(next);
+                setPendingForm(form);
+                setConfirmedBrief(null);
+                setBriefOrigin(confirmedFromForm);
+                setDone(new Set<StepId>(["upload", "preview", "criteria"]));
+                focusHeading.current = true;
+                setCurrent("results");
+              }}
+              onConfirmProposal={(next, firstRequest) => {
+                // The brief ranked is the proposal as shown on the card, unchanged.
+                confirmAiBrief(next, firstRequest);
+                setDone(new Set<StepId>(["upload", "preview", "criteria"]));
+                focusHeading.current = true;
+                setCurrent("results");
+              }}
+            />
+          ) : step.id === "results" && workbook && importSummary && pendingBrief && pendingForm ? (
+            <ResultsStep
+              aiEnabled={aiAvailable}
+              aiOffNote={aiEnabled && !aiAvailable ? FALLBACK_TEXT.unavailable : null}
+              simulateAiFailure={simulateAiFailure}
+              aiBudget={aiBudget}
+              onAiUnavailable={turnAiOff}
+              introDrafts={aiAvailable ? introDrafts : null}
+              layout={workbook.parsed.layout.id}
+              onConfirmRevision={confirmAiBrief}
+              onEditRevision={openCriteriaForm}
+              onUseForm={(brief) => openCriteriaForm(brief, FALLBACK_TEXT.resultsUnchanged)}
+              records={workbook.records}
+              importSummary={importSummary}
+              pendingBrief={pendingBrief}
+              pendingForm={pendingForm}
+              results={results}
+              pinContext={pinCheckContext}
+              mapping={mapping}
+              unpinned={unpinned}
+              onSave={(next, form) => {
+                // The form is committed too, so going back to Criteria shows what the summary shows.
+                setCriteriaForm(form);
+                setPendingForm(form);
+                setPendingBrief(next);
+                // An AI brief changed by hand is reported as "AI chat, then edited" (TR-52).
+                setBriefOrigin((origin) => savedInSummary(origin, confirmedBrief ?? pendingBrief, next));
+                // With results showing, the edit re-ranks straight away. The overrides are kept.
+                if (confirmedBrief) {
+                  setUnpinned([]);
+                  setConfirmedBrief(next);
+                }
+              }}
+              onConfirm={() => {
                 setUnpinned([]);
-                setConfirmedBrief(next);
-              }
-            }}
-            onConfirm={() => {
-              setUnpinned([]);
-              setConfirmedBrief(pendingBrief);
-            }}
-            onOverridesChange={(change) => {
-              setUnpinned([]);
-              setOverrides(change);
-            }}
-            onContinueToExport={() => {
-              setDone(new Set<StepId>(["upload", "preview", "criteria", "results"]));
-              focusHeading.current = true;
-              setCurrent("export");
-            }}
-          />
-        ) : step.id === "export" && results && importSummary && source ? (
-          <ExportStep
-            results={results}
-            mapping={mapping}
-            counts={buildCounts(importSummary, results)}
-            source={source}
-            briefOrigin={briefOrigin}
-            introDrafts={introDrafts.drafts}
-          />
-        ) : (
-          <p className="mt-3 text-base text-muted">This step isn’t built yet.</p>
-        )}
+                setConfirmedBrief(pendingBrief);
+              }}
+              onOverridesChange={(change) => {
+                setUnpinned([]);
+                setOverrides(change);
+              }}
+              onContinueToExport={() => {
+                setDone(new Set<StepId>(["upload", "preview", "criteria", "results"]));
+                focusHeading.current = true;
+                setCurrent("export");
+              }}
+            />
+          ) : step.id === "export" && results && importSummary && source ? (
+            <ExportStep
+              results={results}
+              mapping={mapping}
+              counts={buildCounts(importSummary, results)}
+              source={source}
+              briefOrigin={briefOrigin}
+              introDrafts={introDrafts.drafts}
+            />
+          ) : (
+            <p className="text-base text-muted">This step isn’t built yet.</p>
+          )}
+        </div>
       </section>
     </div>
   );

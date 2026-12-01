@@ -1,12 +1,13 @@
 "use client";
 
-import { type KeyboardEvent, type Ref, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import { type KeyboardEvent, type Ref, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { buttonClasses } from "@/components/ui/button";
-import { textareaClasses } from "@/components/ui/form";
+import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
 import type { SearchBrief } from "../../criteria/schema";
 import {
   aiTurnedOff,
+  buildFileSummary,
   canSend,
   canUseAi,
   changesAnnouncement,
@@ -22,15 +23,25 @@ import {
   FALLBACK_TEXT,
   type FileSummary,
   isAddedNote,
+  isPicked,
   latestAnnouncement,
   limitNotice,
   limitReached,
   LOGIN_PATH,
   MAX_USER_MESSAGE_CHARS,
+  pickOption,
   REVISE_TEXT,
   shouldSwitchToForm,
+  sizeRanges,
+  type Suggestions,
+  suggestionsFor,
+  TOPIC_TEXT,
+  type TopicProgress,
+  topicProgress,
 } from "../../ai";
 import type { GroupedRecord } from "../../normalize/duplicates";
+import { CHOOSER_TEXT } from "../criteria-chooser";
+import { CriteriaPanel } from "./criteria-panel";
 import { ProposalCard } from "./proposal-card";
 import { useChatSession } from "./use-chat-session";
 
@@ -41,7 +52,7 @@ export type ChatPanelHandle = {
 };
 
 /**
- * Chat with AI (TR-44): the conversation, the message box, Send and Start over chat. It only
+ * Chat with AI (TR-44): the conversation, the message box, Send and Restart chat. It only
  * renders and forwards events; the rules are in `ai/chat-session.ts` and the state and the
  * request in `use-chat-session.ts`.
  *
@@ -49,9 +60,10 @@ export type ChatPanelHandle = {
  * note, so the history isn't read again. Errors use `role="alert"`. After sending, focus goes
  * back to the message box.
  *
- * When the AI has proposed a brief, the proposal card (TR-45) shows it under the conversation.
- * Its chips edit the proposal in the chat state; Confirm and rank and Edit in form hand the
- * current proposal to the Criteria step.
+ * When the AI has proposed a brief, the criteria panel beside the chat (TR-45) shows it. Its chips
+ * edit the proposal in the chat state; Confirm and rank and Edit in form hand the current proposal
+ * to the Criteria step. Above the conversation are the topics of the interview, and under the AI's
+ * question suggested answers that fill the message box (`ai/chat-topics.ts`). Neither makes a request.
  *
  * `mode="revise"` is the compact chat on the Results step (TR-46). Its opening line is the
  * panel's heading, so the conversation list shows only from the first message on (the line is
@@ -64,7 +76,7 @@ export type ChatPanelHandle = {
  *
  * When the AI fails (TR-50) the message and its buttons come from `failureActions()`: Try again
  * (sends the failed message again, which is back in the box), Use the form (with
- * `fallbackBrief()`), Log in again (a new tab, so nothing here is lost), Start over chat. After
+ * `fallbackBrief()`), Log in again (a new tab, so nothing here is lost), Restart chat. After
  * the second AI failure in a row, `onTwoFailures` gets the same brief (the Criteria step switches
  * to the form); a `503` calls `onAiUnavailable` (the wizard turns the AI off).
  *
@@ -85,6 +97,8 @@ export function ChatPanel({
   aiBudget,
   onConfirmProposal,
   onEditProposal,
+  headingId,
+  headingRef,
 }: {
   ref?: Ref<ChatPanelHandle>;
   records: readonly GroupedRecord[];
@@ -111,6 +125,9 @@ export function ChatPanel({
   onConfirmProposal: (brief: SearchBrief, firstRequest: string | null) => void;
   /** Edit in form on the proposal card, with the proposal as it is on screen. */
   onEditProposal: (brief: SearchBrief) => void;
+  /** The chat card's heading on the Criteria step: its id, and a ref so focus can go to it. */
+  headingId?: string;
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const { state, send, edit, resetChat, removeChip, dismissProposal, addNote } = useChatSession({
     records,
@@ -134,7 +151,7 @@ export function ChatPanel({
   const shownItems = revise ? state.items.slice(1) : state.items;
   const latest = latestAnnouncement(state);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const listRef = useRef<HTMLOListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const inputId = useId();
   const helpId = useId();
   const counterId = useId();
@@ -193,6 +210,14 @@ export function ChatPanel({
   const full = limitReached(state);
   const counter = characterCount(state.draft);
 
+  // The topic pills and the suggested answers (Criteria step only): read from what is already
+  // here, never sent or asked for.
+  const summary = useMemo(() => (revise ? null : buildFileSummary(records, layout)), [revise, records, layout]);
+  const sizes = useMemo(() => (summary ? sizeRanges(records, summary.employees.max) : []), [summary, records]);
+  const progress = summary && topicProgress(state.items, proposal ?? getCurrentBrief(), summary);
+  const suggestions =
+    summary && progress?.asked && !waiting && !full && !atLimit ? suggestionsFor(progress.asked, summary, sizes) : null;
+
   function submit() {
     if (atLimit || !canSend(state, state.draft)) return;
     void send();
@@ -211,65 +236,27 @@ export function ChatPanel({
     inputRef.current?.focus();
   }
 
-  return (
-    <div className="flex w-full flex-col gap-4">
-      {shownItems.length > 0 && (
-        <ol
-          ref={listRef}
-          aria-label={CHAT_TEXT.conversation}
-          className={cn(
-            "flex flex-col gap-3 overflow-y-auto rounded-xl border border-sand bg-ivory p-4",
-            revise ? "max-h-72" : "max-h-[28rem] min-h-48",
-          )}
-        >
-          {shownItems.map((item) => (
-            <ChatBubble
-              key={item.id}
-              item={item}
-              noteRef={isAddedNote(item) && item.id === lastItemId ? addedNoteRef : undefined}
-            />
-          ))}
-        </ol>
-      )}
+  const conversation = shownItems.length > 0 && (
+    <ol aria-label={CHAT_TEXT.conversation} className="flex flex-col gap-4">
+      {shownItems.map((item) => (
+        <ChatBubble
+          key={item.id}
+          item={item}
+          noteRef={isAddedNote(item) && item.id === lastItemId ? addedNoteRef : undefined}
+        />
+      ))}
+    </ol>
+  );
 
-      <div aria-live="polite" className="sr-only">
-        {/* After the reply only, so the changes aren't read while waiting. */}
-        {announced.text}
-      </div>
+  const liveRegion = (
+    <div aria-live="polite" className="sr-only">
+      {/* After the reply only, so the changes aren't read while waiting. */}
+      {announced.text}
+    </div>
+  );
 
-      {proposal &&
-        (showNoChange ? (
-          // A Save in the criteria summary, or removing the last changed chip, can make an open
-          // proposal the same as the brief.
-          <p ref={noChangeRef} tabIndex={-1} className="text-base text-ink focus:outline-none">
-            {REVISE_TEXT.noChange}
-          </p>
-        ) : (
-          <ProposalCard
-            proposal={proposal}
-            onRemove={removeChip}
-            onConfirm={() => {
-              onConfirmProposal(proposal, firstUserMessage(state));
-              // On the Criteria step the wizard moves on; on Results the card closes.
-              if (revise) dismissProposal();
-            }}
-            onKeepChatting={revise ? undefined : () => inputRef.current?.focus()}
-            onEditInForm={() => onEditProposal(proposal)}
-            revise={
-              revise
-                ? {
-                    changes,
-                    marks,
-                    onCancel: () => {
-                      dismissProposal();
-                      inputRef.current?.focus();
-                    },
-                  }
-                : undefined
-            }
-          />
-        ))}
-
+  const problems = (
+    <>
       {state.error && state.failureKind && (
         <FailureMessage
           message={state.error}
@@ -280,24 +267,35 @@ export function ChatPanel({
           onStartOver={startOver}
         />
       )}
-
       {full && (
         <p role="status" className="text-base text-navy">
           {CHAT_TEXT.limitReached}
         </p>
       )}
+    </>
+  );
 
-      <div className="flex flex-col gap-2">
-        <label htmlFor={inputId} className="text-base font-semibold text-navy">
-          {CHAT_TEXT.messageLabel}
-        </label>
-        <p id={helpId} className="text-sm text-muted">
-          {CHAT_TEXT.messageHelp}
-        </p>
-        {/* Always rendered, so the count and the limit message are announced when they appear. */}
-        <p role="status" className={budgetNotice ? "text-base font-semibold text-navy" : "sr-only"}>
-          {budgetNotice}
-        </p>
+  const restart = (
+    <button type="button" onClick={startOver} className={buttonClasses("subtle", "xs", "shrink-0 cursor-pointer")}>
+      {CHAT_TEXT.startOver}
+    </button>
+  );
+
+  const composer = (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={inputId} className={revise ? "text-base font-semibold text-navy" : "sr-only"}>
+        {CHAT_TEXT.messageLabel}
+      </label>
+      {/* Always rendered, so the count and the limit message are announced when they appear. */}
+      <p role="status" className={budgetNotice ? "text-base font-semibold text-navy" : "sr-only"}>
+        {budgetNotice}
+      </p>
+      <div
+        className={cn(
+          "flex items-end gap-2 rounded-xl border border-field p-2 transition-colors focus-within:border-navy focus-within:ring-2 focus-within:ring-gold/50",
+          atLimit ? "bg-ivory" : "bg-white",
+        )}
+      >
         <textarea
           id={inputId}
           ref={inputRef}
@@ -306,30 +304,144 @@ export function ChatPanel({
           onChange={(event) => edit(event.target.value)}
           onKeyDown={onKeyDown}
           maxLength={MAX_USER_MESSAGE_CHARS}
-          rows={revise ? 2 : 3}
+          rows={1}
+          placeholder={suggestions ? CHAT_TEXT.placeholderWithOptions : CHAT_TEXT.placeholder}
           aria-describedby={counter ? `${helpId} ${counterId}` : helpId}
-          className={cn(textareaClasses, "w-full")}
+          className="max-h-40 min-h-11 min-w-0 sm:min-h-12 flex-1 resize-none bg-transparent px-2 py-1 text-base leading-relaxed text-ink field-sizing-content placeholder:text-subtle focus:outline-none disabled:cursor-not-allowed"
         />
-        {counter && (
-          <p id={counterId} className="self-end text-sm text-muted">
-            {counter}
-          </p>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={submit}
           disabled={atLimit || !canSend(state, state.draft)}
-          className={buttonClasses("navy", "md", "cursor-pointer")}
+          aria-label={waiting ? CHAT_TEXT.thinking : CHAT_TEXT.send}
+          className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-navy text-white transition-colors hover:bg-navy-deep disabled:cursor-not-allowed disabled:bg-fog disabled:text-slate"
         >
-          {waiting ? CHAT_TEXT.thinking : CHAT_TEXT.send}
-        </button>
-        <button type="button" onClick={startOver} className={buttonClasses("outline", "sm", "cursor-pointer")}>
-          {CHAT_TEXT.startOver}
+          <Icon name="arrowRight" size={20} />
         </button>
       </div>
+      {counter && (
+        <p id={counterId} className="self-end text-sm text-muted">
+          {counter}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-between gap-x-6 gap-y-1 text-[13px] text-muted">
+        <p id={helpId} className={revise ? undefined : "@max-3xl:sr-only"}>
+          {CHAT_TEXT.messageHelp}
+        </p>
+        <p>{CHAT_TEXT.privacy}</p>
+      </div>
+    </div>
+  );
+
+  // The compact chat on the Results step, inside that step's card.
+  if (revise) {
+    return (
+      <div className="flex w-full flex-col gap-4">
+        {(shownItems.length > 0 || waiting) && (
+          <div ref={listRef} className="relative flex max-h-80 flex-col gap-4 overflow-y-auto rounded-xl border border-sand bg-panel p-4">
+            {conversation}
+            {waiting && <TypingIndicator />}
+          </div>
+        )}
+        {liveRegion}
+        {proposal &&
+          (showNoChange ? (
+            // A Save in the criteria summary, or removing the last changed chip, can make an open
+            // proposal the same as the brief.
+            <p ref={noChangeRef} tabIndex={-1} className="text-base text-ink focus:outline-none">
+              {REVISE_TEXT.noChange}
+            </p>
+          ) : (
+            <ProposalCard
+              proposal={proposal}
+              onRemove={removeChip}
+              onConfirm={() => {
+                onConfirmProposal(proposal, firstUserMessage(state));
+                dismissProposal();
+              }}
+              onEditInForm={() => onEditProposal(proposal)}
+              revise={{
+                changes,
+                marks,
+                onCancel: () => {
+                  dismissProposal();
+                  inputRef.current?.focus();
+                },
+              }}
+            />
+          ))}
+        {problems}
+        {composer}
+        <div className="flex">{restart}</div>
+      </div>
+    );
+  }
+
+  // The Criteria step's chat: the chat card with the criteria panel beside it.
+  return (
+    <div className="grid w-full items-start gap-4 md:gap-5 lg:grid-cols-[minmax(0,1fr)_17.5rem] xl:grid-cols-[minmax(0,1fr)_20.75rem] xl:gap-6">
+      <div className="@container flex h-[calc(100dvh-8rem)] min-h-120 min-w-0 flex-col overflow-hidden rounded-2xl border border-sand bg-white md:h-[calc(100dvh-18rem)] md:min-h-136 lg:h-[calc(100dvh-17rem)] lg:min-h-124 lg:max-h-248">
+        <div className="flex items-center justify-between gap-x-4 border-b border-sand px-4 py-2.5 md:px-5 @2xl:py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-peach text-gold-text @max-sm:hidden">
+              <Icon name="sparkles" size={20} />
+            </span>
+            <div className="min-w-0">
+              <h3 id={headingId} ref={headingRef} tabIndex={-1} className="text-[17px] font-semibold text-navy focus:outline-none">
+                {CHOOSER_TEXT.chatHeading}
+              </h3>
+              <p className="text-sm leading-snug text-muted @max-2xl:hidden">{CHOOSER_TEXT.chatKnows}</p>
+              <p className="text-[13px] text-green @2xl:hidden">{CHOOSER_TEXT.loaded(records.length)}</p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <p className="rounded-full bg-sage px-2.5 py-1 text-[13px] text-green @max-2xl:hidden">
+              {CHOOSER_TEXT.loaded(records.length)}
+            </p>
+            {restart}
+          </div>
+        </div>
+
+        {progress && <TopicProgressBar progress={progress} />}
+
+        <div ref={listRef} className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain bg-panel px-4 py-5 md:px-5">
+          {conversation}
+          {suggestions && (
+            <SuggestedAnswers
+              // A new question starts with the short list.
+              key={lastItemId}
+              suggestions={suggestions}
+              draft={state.draft}
+              onPick={(draft) => {
+                if (draft.length > MAX_USER_MESSAGE_CHARS) return;
+                edit(draft);
+                // With a keyboard, Enter then sends. On a touch screen, focus would open the on-screen keyboard over the options.
+                if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
+              }}
+            />
+          )}
+          {waiting && <TypingIndicator />}
+          {problems}
+        </div>
+        {liveRegion}
+
+        <div className="border-t border-sand bg-white px-3 py-3 md:px-4 md:py-4">{composer}</div>
+      </div>
+
+      <CriteriaPanel
+        proposal={proposal}
+        currentBrief={getCurrentBrief()}
+        records={records}
+        onRemove={removeChip}
+        onConfirm={() => {
+          if (proposal) onConfirmProposal(proposal, firstUserMessage(state));
+        }}
+        onKeepChatting={() => inputRef.current?.focus()}
+        onEditInForm={() => {
+          if (proposal) onEditProposal(proposal);
+          else onUseForm(null);
+        }}
+      />
     </div>
   );
 }
@@ -387,9 +499,139 @@ function FailureMessage({
   );
 }
 
+/** The topics of the interview: pills with a tick on the done ones, or one line with a bar where the chat is narrow. */
+function TopicProgressBar({ progress }: { progress: TopicProgress }) {
+  const active = progress.topics.find((topic) => topic.status === "active");
+  return (
+    <div className="border-b border-sand px-4 py-2.5 md:px-5 @2xl:py-3">
+      <div className="flex flex-col gap-2 @xl:hidden">
+        <p className="text-sm text-muted">
+          {active && <span className="font-semibold text-navy">{active.name}: </span>}
+          {progress.label}
+        </p>
+        <div aria-hidden="true" className="flex gap-1">
+          {progress.topics.map(({ id, status }) => (
+            <span
+              key={id}
+              className={cn(
+                "h-1.5 flex-1 rounded-full",
+                status === "active" ? "bg-navy" : status === "done" ? "bg-sage-border" : "bg-sand",
+              )}
+            />
+          ))}
+        </div>
+      </div>
+      <div className="hidden items-center justify-between gap-x-4 @xl:flex">
+        <ol aria-label={TOPIC_TEXT.progress} className="flex flex-wrap gap-1.5 @3xl:gap-2">
+          {progress.topics.map(({ id, name, status }) => (
+            <li
+              key={id}
+              aria-current={status === "active" ? "step" : undefined}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[13px] @3xl:px-2.5 @3xl:text-sm",
+                status === "active"
+                  ? "border-navy bg-navy font-semibold text-white"
+                  : status === "done"
+                    ? "border-sage bg-sage text-green"
+                    : "border-sand bg-white text-muted",
+              )}
+            >
+              {status === "done" && <Icon name="check" size={13} />}
+              {name}
+              {status === "done" && <span className="sr-only"> {TOPIC_TEXT.done}</span>}
+            </li>
+          ))}
+        </ol>
+        <p className="shrink-0 text-sm text-muted @max-2xl:hidden">{progress.label}</p>
+      </div>
+    </div>
+  );
+}
+
 /**
- * One item: the user's on the right, the AI's on the left, notes as a small muted centred line.
- * `noteRef` marks the newest added note (TR-47), which takes focus.
+ * The options under the AI's question. Choosing one puts it in the message box (choosing it again
+ * takes it out), so the user can add others or words of their own before sending.
+ */
+function SuggestedAnswers({
+  suggestions,
+  draft,
+  onPick,
+}: {
+  suggestions: Suggestions;
+  draft: string;
+  /** The message box after a choice. */
+  onPick: (draft: string) => void;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const all = [...suggestions.options, ...suggestions.more];
+  const chip = "min-h-10 max-w-full cursor-pointer rounded-full border px-4 py-1.5 text-left text-[15px] wrap-anywhere transition-colors max-md:min-h-11";
+  return (
+    <div role="group" aria-label={TOPIC_TEXT.suggestions} className="flex flex-wrap gap-2 sm:pl-11">
+      {(showAll ? all : suggestions.options).map((option) => {
+        const picked = isPicked(draft, option.text);
+        return (
+          <button
+            key={option.text}
+            type="button"
+            aria-pressed={picked}
+            onClick={() => onPick(pickOption(draft, option, all))}
+            className={cn(
+              chip,
+              picked
+                ? "border-navy bg-navy text-white hover:bg-navy-deep"
+                : option.soft
+                  ? "border-dashed border-field bg-transparent text-muted hover:bg-white hover:text-navy"
+                  : "border-field bg-white text-ink hover:border-navy hover:bg-mist",
+            )}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+      {suggestions.showAll && (
+        <button
+          type="button"
+          aria-expanded={showAll}
+          onClick={() => setShowAll((value) => !value)}
+          className={cn(chip, "border-dashed border-field bg-transparent text-muted hover:bg-white hover:text-navy")}
+        >
+          {showAll ? TOPIC_TEXT.showFewer : suggestions.showAll}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The small "AI" tile beside the assistant's messages. Screen readers get "AI:" from the message. */
+function AiTile() {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-peach text-sm font-bold text-gold-text max-sm:hidden"
+    >
+      AI
+    </span>
+  );
+}
+
+/** Three dots while waiting. Decorative: the Send button's label says "Thinking...". */
+function TypingIndicator() {
+  return (
+    <div aria-hidden="true" className="flex items-center gap-3">
+      <AiTile />
+      <span className="flex items-center gap-1.5 rounded-2xl rounded-tl-none border border-sand bg-white px-4 py-3">
+        {["", "[animation-delay:150ms]", "[animation-delay:300ms]"].map((delay) => (
+          <span key={delay} className={cn("size-2 rounded-full bg-subtle/60 motion-safe:animate-pulse", delay)} />
+        ))}
+      </span>
+      <span className="text-sm text-muted">{CHAT_TEXT.thinking}</span>
+    </div>
+  );
+}
+
+/**
+ * One item: the user's on the right, the AI's on the left, notes in a peach box under the AI's
+ * message. `noteRef` marks the newest added note (TR-47), which takes focus.
  */
 function ChatBubble({ item, noteRef }: { item: ChatItem; noteRef?: Ref<HTMLLIElement> }) {
   if (item.role === "note") {
@@ -397,7 +639,7 @@ function ChatBubble({ item, noteRef }: { item: ChatItem; noteRef?: Ref<HTMLLIEle
       <li
         ref={noteRef}
         tabIndex={noteRef ? -1 : undefined}
-        className="self-center px-2 text-center text-sm text-muted focus:outline-none"
+        className="max-w-[92%] self-start rounded-lg border border-peach-border bg-peach-soft px-3.5 py-2.5 text-[15px] leading-relaxed wrap-anywhere text-peach-text focus:outline-none sm:ml-11 sm:max-w-[80%]"
       >
         {item.content}
       </li>
@@ -405,15 +647,17 @@ function ChatBubble({ item, noteRef }: { item: ChatItem; noteRef?: Ref<HTMLLIEle
   }
   const mine = item.role === "user";
   return (
-    <li
-      className={
-        mine
-          ? "max-w-[85%] self-end whitespace-pre-wrap rounded-xl bg-navy px-4 py-2 text-base text-white"
-          : "max-w-[85%] self-start whitespace-pre-wrap rounded-xl border border-sand bg-white px-4 py-2 text-base text-ink"
-      }
-    >
-      <span className="sr-only">{mine ? CHAT_TEXT.you : CHAT_TEXT.ai} </span>
-      {item.content}
+    <li className={cn("flex max-w-[92%] items-start gap-3 sm:max-w-[85%]", mine ? "self-end" : "self-start")}>
+      {!mine && <AiTile />}
+      <div
+        className={cn(
+          "min-w-0 rounded-2xl px-4 py-3 text-base leading-relaxed wrap-anywhere whitespace-pre-wrap",
+          mine ? "rounded-tr-none bg-navy text-white" : "rounded-tl-none border border-sand bg-white text-ink",
+        )}
+      >
+        <span className="sr-only">{mine ? CHAT_TEXT.you : CHAT_TEXT.ai} </span>
+        {item.content}
+      </div>
     </li>
   );
 }

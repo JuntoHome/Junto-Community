@@ -60,6 +60,17 @@ const paths = {
   plus: <path d="M12 5v14M5 12h14" />,
   arrowUp: <path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" />,
   arrowDown: <path d="M12 5v14M5.5 12.5L12 19l6.5-6.5" />,
+  arrowRight: <path d="M5 12h14M12.5 5.5L19 12l-6.5 6.5" />,
+  filter: <path d="M3 5h18l-7 8.5V20l-4-2v-4.5z" />,
+  download: <path d="M12 4v11M7 10.5l5 5 5-5M4 20h16" />,
+  upload: <path d="M12 16V5M7 9.5L12 4.5l5 5M4 20h16" />,
+  chevronDown: <path d="M6 9.5l6 6 6-6" />,
+  sparkles: (
+    <>
+      <path d="M11 4l1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9z" />
+      <path d="M18.5 15v5M16 17.5h5" />
+    </>
+  ),
   check: <path d="M5 12.5l4.5 4.5L19 7" />,
   globe: (
     <>

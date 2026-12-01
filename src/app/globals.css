@@ -28,11 +28,43 @@
   --color-sage-border: #9db39a;
   --color-sage-text: #4f6b4e;
 
+  /* Admin area: the active sidebar link, the chat's background, and the assistant's peach notes */
+  --color-navy-soft: #21406b;
+  --color-panel: #fdfbf7;
+  --color-peach: #fdebd8;
+  --color-peach-soft: #fef4e6;
+  --color-peach-border: #f2d9b4;
+  --color-peach-text: #7a4a0c;
+
   --font-sans: var(--font-public-sans), system-ui, sans-serif;
   --font-serif: var(--font-fraunces), Georgia, serif;
 
   --shadow-card: 0 16px 40px rgb(14 47 86 / 0.1);
   --shadow-card-strong: 0 20px 48px rgb(10 35 66 / 0.28);
+}
+
+/* The admin area's palette. It overrides the tokens above inside the admin shell only, so the
+   same utilities (`bg-navy`, `border-sand`) work there and the public site keeps its colors. */
+.admin-theme {
+  --color-navy: #142b4f;
+  --color-navy-deep: #0f2140;
+  --color-green: #23633f;
+  --color-green-dark: #1b4d31;
+  --color-gold: #e9a23b;
+  --color-gold-text: #a65a08;
+  --color-gold-light: #f6ddb3;
+  --color-ivory: #f7f4ee;
+  --color-sand: #e8e4dc;
+  --color-ink: #1b2b45;
+  --color-slate: #4a566b;
+  --color-muted: #566176;
+  --color-subtle: #5f6a7d;
+  --color-mist: #e9eef6;
+  --color-fog: #d3dcea;
+  --color-field: #cfd4dc;
+  --color-sage: #ddefe4;
+  --color-sage-border: #b9dcc7;
+  --color-sage-text: #23633f;
 }
 
 @layer base {

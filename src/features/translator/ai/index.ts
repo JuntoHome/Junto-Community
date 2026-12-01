@@ -31,6 +31,17 @@ export {
   REVISE_TEXT,
   settleRevision,
 } from "./chat-session";
+export {
+  isPicked,
+  pickOption,
+  sizeRanges,
+  type SuggestedOption,
+  type Suggestions,
+  suggestionsFor,
+  TOPIC_TEXT,
+  type TopicProgress,
+  topicProgress,
+} from "./chat-topics";
 export { type BriefChange, chipMarks, type ChipMark, DIFF_TEXT, diffBriefs } from "./diff-brief";
 export { EXPLAIN_TEXT, explainChange, type ExplainInput } from "./explain-change";
 export { INTRO_TEXT, type IntroFields, MAX_INTRO_NOTE_CHARS, pickIntroFields, type PickedIntro } from "./intro";

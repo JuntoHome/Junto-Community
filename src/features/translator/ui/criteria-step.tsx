@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { buttonClasses } from "@/components/ui/button";
 import { type CriteriaForm, type CriteriaFormErrors, EXCLUSION_FIELDS, type MustHaveField, toBrief } from "../criteria/from-form";
 import type { SearchBrief } from "../criteria/schema";
@@ -21,8 +21,10 @@ import {
 } from "./criteria-controls";
 import { FALLBACK_TEXT, type FileSummary } from "../ai";
 import { type AiBudget, ChatPanel } from "./chat/chat-panel";
-import { CHOOSER_TEXT, CriteriaChooser, SwitchLink } from "./criteria-chooser";
+import { CHOOSER_TEXT, SwitchLink } from "./criteria-chooser";
 import { type CriteriaMode, MODE_ANNOUNCEMENT } from "./criteria-mode";
+import { MatchCount, useMatchCount } from "./match-count";
+import { stepCard } from "./step-card";
 
 // The strings only this step shows. The controls' own are in criteria-controls.tsx. Plain language, no em-dashes.
 const TEXT = {
@@ -37,11 +39,15 @@ const TEXT = {
   exclusionsHelp: "Rows with these values are removed. A blank value is never removed.",
   summaryTitle: "The criteria aren't ready yet. Please fix the following:",
   continue: "Continue",
+  continueHelp: "You check everything on the next page. Nothing is ranked until you confirm.",
+  matchNotYet: "Choose a goal, and finish any preference you started, to see how many businesses match.",
 } as const;
 
 /** City and state first; industry and title under "More must-haves". */
 const MAIN_FIELDS = ["city", "state"] as const satisfies readonly MustHaveField[];
 const MORE_FIELDS = ["industry", "title"] as const satisfies readonly MustHaveField[];
+
+const CHAT_HEADING_ID = "criteria-chat-heading";
 
 const sectionHeading = "font-serif text-xl font-bold text-navy";
 
@@ -53,10 +59,10 @@ type CriteriaFormProps = {
 };
 
 /**
- * The Criteria step (TR-43). With the AI on, it starts with the chooser: Chat with AI or the
- * form. The user can switch between them at any time; the form's values live in the wizard, so
- * switching never clears them. With the AI off, the form shows directly, exactly as in Phase 1,
- * with no chooser and no link to the chat.
+ * The Criteria step (TR-43). With the AI on, it starts with the chat, and "Use the form instead"
+ * beside it. The user can switch between the two at any time; the form's values live in the
+ * wizard, so switching never clears them. With the AI off, the form shows directly, exactly as in
+ * Phase 1, with no link to the chat.
  *
  * The wizard holds `mode`, so going back to Criteria from Results shows the mode already chosen,
  * and Start over or a new workbook resets it. After a choice or a switch, focus moves to the
@@ -114,7 +120,7 @@ export function CriteriaStep({
   onModeChange: (mode: CriteriaMode) => void;
   /** Says the text in the page's live region. */
   onAnnounce: (text: string) => void;
-  /** Moves focus to the step's "Criteria" heading, the heading above the form. */
+  /** Moves focus to the step's heading, above the form. */
   focusStepHeading: () => void;
   /** Confirm and rank on the AI's proposal card (TR-45). */
   onConfirmProposal: (brief: SearchBrief, firstRequest: string | null) => void;
@@ -141,7 +147,7 @@ export function CriteriaStep({
   // Once the chat has been opened it stays mounted, hidden behind the form, so its history is kept.
   const [chatOpened, setChatOpened] = useState(mode === "chat");
 
-  function switchTo(next: Exclude<CriteriaMode, "choose">) {
+  function switchTo(next: CriteriaMode) {
     if (next === "chat") {
       setChatOpened(true);
       onFormNoteChange(null);
@@ -158,26 +164,25 @@ export function CriteriaStep({
     switchTo("form");
   }
 
-  if (aiEnabled && mode === "choose") {
-    return <CriteriaChooser onChat={() => switchTo("chat")} onForm={() => switchTo("form")} />;
-  }
-
   // The AI off always means the form, whatever the mode says.
   const showForm = !aiEnabled || mode === "form";
   return (
     <>
       {showForm && (
         <>
-          {aiEnabled && (
-            <div className="mt-3">
-              <SwitchLink onClick={() => switchTo("chat")}>{CHOOSER_TEXT.useChat}</SwitchLink>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-x-6">
+            <p className="text-base text-muted">{CHOOSER_TEXT.describe.form}</p>
+            {aiEnabled && <SwitchLink onClick={() => switchTo("chat")}>{CHOOSER_TEXT.useChat}</SwitchLink>}
+          </div>
           {/* Always rendered, so a note is announced when it appears. */}
           <div role="status">
-            {formNote && <p className="mt-4 rounded-lg border border-gold bg-ivory p-3 text-base text-ink">{formNote}</p>}
+            {formNote && (
+              <p className="mt-3 rounded-xl border border-peach-border bg-peach-soft p-3 text-base text-peach-text">{formNote}</p>
+            )}
           </div>
-          <CriteriaFormPanel {...formProps} />
+          <div className="mt-4">
+            <CriteriaFormPanel {...formProps} />
+          </div>
         </>
       )}
       {aiEnabled && chatOpened && (
@@ -234,17 +239,22 @@ function ChatSection({
   onEditProposal: (brief: SearchBrief) => void;
   onSwitchToForm: () => void;
 }) {
+  const describe = CHOOSER_TEXT.describe.chat;
   return (
-    <section hidden={hidden} aria-labelledby="criteria-chat-heading" className="mt-5 flex flex-col items-start gap-3 text-base">
-      <h3
-        id="criteria-chat-heading"
-        ref={headingRef}
-        tabIndex={-1}
-        className={`${sectionHeading} focus:outline-none`}
-      >
-        {CHOOSER_TEXT.chatHeading}
-      </h3>
+    <section hidden={hidden} aria-labelledby={CHAT_HEADING_ID} className="text-base">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-6">
+        <p className="text-base text-muted lg:text-[15px] 2xl:text-base">
+          {describe.start} <span className="hidden lg:inline">{describe.wide}</span>
+          <span className="lg:hidden">{describe.narrow}</span> {describe.end}
+        </p>
+        <p className="flex flex-wrap items-center gap-x-2.5 text-muted lg:text-[15px] 2xl:text-base">
+          {CHOOSER_TEXT.preferClicking}
+          <SwitchLink onClick={onSwitchToForm}>{CHOOSER_TEXT.useForm}</SwitchLink>
+        </p>
+      </div>
       <ChatPanel
+        headingId={CHAT_HEADING_ID}
+        headingRef={headingRef}
         records={records}
         layout={layout}
         getCurrentBrief={() => pendingBrief}
@@ -259,7 +269,6 @@ function ChatSection({
         onConfirmProposal={onConfirmProposal}
         onEditProposal={onEditProposal}
       />
-      <SwitchLink onClick={onSwitchToForm}>{CHOOSER_TEXT.useForm}</SwitchLink>
     </section>
   );
 }
@@ -311,75 +320,94 @@ function CriteriaFormPanel({ records, form, onFormChange, onContinue }: Criteria
 
   const controls = { form, options, errors, update };
 
+  // The live match count: the form as it is now, through the same `toBrief()` as Continue. Null
+  // until the form is complete; the count then shows every record.
+  const brief = useMemo(() => {
+    const result = toBrief(form, options);
+    return result.ok ? result.brief : null;
+  }, [form, options]);
+  const matching = useMatchCount(records, brief);
+
   return (
-    <form onSubmit={submit} noValidate className="mt-5 flex flex-col gap-8 text-base">
-      <ErrorSummary title={TEXT.summaryTitle} errors={errors} summaryRef={summaryRef} />
+    <form
+      onSubmit={submit}
+      noValidate
+      className="grid items-start gap-4 text-base md:gap-5 lg:grid-cols-[minmax(0,1fr)_17.5rem] xl:grid-cols-[minmax(0,1fr)_20.75rem] xl:gap-6"
+    >
+      <div className="flex min-w-0 flex-col gap-4 md:gap-5">
+        <ErrorSummary title={TEXT.summaryTitle} errors={errors} summaryRef={summaryRef} />
 
-      <GoalField {...controls} />
+        <div className={stepCard}>
+          <GoalField {...controls} />
+        </div>
 
-      <section aria-labelledby="criteria-must-haves" className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2">
-          <h3 id="criteria-must-haves" className={sectionHeading}>
-            {TEXT.mustHavesHeading}
+        <section aria-labelledby="criteria-must-haves" className={`${stepCard} flex flex-col gap-4`}>
+          <div className="flex flex-col gap-2">
+            <h3 id="criteria-must-haves" className={sectionHeading}>
+              {TEXT.mustHavesHeading}
+            </h3>
+            <p className="text-muted">{TEXT.mustHavesHelp}</p>
+            <p className="text-muted">{TEXT.mustHavesOptional}</p>
+          </div>
+          <div className="grid gap-6 md:grid-cols-2">
+            {MAIN_FIELDS.map((field) => (
+              <MustHavePicker key={field} field={field} {...controls} />
+            ))}
+          </div>
+          <h4 className="mt-2 font-serif text-lg font-bold text-navy">{TEXT.moreMustHaves}</h4>
+          <div className="grid gap-6 md:grid-cols-2">
+            {MORE_FIELDS.map((field) => (
+              <MustHavePicker key={field} field={field} {...controls} />
+            ))}
+          </div>
+        </section>
+
+        <section aria-labelledby="criteria-preferences" className={`${stepCard} flex flex-col gap-4`}>
+          <div className="flex flex-col gap-2">
+            <h3 id="criteria-preferences" className={sectionHeading}>
+              {TEXT.preferencesHeading}
+            </h3>
+            <p className="text-muted">{TEXT.preferencesHelp}</p>
+          </div>
+          <div className="grid gap-6 md:grid-cols-2">
+            {(["industry", "title"] as const).map((dimension) => (
+              <PickedPreferenceField key={dimension} dimension={dimension} {...controls} />
+            ))}
+          </div>
+          <EmployeesPreferenceField {...controls} />
+
+          <ImportanceOrder form={form} onChange={(next) => update([], next)} />
+        </section>
+
+        <section aria-labelledby="criteria-exclusions" className={`${stepCard} flex flex-col gap-4`}>
+          <div className="flex flex-col gap-2">
+            <h3 id="criteria-exclusions" className={sectionHeading}>
+              {TEXT.exclusionsHeading}
+            </h3>
+            <p className="text-muted">{TEXT.exclusionsHelp}</p>
+          </div>
+          <div className="grid gap-6 md:grid-cols-2">
+            {EXCLUSION_FIELDS.map((field) => (
+              <ExclusionPicker key={field} field={field} {...controls} />
+            ))}
+          </div>
+        </section>
+
+        <section aria-labelledby="criteria-list-size" className={`${stepCard} flex flex-col gap-3`}>
+          <h3 id="criteria-list-size" className={sectionHeading}>
+            {CRITERIA_TEXT.listSizeHeading}
           </h3>
-          <p className="text-muted">{TEXT.mustHavesHelp}</p>
-          <p className="text-muted">{TEXT.mustHavesOptional}</p>
-        </div>
-        <div className="grid gap-6 md:grid-cols-2">
-          {MAIN_FIELDS.map((field) => (
-            <MustHavePicker key={field} field={field} {...controls} />
-          ))}
-        </div>
-        <h4 className="mt-2 font-serif text-lg font-bold text-navy">{TEXT.moreMustHaves}</h4>
-        <div className="grid gap-6 md:grid-cols-2">
-          {MORE_FIELDS.map((field) => (
-            <MustHavePicker key={field} field={field} {...controls} />
-          ))}
-        </div>
-      </section>
+          <ListSizeField {...controls} />
+        </section>
+      </div>
 
-      <section aria-labelledby="criteria-preferences" className="flex flex-col gap-4 border-t border-sand pt-6">
-        <div className="flex flex-col gap-2">
-          <h3 id="criteria-preferences" className={sectionHeading}>
-            {TEXT.preferencesHeading}
-          </h3>
-          <p className="text-muted">{TEXT.preferencesHelp}</p>
-        </div>
-        <div className="grid gap-6 md:grid-cols-2">
-          {(["industry", "title"] as const).map((dimension) => (
-            <PickedPreferenceField key={dimension} dimension={dimension} {...controls} />
-          ))}
-        </div>
-        <EmployeesPreferenceField {...controls} />
-
-        <ImportanceOrder form={form} onChange={(next) => update([], next)} />
-      </section>
-
-      <section aria-labelledby="criteria-exclusions" className="flex flex-col gap-4 border-t border-sand pt-6">
-        <div className="flex flex-col gap-2">
-          <h3 id="criteria-exclusions" className={sectionHeading}>
-            {TEXT.exclusionsHeading}
-          </h3>
-          <p className="text-muted">{TEXT.exclusionsHelp}</p>
-        </div>
-        <div className="grid gap-6 md:grid-cols-2">
-          {EXCLUSION_FIELDS.map((field) => (
-            <ExclusionPicker key={field} field={field} {...controls} />
-          ))}
-        </div>
-      </section>
-
-      <section aria-labelledby="criteria-list-size" className="flex flex-col gap-3 border-t border-sand pt-6">
-        <h3 id="criteria-list-size" className={sectionHeading}>
-          {CRITERIA_TEXT.listSizeHeading}
-        </h3>
-        <ListSizeField {...controls} />
-      </section>
-
-      <div className="flex flex-col items-start gap-3 border-t border-sand pt-6">
-        <button type="submit" className={buttonClasses("navy", "md", "cursor-pointer")}>
+      {/* Beside the form on a wide screen, where it stays in view; after it on a smaller one. */}
+      <div className={`${stepCard} flex flex-col gap-4 lg:sticky lg:top-6 lg:p-5`}>
+        <MatchCount matching={matching} total={records.length} note={brief ? undefined : TEXT.matchNotYet} />
+        <button type="submit" className={buttonClasses("navy", "md", "w-full cursor-pointer")}>
           {TEXT.continue}
         </button>
+        <p className="text-center text-sm leading-snug text-muted">{TEXT.continueHelp}</p>
       </div>
     </form>
   );

@@ -38,11 +38,15 @@ export const CHAT_TEXT = {
   ai: "AI:",
   messageLabel: "Your message",
   messageHelp: "Press Enter to send, Shift+Enter for a new line.",
+  placeholder: "Type your answer",
+  placeholderWithOptions: "Type your answer, or pick an option above",
+  /** Under the message box. What is sent: the file summary and what the user types (CLAUDE.md, rule 2). */
+  privacy: "The AI only sees a summary of your file, never names or contact details",
   send: "Send",
   thinking: "Thinking...",
-  startOver: "Start over chat",
+  startOver: "Restart chat",
   useForm: "Use the form",
-  limitReached: "This chat is getting long. Start over chat to keep going, or use the form.",
+  limitReached: "This chat is getting long. Restart chat to keep going, or use the form.",
   /** A note when the current criteria hold values the AI may not see (fix B): not in the file summary. */
   withheld: (values: readonly string[]) =>
     `The AI can't see ${values.map((value) => `"${value}"`).join(", ")} from your criteria, so its suggestion leaves ${values.length === 1 ? "it" : "them"} out. Check it before you confirm, or use the form.`,

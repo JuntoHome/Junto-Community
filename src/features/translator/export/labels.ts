@@ -9,6 +9,11 @@
 /** Row 1 of the Shortlist sheet, the Criteria sheet's note, and the line next to Download. */
 export const SYNTHETIC_NOTE = "Synthetic demonstration. All companies and people are fictional.";
 
+/** The sheets' names. */
+export const SHORTLIST_SHEET_NAME = "Shortlist";
+export const CRITERIA_SHEET_NAME = "Criteria";
+export const INTRO_DRAFTS_SHEET_NAME = "Intro drafts";
+
 /** The file's Title property. */
 export const WORKBOOK_TITLE = "JCA Data Axle Translator shortlist (synthetic demonstration)";
 

@@ -112,7 +112,7 @@ Every step runs in the browser. This is Phase 1 as built; Phase 2 adds two kinds
 5. **Normalize.** `normalizeWorkbook()` (`normalize/normalize.ts`) runs `normalizeRecord()` on every row's `record` and adds the result as `normalized`, leaving `sourceValues` and `record` untouched. Match keys come from `matchKey()` (`normalize/match-key.ts`). Details: [Cleaning values](#cleaning-values).
 6. **Validate.** `validateRows()` (`normalize/validate-rows.ts`) returns `kept`, `excluded` and `issues`. Only `kept`, in which each Record ID is unique, goes on. Details: [Row checks](#row-checks).
 7. **Group.** `groupDuplicates()` (`normalize/duplicates.ts`) folds exact duplicates among the kept rows into the earliest one and flags look-alikes. The wizard keeps the results of steps 5 to 7 as `ImportState` (`normalize/summary.ts`: `parsed`, `validation`, `records`, `duplicateCount`, `issues`, the last being the row check and duplicate issues in one sorted list, via `compareIssues()`), plus `{ file, buffer, entry }` from the gate. Every later step uses only `records`. The Preview step reads that state through `summarizeImport()` (`normalize/summary.ts`) and `describeMapping()` (`import/describe-mapping.ts`). Details: [Duplicate grouping](#duplicate-grouping), [Preview step](#preview-step).
-8. **Criteria form to `toBrief()`.** With the AI on, the Criteria step first offers Chat with AI or the form (TR-43, [Criteria step](#criteria-step)). The form (`ui/criteria-step.tsx`) offers the values `fieldOptions()` (`normalize/field-options.ts`) finds in `records`. The form's choices (`CriteriaForm`: the goal, picked match keys for must-haves, preferences and exclusions, each preference's mode, the employee range and list size as typed, and the importance order) live in the wizard's state; pure helpers in `criteria/from-form.ts` change it (`setPreferenceMode()`, `moveImportance()`), so each change touches only its own section. On Continue, `toBrief()` (`criteria/from-form.ts`) writes a candidate `SearchBrief` and validates it with `searchBriefSchema` (`criteria/schema.ts`); errors come back keyed by form field. No Server Action. Details: [Criteria step](#criteria-step), [Criteria schema](#criteria-schema).
+8. **Criteria form to `toBrief()`.** With the AI on, the Criteria step opens on the chat, with the form one click away (TR-43, [Criteria step](#criteria-step)). The form (`ui/criteria-step.tsx`) offers the values `fieldOptions()` (`normalize/field-options.ts`) finds in `records`. The form's choices (`CriteriaForm`: the goal, picked match keys for must-haves, preferences and exclusions, each preference's mode, the employee range and list size as typed, and the importance order) live in the wizard's state; pure helpers in `criteria/from-form.ts` change it (`setPreferenceMode()`, `moveImportance()`), so each change touches only its own section. On Continue, `toBrief()` (`criteria/from-form.ts`) writes a candidate `SearchBrief` and validates it with `searchBriefSchema` (`criteria/schema.ts`); errors come back keyed by form field. No Server Action. Details: [Criteria step](#criteria-step), [Criteria schema](#criteria-schema).
 9. **Pending and confirmed brief.** Continue sets the pending brief; **Confirm and rank** in the criteria summary sets the confirmed brief. Only the confirmed brief is ranked. Details: [Pending and confirmed briefs](#pending-and-confirmed-briefs).
 10. **`rank(records, brief, overrides)`** (`ranking/index.ts`), in this order:
     1. Filter: `filterRecords(records, brief)` (`ranking/filter.ts`) applies the exclusions, then the must-haves. Every comparison goes through `matchCriterion()` (`ranking/match.ts`), with criteria prepared once by `prepareCriterion()`.
@@ -261,7 +261,7 @@ The wizard holds two briefs (TR-16), so a brief is always confirmed before it is
 
 The Translator keeps everything for one session only (TR-28). Code: `ui/translator-session.tsx`, `ui/start-over.tsx`, `ui/log-error.ts`.
 
-- **Session-only data.** The file, its bytes, the parsed rows, the criteria form, the Criteria step's mode (chooser, chat or form, TR-43), both briefs, the pins and omits, the results and the export status live only in the wizard's React state. Nothing is written to `localStorage`, `sessionStorage`, IndexedDB, cookies or the Cache API, nothing goes in the URL, and nothing is sent to the server except Phase 2's two requests to the AI route, the interview and the intro draft ([What is sent to the AI](#what-is-sent-to-the-ai)). Refreshing or closing the page starts fresh on Upload. Going back to the tab may restore the page from the browser's back/forward cache; that is the same session in the same tab, and still nothing is written anywhere. There is no "leave page" warning.
+- **Session-only data.** The file, its bytes, the parsed rows, the criteria form, the Criteria step's mode (chat or form, TR-43), both briefs, the pins and omits, the results and the export status live only in the wizard's React state. Nothing is written to `localStorage`, `sessionStorage`, IndexedDB, cookies or the Cache API, nothing goes in the URL, and nothing is sent to the server except Phase 2's two requests to the AI route, the interview and the intro draft ([What is sent to the AI](#what-is-sent-to-the-ai)). Refreshing or closing the page starts fresh on Upload. Going back to the tab may restore the page from the browser's back/forward cache; that is the same session in the same tab, and still nothing is written anywhere. There is no "leave page" warning.
 - **Start over.** A **Start over** button sits under the step indicator once a workbook is loaded (Preview, Criteria, Results and Export, and Upload when it is reopened with a file loaded). Before results exist it clears straight away. Once results exist it first asks, on the page: `Start over?` / `This clears your file, criteria and shortlist. Download your file first if you need it.` with **Clear everything** and **Cancel** (Escape also cancels, and focus goes back to Start over). After clearing, the wizard is on Upload with nothing loaded, focus is on the Upload heading, and a live region announces `Everything was cleared.`
 - **How it clears.** `TranslatorSession` renders `<TranslatorWizard key={sessionKey} />` and Start over changes the key, so React throws the whole wizard away and mounts a new one. Nothing is cleared by hand, so state added later is cleared too. Keep every piece of Translator state inside the wizard (or its children). The session also owns the live region that announces "Everything was cleared.", so it survives the remount.
 - **A new workbook is a new session.** Choosing another file (upload, drop or Load sample) while a workbook is loaded starts a new session with that file, the same remount: the session passes the chosen files to the new wizard, which loads them on mount. So no criteria, brief, pins, omits or results from the old file carry over. If the new file is refused, the Upload step shows why and nothing from the old file is kept. An empty drop does nothing.
@@ -598,12 +598,12 @@ After Preview, the Criteria step asks what the user is trying to do and what eve
 
 **Chat with AI or the form (TR-43).** Code: `ui/criteria-chooser.tsx`, `ui/criteria-mode.ts`, and the mode handling in `ui/criteria-step.tsx`.
 
-- **The chooser.** When the AI is on, the step opens with **Chat with AI** (the main button), the helper text "Describe what you need and the AI will set up the criteria. You confirm before anything is ranked." and **Use the form instead** under it. There is no new step: the indicator stays Upload, Preview, Criteria, Results, Export.
-- **The two views.** Chat with AI shows the heading "Chat with AI", the chat panel (TR-44, [The chat](#the-chat)) and **Use the form instead** under it. The form shows **Chat with AI instead** above it, and is otherwise the Phase 1 form, unchanged. Both links are `<button type="button">` styled as links, because they switch the view inside the page and don't navigate.
-- **The mode** (`CriteriaMode`: `choose`, `chat` or `form`) lives in the wizard, not in `TranslatorSession`. It starts on `choose` when the AI is on and on `form` when it is off (`initialCriteriaMode()`). Going back to Criteria from Results shows the mode already chosen, not the chooser. Start over and a new workbook reset it through the remount ([Session and Start over](#session-and-start-over)), so there is no reset code.
+- **Where it starts.** When the AI is on, the step opens on the chat, with "Prefer clicking? **Use the form instead**" above it. There is no chooser screen (removed in the redesign). There is no new step: the indicator stays Upload, Preview, Criteria, Results, Export.
+- **The two views.** The chat is a card headed "Search assistant" (TR-44, [The chat](#the-chat)) with the criteria panel beside it. The form shows **Chat with AI instead** above it, with a live match count and Continue beside it (`ui/match-count.tsx`, the form through `toBrief()` and `filterRecords()`), and is otherwise the Phase 1 form. Both links are `<button type="button">` styled as links, because they switch the view inside the page and don't navigate.
+- **The mode** (`CriteriaMode`: `chat` or `form`) lives in the wizard, not in `TranslatorSession`. It starts on `chat` when the AI is on and on `form` when it is off (`initialCriteriaMode()`). Going back to Criteria from Results shows the mode already chosen. Start over and a new workbook reset it through the remount ([Session and Start over](#session-and-start-over)), so there is no reset code.
 - **Switching keeps work.** The form's values live in the wizard, so switching to the chat and back never clears what was filled in. Error messages from a failed Continue are not kept. The chat keeps its messages while the step is on screen: once opened it stays, hidden, while the form shows, so Chat with AI instead goes back to the same conversation (TR-50). Leaving the step aborts any request in flight and clears the chat, which starts again from the greeting (TR-44, [The chat](#the-chat)).
-- **Focus.** After a choice or a switch, focus moves to the heading of what opened: "Chat with AI" for the chat, or the step's "Criteria" heading for the form (the form has no heading of its own). The session's live region says "Showing the chat." or "Showing the form."
-- **AI off** (`OPENAI_API_KEY` empty, or `TRANSLATOR_AI=off`): no chooser and no "Chat with AI instead" link. The form shows directly, exactly as in Phase 1. The admin page calls `aiEnabled()` on the server and passes the result down as a boolean ([The entry point](#the-entry-point)).
+- **Focus.** After a switch, focus moves to the heading of what opened: "Search assistant" for the chat, or the step's "Set up your search" heading for the form (the form has no heading of its own). The session's live region says "Showing the chat." or "Showing the form."
+- **AI off** (`OPENAI_API_KEY` empty, or `TRANSLATOR_AI=off`): no chat and no "Chat with AI instead" link. The form shows directly, exactly as in Phase 1. The admin page calls `aiEnabled()` on the server and passes the result down as a boolean ([The entry point](#the-entry-point)).
 
 **The form:**
 
@@ -672,7 +672,7 @@ What happened to the rows from upload to shortlist, on the Results step between 
 - `uniqueRecords = excluded + failedMustHave + eligible`
 - `exported <= eligible - omittedByUser`, or `exported = pinned` when there are more pins than the list size
 
-**On screen:** "From your file to your shortlist", an ordered list in the order the data flows (read, clean, group, filter, override, cut), so each line follows from the one above. "Rows left out" and "rows with warnings" are separate lines: left out rows are gone, warned rows are still included and don't reduce any count.
+**On screen:** under **How we got here**, "From your file to your shortlist", an ordered list in the order the data flows (read, clean, group, filter, override, cut), so each line follows from the one above. "Rows left out" and "rows with warnings" are separate lines: left out rows are gone, warned rows are still included and don't reduce any count.
 
 | Line | Text | Hidden at 0 |
 |---|---|---|
@@ -703,24 +703,22 @@ Under it, a closed `<details>` "Why rows were filtered out" lists one line per `
 
 ### Results table
 
-The shortlist on the Results step (TR-22). Code: `ui/results-table.tsx`, inside `ui/results-step.tsx`, with `missingFields()` and `contactLines()` (the Contact fallback below, moved out of the table in TR-31 so it can be tested) in `ranking/missing.ts`.
+The shortlist on the Results step (TR-22). Code: `ui/results-table.tsx`, with `ui/row-view.tsx` (what one row shows, shared with the top matches), inside `ui/results-step.tsx`, with `missingFields()` and `contactLines()` (the Contact fallback below, moved out of the table in TR-31 so it can be tested) in `ranking/missing.ts`.
 
-**Above the table:** the [counts summary](#counts-summary), an **Edit criteria** button that scrolls to the [criteria summary](#criteria-summary) and moves focus to its "Your criteria" heading, and [Pin by Record ID](#pin-and-omit). **Below it:** "Omitted by you (N)" with Restore, then **Continue to export**. An empty shortlist shows the [no-results helper](#no-results-helper) instead of the table.
+**Above the table:** "Your search", the main figures (`ui/stat-tiles.tsx`: rows in the file, unique businesses, matches, shortlist) and, from `lg` up, the first three rows as cards ("Top of your shortlist") (`ui/top-matches.tsx`). "Your search" shows the confirmed criteria as chips and four buttons that each open one part under them: **Edit criteria** (the [criteria summary](#criteria-summary), with focus on its "Your criteria" heading), **Ask for a change** (the [chat](#changing-criteria-through-chat), only with the AI on), **How we got here** (the [counts summary](#counts-summary)) and **Pin a record** ([Pin by Record ID](#pin-and-omit)). One is open at a time, and a closed one is hidden, not unmounted, so an open editor, the chat and a typed ID are kept. **Below the table:** "Omitted by you (N)" with Restore. **Continue to export** is above and below it. An empty shortlist shows the [no-results helper](#no-results-helper) instead of the table; its Edit buttons open Edit criteria first.
 
 **Columns**, one row per business (TR-36 moved Contact and Missing into Details, so Why and Actions are always visible):
 
 | Column | Shows |
 |---|---|
-| Rank | `rank`, and under it a `Pinned by user` badge for a pinned row |
-| Company | The company name |
-| Location | `City, ST`, or the one part that is known |
-| Name | The main contact's name |
-| Title | The main contact's title |
-| Score | `displayScore` (rounded) |
-| Why | The row's [`reasons`](#match-reasons), one per line, exactly as ranking wrote them |
-| Actions | Pin or Unpin, Omit, Details, stacked; with the AI on, Draft intro under them ([The intro panel](#the-intro-panel), TR-49) |
+| Rank | `rank` |
+| Company | The company name, then `City, ST` (or the one part that is known), then a `Pinned by user` badge for a pinned row |
+| Person | The main contact's name, then their title. Below 1280px it is in the Company cell instead |
+| Score | `displayScore` (rounded), with a bar out of 100 |
+| Why | The row's [`reasons`](#match-reasons), one per line, exactly as ranking wrote them, each with a decorative mark for its kind |
+| Actions | Details, Pin or Unpin, Omit and, with the AI on, Draft intro ([The intro panel](#the-intro-panel), TR-49): small buttons, two by two, so a row is as tall as its reasons |
 
-**In Details, not in the table:** Contact (see the fallback order below) and Missing (`missingFields()` joined with ", ", or `None`). The phone cards still show both in the card itself.
+**In Details, not in the table:** Contact (see the fallback order below) and Missing (`missingFields()` joined with ", ", or `None`). On a phone card they are in that card's Details too.
 
 A value the row doesn't have shows `Unknown`, in a muted style but as real text, so it doesn't rely on colour.
 
@@ -737,7 +735,7 @@ A value the row doesn't have shows `Unknown`, in a muted style but as real text,
 
 **Details** (in the table, a button that opens a row under that row, with `aria-expanded` and `aria-controls`; on a card, a `<details>`), showing only what has a value:
 
-- In the table only, first: Contact and Missing, always shown (`Unknown` or `None` when empty)
+- First: Contact and Missing, always shown (`Unknown` or `None` when empty)
 - Other executives, one `Name, Title` per line, all of them
 - Industry (NAICS): the NAICS description
 - Employee range
@@ -1150,7 +1148,7 @@ The Reference Solutions sample gives `uniqueRecords` 99, four cities (Mesa, Phoe
 
 #### The entry point
 
-Chat with AI starts on the Criteria step (TR-43). With the AI on, the step opens with **Chat with AI** (the main button) and **Use the form instead**; the user can switch either way at any time, and the form keeps what was filled in. With the AI off, the form shows directly, as in Phase 1. There is no new step. Details: [Criteria step](#criteria-step).
+Chat with AI starts on the Criteria step (TR-43). With the AI on, the step opens on the chat, with **Use the form instead** above it; the user can switch either way at any time, and the form keeps what was filled in. With the AI off, the form shows directly, as in Phase 1. There is no new step. Details: [Criteria step](#criteria-step).
 
 - **The on/off switch.** The admin page (a Server Component) calls `aiEnabled()` from `ai/client.ts` and renders `<TranslatorSession aiEnabled={...} />`; the boolean goes through `TranslatorWizard` to the Criteria step. No client component reads `process.env` or imports `ai/client.ts`, and there is no second env helper.
 - **The chat** itself: [The chat](#the-chat) (TR-44).
@@ -1168,11 +1166,11 @@ The conversation itself (TR-44). The user types what they need, the AI asks shor
 - **Replies.** The AI's `reply` shows on the left, the user's messages on the right. A reply with a `proposal` sets both `proposal` and `lastValidBrief`; a later reply without one keeps them. The proposal shows on the [proposal card](#the-proposal-card) under the list (TR-45).
 - **Notes vs messages.** A reply's `note` (why a proposal was dropped, TR-42) shows as a small, muted, centred line. Notes are app messages, not the AI's words: they stay on screen and are never sent back to the AI, so the app never puts words in the AI's mouth.
 - **Errors.** A failure shows a message and buttons under the list, by kind ([When the AI fails](#when-the-ai-fails), TR-50). The failed message is taken off the list and put back in the message box, so Try again (or Send) retries it.
-- **Limits shown to users.** The message box takes at most 1,000 characters (`maxLength`, from `MAX_USER_MESSAGE_CHARS`), with a counter such as "820 / 1,000" from 800. Send is off while waiting (it reads "Thinking..."), for a blank message, and when the next request would carry more than 30 messages (`MAX_MESSAGES`, the route's limit, imported, not copied). Then the panel says "This chat is getting long. Start over chat to keep going, or use the form." That is the greeting plus 14 exchanges, then one more message; notes don't count. The check runs before sending, so the user never meets the route's `413`.
-- **Stale replies are dropped.** Every send gets a new request number (`requestId`), and a reply is used only if it carries the current one. **Start over chat** and leaving the step abort the request in flight, and Start over chat also starts a new request number, so a late reply never appears.
+- **Limits shown to users.** The message box takes at most 1,000 characters (`maxLength`, from `MAX_USER_MESSAGE_CHARS`), with a counter such as "820 / 1,000" from 800. Send is off while waiting (it reads "Thinking..."), for a blank message, and when the next request would carry more than 30 messages (`MAX_MESSAGES`, the route's limit, imported, not copied). Then the panel says "This chat is getting long. Restart chat to keep going, or use the form." That is the greeting plus 14 exchanges, then one more message; notes don't count. The check runs before sending, so the user never meets the route's `413`.
+- **Stale replies are dropped.** Every send gets a new request number (`requestId`), and a reply is used only if it carries the current one. **Restart chat** and leaving the step abort the request in flight, and Restart chat also starts a new request number, so a late reply never appears.
 - **Keyboard and screen readers.** Enter sends, Shift+Enter adds a line, and nothing is sent while an input method is composing a character. The label "Your message" is visible. After sending, focus goes back to the message box. A separate, visually hidden `aria-live="polite"` region says only the newest reply and its note ("AI: ..."), so the history isn't read again; errors use `role="alert"`. The list scrolls to the newest item.
 - **Nothing kept.** The chat lives in React state while the panel is on screen. No localStorage, sessionStorage, cookies or URL parameters, and no `console` output with message text.
-- **Checked** (TR-44, local): 49 checks in headless Chrome on `/dev-translator` with the synthetic sample, the route's replies scripted for the UI paths. Greeting with no request, reply on the left and message on the right, a note centred and not sent back, the proposal line, `currentBrief` sent after a proposal, exactly the four keys, no IDs, emails, phones or websites in the payload, `Thinking...`, Start over chat and switching to the form while waiting (no late reply, no error), the route's real `401` text, a non-JSON body and a network failure, the text back in the box, 1,000 characters and the counter, the 30-message limit, keyboard order and focus, nothing in storage or cookies, no sideways scroll at 375 px. The payload captured from the browser also went through the real `handleAiRequest()` and OpenAI (an admin stubbed in, a throwaway local test): `200`, a question, then a valid proposal on the second message. On the branch preview: **Unverified** (behind Vercel login; `OPENAI_API_KEY` in Preview not confirmed). With a real screen reader (VoiceOver or NVDA): **Unverified**; the live region's text was checked, not how a screen reader speaks it.
+- **Checked** (TR-44, local): 49 checks in headless Chrome on `/dev-translator` with the synthetic sample, the route's replies scripted for the UI paths. Greeting with no request, reply on the left and message on the right, a note centred and not sent back, the proposal line, `currentBrief` sent after a proposal, exactly the four keys, no IDs, emails, phones or websites in the payload, `Thinking...`, Restart chat and switching to the form while waiting (no late reply, no error), the route's real `401` text, a non-JSON body and a network failure, the text back in the box, 1,000 characters and the counter, the 30-message limit, keyboard order and focus, nothing in storage or cookies, no sideways scroll at 375 px. The payload captured from the browser also went through the real `handleAiRequest()` and OpenAI (an admin stubbed in, a throwaway local test): `200`, a question, then a valid proposal on the second message. On the branch preview: **Unverified** (behind Vercel login; `OPENAI_API_KEY` in Preview not confirmed). With a real screen reader (VoiceOver or NVDA): **Unverified**; the live region's text was checked, not how a screen reader speaks it.
 
 #### The AI route
 
@@ -1248,7 +1246,7 @@ Scottsdale is in the synthetic sample (99 records), so it is accepted; Flagstaff
 
 #### The proposal card
 
-"Here's what I understood" (TR-45): the AI's proposal as chips, under the conversation. Nothing is ranked until the user presses **Confirm and rank** here. Code: `criteria/chips.ts` (pure: `briefChips()`, `removeChip()`, `hasAnyCriterion()`, `focusAfterRemoval()`), `criteria/to-form.ts` (pure: `briefToFormState()`, `inFormShape()`), the `remove-chip` action and `PROPOSAL_TEXT` in `ai/chat-session.ts`, and `ui/chat/proposal-card.tsx` (render only). Tests: `criteria/chips.test.ts`, `criteria/to-form.test.ts`, `ai/chat-session.test.ts`, `ai-path.test.ts`.
+The AI's proposal as chips (TR-45): on the Criteria step in the criteria panel beside the chat (`ui/chat/criteria-panel.tsx`, "Your criteria", with the live match count), on the Results step in the card under the conversation (`ui/chat/proposal-card.tsx`, "Here's what I understood"). Both use `ui/chat/chip-groups.tsx`. Nothing is ranked until the user presses **Confirm and rank** here. Code: `criteria/chips.ts` (pure: `briefChips()`, `removeChip()`, `hasAnyCriterion()`, `focusAfterRemoval()`), `criteria/to-form.ts` (pure: `briefToFormState()`, `inFormShape()`), the `remove-chip` action and `PROPOSAL_TEXT` in `ai/chat-session.ts`, and `ui/chat/proposal-card.tsx` (render only). Tests: `criteria/chips.test.ts`, `criteria/to-form.test.ts`, `ai/chat-session.test.ts`, `ai-path.test.ts`.
 
 - **Groups, in order:** Goal, Must have, Prefer, Leave out, List size, Assumptions. A group with nothing in it is left out; Goal and List size are always there.
 - **One chip per value per field**, so the user can drop "Phoenix" and keep "AZ": `City: Phoenix` and `State: AZ` are two chips, and city in Phoenix, Tempe gives `City: Phoenix` and `City: Tempe`. The labels reuse `describe.ts`: the field name (`CRITERION_FIELD_NAMES`), the value as `criterionText()` writes it (`Company size: 10 to 99 employees`), the goal (`GOAL_NAMES`, "Find prospective customers or partners") and the list size (`listSizeText()`, "Show 40"). Prefer follows the summary's order (`preferenceOrder()`): with an importance order, its chips come most important first, and the group shows describe's line "Most important first: Title, Industry, Company size." `describeLines()` stays as it is for the criteria summary and the export.
@@ -1272,7 +1270,7 @@ Scottsdale is in the synthetic sample (99 records), so it is accepted; Flagstaff
 
 #### Changing criteria through chat
 
-Once results show, "Want to change something? Tell me." (TR-46) sits under the criteria summary when the AI is on. The user says what to change ("favor operations managers instead"), the AI proposes the changed brief, and the app shows exactly what would change. Nothing re-ranks until Confirm and rank. Code: `ai/diff-brief.ts` (pure: `diffBriefs()`, `chipMarks()`, `DIFF_TEXT`), the revise mode in `ai/chat-session.ts` (`currentBriefFor(..., "revise")`, `settleRevision()`, `changesAnnouncement()`, `REVISE_TEXT`, the `dismiss-proposal` action), the same `use-chat-session.ts`, `chat-panel.tsx` (`mode="revise"`) and `proposal-card.tsx` (`revise`), placed by `ui/results-step.tsx`. Tests: `ai/diff-brief.test.ts`, `ai/chat-session.test.ts`, `ai-path.test.ts`.
+Once results show, "Want to change something? Tell me." (TR-46) is under **Ask for a change** when the AI is on. The user says what to change ("favor operations managers instead"), the AI proposes the changed brief, and the app shows exactly what would change. Nothing re-ranks until Confirm and rank. Code: `ai/diff-brief.ts` (pure: `diffBriefs()`, `chipMarks()`, `DIFF_TEXT`), the revise mode in `ai/chat-session.ts` (`currentBriefFor(..., "revise")`, `settleRevision()`, `changesAnnouncement()`, `REVISE_TEXT`, the `dismiss-proposal` action), the same `use-chat-session.ts`, `chat-panel.tsx` (`mode="revise"`) and `proposal-card.tsx` (`revise`), placed by `ui/results-step.tsx`. Tests: `ai/diff-brief.test.ts`, `ai/chat-session.test.ts`, `ai-path.test.ts`.
 
 - **A new, short chat.** It is not the Criteria step's chat: its first assistant message is "Want to change something? Tell me." (also the panel's heading, so the conversation list shows only from the first message; the line is still sent). The confirmed brief carries all the context the AI needs, and the chat stays well under the 30-message limit. Leaving the Results step clears it, like the Criteria step's chat.
 - **The request** is the same `{ kind: "interview", summary, messages, currentBrief }`, with `currentBrief` always the **confirmed brief**, read when the message is sent, so a Save in the criteria summary made in between is included. A proposal never becomes the base until it is confirmed.
@@ -1416,7 +1414,7 @@ The Translator keeps working when the AI doesn't (TR-50): the user's criteria ar
   | `413` | `too-long` | No |
   | `429` | `rate-limited` | No |
   | `400`, `403` (and any other status) | `bad-request` | No |
-  | Aborted by us (Start over chat, closing, leaving) | `aborted` | Ignored |
+  | Aborted by us (Restart chat, closing, leaving) | `aborted` | Ignored |
 
 - **What the chat shows** (`FALLBACK_TEXT`; 413, 429 and 400 show the route's own text, which says what to do):
 
@@ -1425,7 +1423,7 @@ The Translator keeps working when the AI doesn't (TR-50): the user's criteria ar
   | `ai-failure`, `network` | "The AI didn't respond. Your criteria so far are kept. You can try again or use the form." | Try again, Use the form |
   | `session-expired` | "Your login has expired. Log in again to keep using the AI." | **Log in again** (opens `/admin/login` in a new tab, with "Then come back here and press Try again. Your work on this page is kept."), Try again, Use the form |
   | `unavailable` | "The AI assistant is not available right now. Use the form instead." | None: the AI is turned off for the session (below) |
-  | `too-long` | The route's text | Start over chat, Use the form |
+  | `too-long` | The route's text | Restart chat, Use the form |
   | `rate-limited`, `bad-request` | The route's text | Try again, Use the form |
 
 - **Try again** sends the failed message again (it is already back in the message box, TR-44). It is off while waiting.
@@ -1434,7 +1432,7 @@ The Translator keeps working when the AI doesn't (TR-50): the user's criteria ar
   - On the Criteria step the form opens on its own, filled in the same way, with the note "The AI isn't responding, so we switched to the form. Your criteria so far are filled in." The chat stays as it was, hidden: **Chat with AI instead** goes back to it, history included.
   - Only while the chat is on screen. A request still in flight when the user switched to the form keeps going; if it fails, the form is left as the user has it (no refill, no note, no focus move), and the chat shows the failure when they go back to it. Before this fix a hidden chat's second failure could overwrite the form being typed in.
   - On the Results step nothing moves: the message stays with Use the form, and the shortlist stays on screen.
-- **`503` turns the AI off for the session** (`aiAvailable` in the wizard): the chooser, both chats, the "Chat with AI instead" link and the Draft intro buttons go, the Criteria form shows with the note "The AI assistant is not available right now. Use the form instead.", and Results says the same where its chat was. Start over sets it back to the server's `aiEnabled()` value from when the page loaded, so with `TRANSLATOR_AI=off` on the server the AI stays off.
+- **`503` turns the AI off for the session** (`aiAvailable` in the wizard): both chats, the "Chat with AI instead" link and the Draft intro buttons go, the Criteria form shows with the note "The AI assistant is not available right now. Use the form instead.", and Results says the same where its chat was. Start over sets it back to the server's `aiEnabled()` value from when the page loaded, so with `TRANSLATOR_AI=off` on the server the AI stays off.
 - **Log in again in a new tab**, because a normal redirect would lose everything on this page (session-only data).
 - **The intro panel** uses `postAi()` too: it shows the route's text (the login text for a `401`), and a `503` turns the AI off the same way.
 - **No extra retries.** The only retry is the route's one retry of an unusable interview reply (TR-42).
@@ -1490,7 +1488,7 @@ Comments are ignored (a comment may mention `localStorage`); code is not. Each c
    ```
 
 3. Restart `npm run dev` after changing `.env.local`, so the change is picked up.
-4. Log in, open `/admin/translator`, load a sample, press Continue to criteria, and choose **Chat with AI**.
+4. Log in, open `/admin/translator`, load a sample, and press Continue to criteria. The chat opens.
 
 - **Chat with AI shows only when `OPENAI_API_KEY` is set and `TRANSLATOR_AI` is not `"off"`** (`aiEnabled()` in `ai/client.ts`, read by the admin page on every request).
 - **With no key**, or with `TRANSLATOR_AI=off`: there is no Chat with AI choice, no change chat and no Draft intro; the Criteria step shows the form and the Translator works exactly as in Phase 1. The route answers `503` if called. `npm run test` needs no key: no test calls OpenAI ([Tests for the AI path](#tests-for-the-ai-path)).
@@ -1659,7 +1657,7 @@ These also show in the criteria summary's editors.
 | You can't require and leave out Phoenix. | The same value is a must-have and a Leave out value on one field | `searchBriefSchema`, `criteria/schema.ts` |
 | You can't prefer and leave out Retail. | The same value is a preference and a Leave out value on one field | `searchBriefSchema`, `criteria/schema.ts` |
 | Couldn't reach the AI. Check your connection and try again. | Chat: no response, or a response that isn't JSON or has no `error` | `CHAT_TEXT`, `ai/chat-session.ts` |
-| This chat is getting long. Start over chat to keep going, or use the form. | Chat: the next message would pass the route's 30-message limit | `CHAT_TEXT`, `ai/chat-session.ts` |
+| This chat is getting long. Restart chat to keep going, or use the form. | Chat: the next message would pass the route's 30-message limit | `CHAT_TEXT`, `ai/chat-session.ts` |
 
 Any other chat error is the route's own text ([API-DOCUMENTATION.md](../API-DOCUMENTATION.md#post-apitranslatorai)).
 
