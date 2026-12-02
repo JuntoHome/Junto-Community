@@ -40,7 +40,8 @@ const PANEL_CHIPS: Record<ChipGroup, string> = {
  * or `headingRef` when the group is gone), and a live region says "Removed City: Phoenix."
  *
  * `panel` is the criteria panel's look: Goal, Must have, Prefer and List size always show, with a
- * placeholder while empty. `marks` are the revise card's "(new)" and "(changed)" labels.
+ * placeholder while empty (`showEmpty`, on by default; the search dock turns it off, so only what
+ * is set shows). `marks` are the revise card's "(new)" and "(changed)" labels.
  */
 export function ChipGroups({
   brief,
@@ -48,6 +49,7 @@ export function ChipGroups({
   headingRef,
   marks = {},
   panel = false,
+  showEmpty = true,
 }: {
   /** Null before there are any criteria (`panel` only). */
   brief: SearchBrief | null;
@@ -57,6 +59,8 @@ export function ChipGroups({
   headingRef: RefObject<HTMLHeadingElement | null>;
   marks?: Readonly<Record<string, ChipMark>>;
   panel?: boolean;
+  /** With `panel`: show the empty groups with a placeholder. */
+  showEmpty?: boolean;
 }) {
   const groups = brief ? briefChips(brief) : [];
   const id = useId();
@@ -93,7 +97,7 @@ export function ChipGroups({
   const shown: { group: ChipGroup; view: ChipGroupView | undefined }[] = CHIP_GROUPS.map((group) => ({
     group,
     view: groups.find((view) => view.group === group),
-  })).filter(({ group, view }) => view || (panel && (group === "listSize" || EMPTY_TEXT[group])));
+  })).filter(({ group, view }) => view || (panel && (group === "listSize" || (showEmpty && EMPTY_TEXT[group]))));
 
   return (
     <>

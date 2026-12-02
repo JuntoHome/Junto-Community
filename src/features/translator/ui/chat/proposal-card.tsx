@@ -13,8 +13,8 @@ import { ChipGroups } from "./chip-groups";
  * chips and what it changes compared with the confirmed brief: a "Changed:" list (with a warning
  * when there is more than one change), new and changed chips marked with a colour and a "(new)" or
  * "(changed)" label, and Confirm and rank, Cancel and Edit in form. Removed values have no chip:
- * they are only in the list. On the Criteria step the proposal shows in the criteria panel
- * (`criteria-panel.tsx`) instead.
+ * they are only in the list. On the Criteria step the proposal shows in the search dock under the chat
+ * (`search-dock.tsx`) instead.
  *
  * It only renders and forwards events: the chips come from `chip-groups.tsx`, the state from
  * `use-chat-session.ts`, and what Confirm and Edit in form do from the Results step and the wizard.

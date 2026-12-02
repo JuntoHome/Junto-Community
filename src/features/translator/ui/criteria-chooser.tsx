@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 // The strings for the two ways to set the criteria, the chat and the form (TR-43). Plain language, no em-dashes.
 export const CHOOSER_TEXT = {
   useForm: "Use the form instead",
+  useFormShort: "Use the form",
   preferClicking: "Prefer clicking?",
   useChat: "Chat with AI instead",
   /** The chat card's heading and the line under it. */
@@ -12,15 +13,10 @@ export const CHOOSER_TEXT = {
   chatKnows: "Knows the cities, industries and titles in your file",
   /** "499 businesses loaded" */
   loaded: (count: number) => `${count.toLocaleString("en-US")} ${count === 1 ? "business" : "businesses"} loaded`,
-  /** The step's description, by mode. The chat's says where the criteria are, which depends on the width. */
+  /** The step's description, by mode. */
   describe: {
     form: "Choose what you need with the form. Nothing is ranked until you confirm.",
-    chat: {
-      start: "Tell the assistant what you need. It builds your criteria",
-      wide: "on the right.",
-      narrow: "as you chat.",
-      end: "Nothing is ranked until you confirm.",
-    },
+    chat: "Tell the assistant what you need. Your search builds up under the chat as you go, and nothing is ranked until you confirm.",
   },
 } as const;
 

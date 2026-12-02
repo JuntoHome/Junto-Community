@@ -50,7 +50,10 @@ src/
       simulation-banner.tsx # The ?aiFail=1 banner (TR-50)
     ui/chat/              # NEW. React only. No business rules here.
       chat-panel.tsx      # Render and forward only (TR-44)
-      criteria-panel.tsx  # Criteria step, beside the chat: chips, live match count, Confirm and rank, Keep chatting, Edit in form. Render only
+      search-dock.tsx     # Criteria step, "Your search" (Chat first): SearchBar above the message box, SearchReview card in the conversation: chips, live match count, Confirm and rank, Keep chatting, Edit in form. Render only
+      assistant-avatar.tsx # The assistant's avatar: one self-contained SVG. Render only
+      typed-text.tsx      # A new AI message typing out (look only; full text for screen readers). Render only
+      use-fit-to-viewport.ts # Sizes the chat card to end at the bottom of the window (fitHeight, useFitToViewport)
       proposal-card.tsx   # Results step, "Here's what I understood": changes, chips, Confirm and rank, Cancel, Edit in form. Render only (TR-45, TR-46)
       chip-groups.tsx     # The chips both of them show. Render only
       intro-panel.tsx     # Draft an intro: native <dialog>, what will be sent, the note, the editable draft, Copy. Render only (TR-49)
@@ -260,7 +263,7 @@ The chat is the pattern for any stateful AI feature. The rules are a pure reduce
 |---|---|---|
 | Rules | `ai/chat-session.ts` (pure) | `ChatState`, `chatReducer` (`edit`, `send`, `received`, `failed`, `remove-chip`, `dismiss-proposal`, `add-note`, `reset`), `isAddedNote()`, `buildChatRequest()`, `canSend()`, `limitReached()`, `currentBriefFor()`, `settleRevision()`, `changesAnnouncement()`, `interpretAiResult()`, `shouldSwitchToForm()`, `aiTurnedOff()`, `fallbackBrief()`, `firstUserMessage()`, `latestAnnouncement()`, `characterCount()`, `GREETING`, `CHAT_TEXT`, `PROPOSAL_TEXT`, `REVISE_TEXT` |
 | Wiring | `ui/chat/use-chat-session.ts` | `useReducer(chatReducer)`, the memoised `buildFileSummary()`, the one request through `postAi()`, the `AbortController`, the session limit (`onSent`, `limitReached`). Options: `getCurrentBrief`, `opening`, `mode` (TR-46) |
-| View | `ui/chat/chat-panel.tsx`, `ui/chat/criteria-panel.tsx`, `ui/chat/proposal-card.tsx`, `ui/chat/chip-groups.tsx` | Markup, focus, scrolling, key handling. Every decision comes from the rules (the chips' from `criteria/chips.ts`) |
+| View | `ui/chat/chat-panel.tsx`, `ui/chat/search-dock.tsx`, `ui/chat/proposal-card.tsx`, `ui/chat/chip-groups.tsx` | Markup, focus, scrolling, key handling. Every decision comes from the rules (the chips' from `criteria/chips.ts`) |
 
 - **The request.** `postAi(fetch, body, signal)` sends `POST /api/translator/ai` with `Content-Type: application/json` (required: the route reads JSON only and answers anything else with `400`). The body is `buildChatRequest(state, summary, currentBrief)` and nothing else; build it from the state the reducer makes for the `send` (the hook runs `chatReducer` on the current state to get it), so the request holds exactly what is on screen.
 - **Stale replies.** Each `send` sets a new `requestId`; `received` and `failed` carry it and are ignored unless it matches and the chat is waiting. `reset` starts a new number. The hook also aborts the request on `resetChat()` and on unmount, and dispatches nothing after an abort.

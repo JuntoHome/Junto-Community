@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent, type Ref, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type Ref, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { buttonClasses } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
@@ -40,12 +40,15 @@ import {
   topicProgress,
 } from "../../ai";
 import type { GroupedRecord } from "../../normalize/duplicates";
+import { hasAnyCriterion } from "../../criteria/chips";
 import { CHOOSER_TEXT } from "../criteria-chooser";
+import { useMatchCount } from "../match-count";
 import { AssistantAvatar } from "./assistant-avatar";
-import { CriteriaPanel } from "./criteria-panel";
 import { ProposalCard } from "./proposal-card";
+import { SearchBar, SearchReview, type SearchState } from "./search-dock";
 import { TypedText } from "./typed-text";
 import { useChatSession } from "./use-chat-session";
+import { useFitToViewport } from "./use-fit-to-viewport";
 
 /** What the Results step may do to its chat: add the explanation after a confirmed revision (TR-47). */
 export type ChatPanelHandle = {
@@ -101,6 +104,7 @@ export function ChatPanel({
   onEditProposal,
   headingId,
   headingRef,
+  composerNote,
 }: {
   ref?: Ref<ChatPanelHandle>;
   records: readonly GroupedRecord[];
@@ -130,6 +134,8 @@ export function ChatPanel({
   /** The chat card's heading on the Criteria step: its id, and a ref so focus can go to it. */
   headingId?: string;
   headingRef?: Ref<HTMLHeadingElement>;
+  /** A line under the message box, before the privacy note (the Criteria step's "Prefer clicking? Use the form"). */
+  composerNote?: ReactNode;
 }) {
   const { state, send, edit, resetChat, removeChip, dismissProposal, addNote } = useChatSession({
     records,
@@ -235,8 +241,63 @@ export function ChatPanel({
   const suggestions =
     summary && progress && !waiting && !full && !atLimit && typingId === null ? chatSuggestions(progress, summary, sizes) : null;
 
+  // The search is ready when the AI has a proposal and its newest message, fully typed out, asks
+  // nothing more (prompt 2.0: its recap points to Confirm and rank instead of asking a question).
+  // The search dock then opens by itself.
+  const searchReady =
+    proposal !== null && !waiting && typingId === null && lastAssistant !== undefined && !lastAssistant.content.trim().endsWith("?");
+
+  // "Your search" (Chat first layout): the bar above the message box and the review card at the
+  // end of the conversation. The card opens by itself once each time the search becomes ready
+  // (state adjusted while rendering), closes when a message is sent, and the bar's Review button
+  // opens and closes it. Before any proposal the wizard's pending brief shows, read-only.
+  const searchBrief = proposal ?? (revise ? null : getCurrentBrief());
+  const matching = useMatchCount(records, searchBrief);
+  const canConfirm = proposal !== null && hasAnyCriterion(proposal);
+  const search: SearchState | null = searchBrief && {
+    brief: searchBrief,
+    ready: searchReady && canConfirm,
+    canConfirm,
+    matching,
+    total: records.length,
+  };
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [wasReady, setWasReady] = useState(false);
+  const isReady = search?.ready ?? false;
+  if (isReady !== wasReady) {
+    setWasReady(isReady);
+    if (isReady) setReviewOpen(true);
+  }
+  const reviewId = useId();
+  const reviewRef = useRef<HTMLElement>(null);
+  const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
+  // Once a message has typed out, what follows it (suggested answers, a note) comes into view.
+  useEffect(() => {
+    const list = listRef.current;
+    if (typingId === null && list) list.scrollTop = list.scrollHeight;
+  }, [typingId]);
+  // When the card opens, scroll so the AI's newest message (its recap) and the card's top are in
+  // view. Runs after the effect above, so it wins when both happen at once.
+  useEffect(() => {
+    const list = listRef.current;
+    const card = reviewRef.current;
+    if (!reviewOpen || !list || !card) return;
+    const lastMessage = list.querySelector<HTMLElement>("ol > li:last-child");
+    const top = Math.min(card.offsetTop, lastMessage?.offsetTop ?? card.offsetTop) - 16;
+    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    list.scrollTo({ top: Math.max(0, top), behavior: smooth ? "smooth" : "auto" });
+  }, [reviewOpen]);
+  const confirmSearch = () => {
+    if (proposal) onConfirmProposal(proposal, firstUserMessage(state));
+  };
+  // The Criteria step's chat card fills the window from where it starts to the bottom, so
+  // "Your search" and the message box are always on screen without scrolling the page.
+  const cardRef = useRef<HTMLDivElement>(null);
+  useFitToViewport(cardRef, !revise);
+
   function submit() {
     if (atLimit || !canSend(state, state.draft)) return;
+    setReviewOpen(false);
     void send();
     inputRef.current?.focus();
   }
@@ -301,6 +362,18 @@ export function ChatPanel({
       {CHAT_TEXT.startOver}
     </button>
   );
+  // The Criteria step's header keeps only an icon, labelled for screen readers and on hover.
+  const restartIcon = (
+    <button
+      type="button"
+      onClick={startOver}
+      aria-label={CHAT_TEXT.startOver}
+      title={CHAT_TEXT.startOver}
+      className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate transition-colors hover:bg-ivory hover:text-navy"
+    >
+      <Icon name="refresh" size={18} />
+    </button>
+  );
 
   const composer = (
     <div className="flex flex-col gap-2">
@@ -346,9 +419,10 @@ export function ChatPanel({
         </p>
       )}
       <div className="flex flex-wrap justify-between gap-x-6 gap-y-1 text-[13px] text-muted">
-        <p id={helpId} className={revise ? undefined : "@max-3xl:sr-only"}>
+        <p id={helpId} className={revise ? undefined : composerNote ? "sr-only" : "@max-3xl:sr-only"}>
           {CHAT_TEXT.messageHelp}
         </p>
+        {composerNote}
         <p>{CHAT_TEXT.privacy}</p>
       </div>
     </div>
@@ -398,33 +472,66 @@ export function ChatPanel({
     );
   }
 
-  // The Criteria step's chat: the chat card with the criteria panel beside it.
+  // The Criteria step's chat, "Chat first": one card, the conversation in a centred column, and
+  // "Your search" (the search dock) just above the message box, so the criteria and Confirm and
+  // rank are always in view.
+  const column = "mx-auto w-full max-w-3xl";
   return (
-    <div className="grid w-full items-start gap-4 md:gap-5 lg:grid-cols-[minmax(0,1fr)_17.5rem] xl:grid-cols-[minmax(0,1fr)_20.75rem] xl:gap-6">
-      <div className="@container flex h-[calc(100dvh-8rem)] min-h-120 min-w-0 flex-col overflow-hidden rounded-3xl border border-sand/80 bg-white shadow-soft md:h-[calc(100dvh-18rem)] md:min-h-136 lg:h-[calc(100dvh-17rem)] lg:min-h-124 lg:max-h-248">
-        <div className="flex items-center justify-between gap-x-4 border-b border-sand px-4 py-2.5 md:px-5 @2xl:py-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <AssistantAvatar size={40} online thinking={waiting} className="@max-sm:hidden" />
-            <div className="min-w-0">
-              <h3 id={headingId} ref={headingRef} tabIndex={-1} className="text-[17px] font-semibold text-navy focus:outline-none">
-                {CHOOSER_TEXT.chatHeading}
-              </h3>
-              <p className="text-sm leading-snug text-muted @max-2xl:hidden">{CHOOSER_TEXT.chatKnows}</p>
-              <p className="text-[13px] text-green @2xl:hidden">{CHOOSER_TEXT.loaded(records.length)}</p>
-            </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <p className="rounded-full bg-sage px-2.5 py-1 text-[13px] text-green @max-2xl:hidden">
-              {CHOOSER_TEXT.loaded(records.length)}
+    <div
+      ref={cardRef}
+      className="@container flex min-h-110 w-full min-w-0 flex-col overflow-hidden rounded-3xl border border-sand/80 bg-white shadow-soft"
+    >
+      <div className="flex items-center justify-between gap-x-4 border-b border-sand px-4 py-3 md:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <AssistantAvatar size={40} online thinking={waiting} />
+          <div className="min-w-0">
+            {/* Where the chat is very narrow the avatar stands for the name, which stays for screen readers. */}
+            <h3
+              id={headingId}
+              ref={headingRef}
+              tabIndex={-1}
+              className="truncate text-[17px] font-semibold text-navy focus:outline-none @max-md:sr-only"
+            >
+              {CHOOSER_TEXT.chatHeading}
+            </h3>
+            <p className="truncate text-sm leading-snug text-muted @max-xl:hidden">
+              {CHOOSER_TEXT.chatKnows} · {CHOOSER_TEXT.loaded(records.length)}
             </p>
-            {restart}
           </div>
         </div>
+        {restartIcon}
+      </div>
 
-        {progress && <TopicProgressBar progress={progress} />}
+      {progress && (
+        <div className="border-b border-sand bg-white px-4 md:px-6">
+          <div className={column}>
+            <TopicProgressBar progress={progress} />
+          </div>
+        </div>
+      )}
 
-        <div ref={listRef} className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain bg-panel px-4 py-5 md:px-5">
+      <div ref={listRef} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain bg-panel px-4 py-6 md:px-6">
+        <div className={cn(column, "flex flex-col gap-4")}>
           {conversation}
+          {search && reviewOpen && typingId === null && (
+            <SearchReview
+              ref={reviewRef}
+              id={reviewId}
+              search={search}
+              proposal={proposal}
+              headingRef={reviewHeadingRef}
+              onRemove={removeChip}
+              onConfirm={confirmSearch}
+              onKeepChatting={() => {
+                setReviewOpen(false);
+                inputRef.current?.focus();
+              }}
+              onEditInForm={() => {
+                if (proposal) onEditProposal(proposal);
+                else onUseForm(null);
+              }}
+            />
+          )}
           {suggestions && (
             <SuggestedAnswers
               // A new question starts with the short list.
@@ -442,25 +549,23 @@ export function ChatPanel({
           {waiting && <TypingIndicator />}
           {problems}
         </div>
-        {liveRegion}
-
-        <div className="border-t border-sand bg-white px-3 py-3 md:px-4 md:py-4">{composer}</div>
       </div>
+      {liveRegion}
 
-      <CriteriaPanel
-        proposal={proposal}
-        currentBrief={getCurrentBrief()}
-        records={records}
-        onRemove={removeChip}
-        onConfirm={() => {
-          if (proposal) onConfirmProposal(proposal, firstUserMessage(state));
-        }}
-        onKeepChatting={() => inputRef.current?.focus()}
-        onEditInForm={() => {
-          if (proposal) onEditProposal(proposal);
-          else onUseForm(null);
-        }}
-      />
+      <div className="border-t border-sand bg-white px-4 py-3 md:px-6 md:py-4">
+        <div className={cn(column, "flex flex-col gap-3")}>
+          {search && (
+            <SearchBar
+              search={search}
+              reviewOpen={reviewOpen}
+              onToggleReview={() => setReviewOpen((open) => !open)}
+              onConfirm={confirmSearch}
+              reviewId={reviewId}
+            />
+          )}
+          {composer}
+        </div>
+      </div>
     </div>
   );
 }
@@ -518,51 +623,38 @@ function FailureMessage({
   );
 }
 
-/** The topics of the interview: pills with a tick on the done ones, or one line with a bar where the chat is narrow. */
+/**
+ * Where the interview is: one line ("Location: Step 2 of 6") and a slim bar of six segments, done
+ * ones green, the current one navy. The topic names are a list for screen readers.
+ */
 function TopicProgressBar({ progress }: { progress: TopicProgress }) {
   const active = progress.topics.find((topic) => topic.status === "active");
   return (
-    <div className="border-b border-sand px-4 py-2.5 md:px-5 @2xl:py-3">
-      <div className="flex flex-col gap-2 @xl:hidden">
-        <p className="text-sm text-muted">
-          {active && <span className="font-semibold text-navy">{active.name}: </span>}
+    <div className="flex items-center gap-4 py-2.5">
+      <p className="shrink-0 text-sm text-muted">
+        {active && <span className="font-semibold text-navy">{active.name} </span>}
+        <span className={active ? "text-subtle" : undefined}>
+          {active ? "\u00b7 " : ""}
           {progress.label}
-        </p>
-        <div aria-hidden="true" className="flex gap-1">
-          {progress.topics.map(({ id, status }) => (
-            <span
-              key={id}
-              className={cn(
-                "h-1.5 flex-1 rounded-full",
-                status === "active" ? "bg-navy" : status === "done" ? "bg-sage-border" : "bg-sand",
-              )}
-            />
-          ))}
-        </div>
-      </div>
-      <div className="hidden items-center justify-between gap-x-4 @xl:flex">
-        <ol aria-label={TOPIC_TEXT.progress} className="flex flex-wrap gap-1.5 @3xl:gap-2">
-          {progress.topics.map(({ id, name, status }) => (
-            <li
-              key={id}
-              aria-current={status === "active" ? "step" : undefined}
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[13px] @3xl:px-2.5 @3xl:text-sm",
-                status === "active"
-                  ? "border-navy bg-navy font-semibold text-white"
-                  : status === "done"
-                    ? "border-sage bg-sage text-green"
-                    : "border-sand bg-white text-muted",
-              )}
-            >
-              {status === "done" && <Icon name="check" size={13} />}
+        </span>
+      </p>
+      <ol aria-label={TOPIC_TEXT.progress} className="flex flex-1 gap-1">
+        {progress.topics.map(({ id, name, status }) => (
+          <li
+            key={id}
+            aria-current={status === "active" ? "step" : undefined}
+            className={cn(
+              "h-1.5 flex-1 rounded-full",
+              status === "active" ? "bg-navy" : status === "done" ? "bg-sage-border" : "bg-sand",
+            )}
+          >
+            <span className="sr-only">
               {name}
-              {status === "done" && <span className="sr-only"> {TOPIC_TEXT.done}</span>}
-            </li>
-          ))}
-        </ol>
-        <p className="shrink-0 text-sm text-muted @max-2xl:hidden">{progress.label}</p>
-      </div>
+              {status === "done" && ` ${TOPIC_TEXT.done}`}
+            </span>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
@@ -583,7 +675,8 @@ function SuggestedAnswers({
 }) {
   const [showAll, setShowAll] = useState(false);
   const all = [...suggestions.options, ...suggestions.more];
-  const chip = "min-h-10 max-w-full cursor-pointer rounded-full border px-4 py-1.5 text-left text-[15px] wrap-anywhere transition-colors max-md:min-h-11";
+  const chip =
+    "min-h-10 max-w-full cursor-pointer rounded-full border px-3.5 py-1.5 text-left text-sm wrap-anywhere transition-colors max-md:min-h-11 @xl:px-4 @xl:text-[15px]";
   return (
     <div role="group" aria-label={TOPIC_TEXT.suggestions} className="flex flex-wrap gap-2 sm:pl-11">
       {(showAll ? all : suggestions.options).map((option) => {
@@ -698,7 +791,7 @@ function ChatBubble({
       {!mine && <AiTile />}
       <div
         className={cn(
-          "min-w-0 rounded-2xl px-4 py-3 text-base leading-relaxed wrap-anywhere whitespace-pre-wrap",
+          "min-w-0 rounded-2xl px-3.5 py-2.5 text-[15px] leading-relaxed wrap-anywhere whitespace-pre-wrap @xl:px-4 @xl:py-3 @xl:text-base",
           mine ? "rounded-tr-md bg-navy text-white shadow-sm" : "rounded-tl-md border border-sand/80 bg-white text-ink shadow-sm",
         )}
       >
