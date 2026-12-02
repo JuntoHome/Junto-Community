@@ -57,7 +57,7 @@ describe("initialChatState", () => {
     const state = initialChatState();
     expect(state.items).toEqual([{ id: "greeting", role: "assistant", content: GREETING }]);
     expect(GREETING).toBe(
-      "Hello! I'm the JCA search assistant, here to help you find the right businesses in your file.\n\nTo get started, are you looking for customers or partners for your business, or for an employer to work for?",
+      "Hello! I'm the JCA search assistant, here to help you find the right businesses in your file.\n\nWhat would make this list useful to you? For example, are you looking for customers or partners for your business, or for an employer to work for?",
     );
     expect(state).toMatchObject({ status: "idle", error: null, proposal: null, lastValidBrief: null, draft: "" });
   });
@@ -223,6 +223,53 @@ describe("remove-chip (TR-45)", () => {
     expect(chatReducer(empty, { type: "remove-chip", chipId: "mustHaves.0.0" })).toBe(empty);
     const state = withProposal();
     expect(chatReducer(state, { type: "remove-chip", chipId: "goal" })).toBe(state);
+  });
+});
+
+describe("removed chips are told to the AI (QA 2026-12-02)", () => {
+  const withProposal = () => run(send("Owners in Phoenix"), received(1, { proposal: BUSINESS_OWNER_BRIEF }));
+  const chipId = (label: string) =>
+    briefChips(BUSINESS_OWNER_BRIEF)
+      .flatMap((group) => group.chips)
+      .find((chip) => chip.label === label)?.id ?? "";
+  const remove = (state: ChatState, label: string) => chatReducer(state, { type: "remove-chip", chipId: chipId(label) });
+  const sent = (state: ChatState) => buildChatRequest(state, EXAMPLE_SUMMARY, currentBriefFor(state, null)).messages;
+
+  it("sends a line before the next message naming what was removed, so the AI doesn't put it back", () => {
+    const state = chatReducer(remove(remove(withProposal(), "Title: Owner"), "City: Phoenix"), send("also add Tempe"));
+    expect(sent(state).slice(-2)).toEqual([
+      { role: "user", content: "(I removed Title: Owner and City: Phoenix from my search on screen. Please don't add them back unless I ask again.)" },
+      { role: "user", content: "also add Tempe" },
+    ]);
+    expect(CHAT_TEXT.removedChips(["Title: Owner"])).toBe(
+      "(I removed Title: Owner from my search on screen. Please don't add it back unless I ask again.)",
+    );
+  });
+
+  it("shows only what the user typed, and keeps the line in later requests", () => {
+    const state = chatReducer(remove(withProposal(), "Title: Owner"), send("also add Tempe"));
+    expect(state.items.at(-1)).toMatchObject({ role: "user", content: "also add Tempe", removed: ["Title: Owner"] });
+    expect(state.removedChips).toEqual([]);
+    const later = chatReducer(chatReducer(state, received(2, { reply: "Tempe added. Your search is ready below." })), send("thanks"));
+    expect(sent(later).filter((m) => m.content.startsWith("(I removed"))).toHaveLength(1);
+  });
+
+  it("sends nothing extra when no chip was removed", () => {
+    const state = chatReducer(withProposal(), send("also add Tempe"));
+    expect(sent(state).some((m) => m.content.startsWith("(I removed"))).toBe(false);
+  });
+
+  it("keeps the removals for the retry when the message fails, and forgets them on Restart chat", () => {
+    const sending = chatReducer(remove(withProposal(), "Title: Owner"), send("also add Tempe"));
+    const failed = chatReducer(sending, { type: "failed", requestId: sending.requestId, error: "No.", kind: "ai-failure" });
+    expect(failed.removedChips).toEqual(["Title: Owner"]);
+    expect(chatReducer(failed, { type: "reset" }).removedChips).toEqual([]);
+  });
+
+  it("counts the line toward the message limit, so the route never gets one too many", () => {
+    const state = remove(withProposal(), "Title: Owner");
+    const messages = sent(chatReducer(state, send("x")));
+    expect(messages.length).toBe(5); // greeting, first message, its reply, the line, the new message
   });
 });
 

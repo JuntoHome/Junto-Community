@@ -3,19 +3,24 @@
  * - `interviewReplySchema`: the app's check. Reuses `searchBriefSchema`, so there is one brief shape.
  * - `interviewReplyJsonSchema`: the transport schema sent to OpenAI as structured output. Only for
  *   OpenAI: never use it as the app's type or to check a reply.
- * - `fromTransport()`: turns the transport's `null` for "not given" back into a missing key.
+ * - `fromTransport()`: turns the transport's `null` for "not given" back into a missing key, and
+ *   drops any `priorityOrder` (the AI can't set one, see below).
  *
  * Why two: OpenAI's strict structured output needs every key required, `additionalProperties:
  * false`, no `oneOf` and no `default`. `z.toJSONSchema(interviewReplySchema)` gives `oneOf` for
- * the criterion union, `default` for the lists and an optional `priorityOrder`, and OpenAI
+ * the criterion union and `default` for the lists, and OpenAI
  * rejects it ("'oneOf' is not permitted"). So the transport schema is written out here, from the
  * same constants as the brief, and the full zod check on the server stays the real gate.
  *
  * Each part of the transport brief allows only the fields the form can edit there
  * (`MUST_HAVE_FIELDS`, `PREFERENCE_DIMENSIONS`, `EXCLUSION_FIELDS` in criteria/from-form.ts), so
  * the model can't send, for example, a company size must-have: before this, it often did, and the
- * reply check then dropped the whole proposal with the "can't edit" note. `priorityOrder` allows
- * only the preference dimensions. The reply check (validate.ts) still checks the same rules.
+ * reply check then dropped the whole proposal with the "can't edit" note. The reply check
+ * (validate.ts) still checks the same rules.
+ *
+ * There is no `priorityOrder` (prompt 2.1): the model set an importance order nobody asked for,
+ * which quietly changed the scoring weights. The app carries over the current brief's order
+ * instead (`parseInterviewReply()`), and the patron sets one in the form.
  *
  * Privacy: shapes only, no data. This module is pure (zod only, no React, no I/O).
  */
@@ -70,16 +75,15 @@ function transportCriteria(fields: readonly BriefField[]) {
 }
 
 /**
- * The brief for transport: the keys with a default are required and never null, the optional
- * `priorityOrder` is nullable (`fromTransport()` removes a null), and there are no refinements:
- * list size, ranges and the cross-field rules are checked by `searchBriefSchema` on the server.
+ * The brief for transport: the keys with a default are required and never null, there is no
+ * `priorityOrder`, and there are no refinements: list size, ranges and the cross-field rules are
+ * checked by `searchBriefSchema` on the server.
  */
 const transportBrief = closedObject({
   intent: oneOf(BRIEF_INTENTS),
   mustHaves: transportCriteria(MUST_HAVE_FIELDS),
   preferences: transportCriteria(PREFERENCE_DIMENSIONS),
   exclusions: transportCriteria(EXCLUSION_FIELDS),
-  priorityOrder: { anyOf: [{ type: "array", items: oneOf(PREFERENCE_DIMENSIONS) }, { type: "null" }] },
   listSize: { type: "integer" },
   assumptions: { type: "array", items: { type: "string" } },
 });
@@ -95,11 +99,14 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 
 /**
  * A transport reply made ready for `interviewReplySchema`: a proposal key whose value is null
- * ("not given", such as `priorityOrder`) is removed. Anything else is passed on unchanged, so
- * the zod check sees it as it came.
+ * ("not given") is removed, and so is any `priorityOrder`, because the AI never sets one (the
+ * app carries over the current brief's). Anything else is passed on unchanged, so the zod check
+ * sees it as it came.
  */
 export function fromTransport(raw: unknown): unknown {
   if (!isPlainObject(raw) || !isPlainObject(raw.proposal)) return raw;
-  const proposal = Object.fromEntries(Object.entries(raw.proposal).filter(([, value]) => value !== null));
+  const proposal = Object.fromEntries(
+    Object.entries(raw.proposal).filter(([key, value]) => value !== null && key !== "priorityOrder"),
+  );
   return { ...raw, proposal };
 }

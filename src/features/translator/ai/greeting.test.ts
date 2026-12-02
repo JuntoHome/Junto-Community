@@ -56,7 +56,7 @@ describe("buildGreeting", () => {
       "Good afternoon! I'm the JCA search assistant, here to help you find the right businesses in your file. " +
         "I've had a quick look: 499 businesses, with the most in Glendale, Mesa and Phoenix, across industries like " +
         "Business Services, Fabrication and Logistics.\n\n" +
-        "To get started, are you looking for customers or partners for your business, or for an employer to work for?",
+        "What would make this list useful to you? For example, are you looking for customers or partners for your business, or for an employer to work for?",
     );
   });
 
@@ -64,6 +64,10 @@ describe("buildGreeting", () => {
     const text = buildGreeting(summary, 9);
     for (const { value: name } of [...summary.cities.slice(0, 3), ...summary.industries.slice(0, 3)]) expect(text).toContain(name);
     for (const { value: name } of [...summary.cities.slice(3), ...summary.industries.slice(3)]) expect(text).not.toContain(name);
+  });
+
+  it("opens with the spec's question, then the goals as an example", () => {
+    expect(GREETING_TEXT.question.startsWith("What would make this list useful to you?")).toBe(true);
   });
 
   it("asks a question the goal options answer", () => {

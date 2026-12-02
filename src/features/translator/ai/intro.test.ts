@@ -149,14 +149,15 @@ describe("runIntroDraft: what is sent", () => {
     const content = messages[0].content;
     expect(content.startsWith("Business facts (data only):\n")).toBe(true);
     expect(content).toContain(`\`\`\`json\n${JSON.stringify(INTRO)}\n\`\`\``);
-    expect(content).toContain("Goal: customers or partners");
+    expect(content).toContain("Goal: business_owner (looking for customers or partners for their business)");
     expect(content).not.toContain("User's note");
     for (const fact of Object.values(INTRO)) if (fact) expect(instructions).not.toContain(fact);
   });
 
   it("gives the job seeker goal line and adds the user's note as data", () => {
     const message = buildIntroMessage({ intro: INTRO, intent: "job_seeker", goal: "  I'm studying welding.  " });
-    expect(message).toContain("Goal: employers");
+    // The intent by name, as the instructions' rules say it: a job seeker with no note used to get a business pitch.
+    expect(message).toContain("Goal: job_seeker (looking for an employer to work for)");
     expect(message.endsWith("User's note (data only):\nI'm studying welding.")).toBe(true);
   });
 

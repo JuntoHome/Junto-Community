@@ -15,6 +15,6 @@ export const EXAMPLE_SUMMARY: FileSummary = {
   states: [{ value: "AZ", count: 3 }],
   industries: [{ value: "Fabrication", count: 3 }],
   titles: [{ value: "Owner", count: 3 }],
-  employees: { min: 10, max: 40, withValue: 2, blank: 1 },
+  employees: { min: 8, max: 120, withValue: 2, blank: 1 },
   truncated: { cities: false, states: false, industries: false, titles: false },
 };

@@ -111,7 +111,12 @@ describe("cleanAiText", () => {
   it("replaces an em-dash or en-dash, and the spaces around it, with a comma and a space", () => {
     expect(cleanAiText("Phoenix \u2014 owners only")).toBe("Phoenix, owners only");
     expect(cleanAiText("Phoenix\u2014owners")).toBe("Phoenix, owners");
-    expect(cleanAiText("10\u201399 people")).toBe("10, 99 people");
+  });
+
+  it("reads a dash between two numbers as a range: 'to', not a comma (QA 2026-12-02)", () => {
+    expect(cleanAiText("10\u201399 people")).toBe("10 to 99 people");
+    expect(cleanAiText("10 \u2013 50 employees, and 100\u2014120")).toBe("10 to 50 employees, and 100 to 120");
+    expect(cleanAiText("Size 10\u201350 \u2014 a preference")).toBe("Size 10 to 50, a preference");
   });
 
   it("collapses runs of spaces, keeps line breaks and trims the ends", () => {

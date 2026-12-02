@@ -75,15 +75,18 @@ export function cutText(text: string, max: number): string {
 /** Spaces, tabs and other whitespace except a line break. */
 const INLINE_SPACE = "[^\\S\\n]";
 const DASH_WITH_SPACES = new RegExp(`${INLINE_SPACE}*[—–]${INLINE_SPACE}*`, "g");
+/** A dash between two numbers: a range, such as "10–50" or "10 – 50". */
+const DASH_IN_RANGE = new RegExp(`(\\d)${INLINE_SPACE}*[—–]${INLINE_SPACE}*(?=\\d)`, "g");
 const INLINE_SPACES = new RegExp(`${INLINE_SPACE}+`, "g");
 
 /**
- * AI text made fit to show (TR-42): each em-dash or en-dash, with the spaces around it, becomes
+ * AI text made fit to show (TR-42): a dash between two numbers becomes " to " ("10–50" reads
+ * "10 to 50", not "10, 50"); every other em-dash or en-dash, with the spaces around it, becomes
  * ", "; runs of spaces become one space (line breaks are kept); the ends are trimmed. The
  * prompt already asks for no em-dashes; this makes sure.
  */
 export function cleanAiText(text: string): string {
-  return text.replace(DASH_WITH_SPACES, ", ").replace(INLINE_SPACES, " ").trim();
+  return text.replace(DASH_IN_RANGE, "$1 to ").replace(DASH_WITH_SPACES, ", ").replace(INLINE_SPACES, " ").trim();
 }
 
 /** What an invented contact detail in an intro draft becomes. Brackets, like the prompt's placeholders. */

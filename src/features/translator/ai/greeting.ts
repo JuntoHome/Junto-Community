@@ -3,7 +3,9 @@
  * Input: the file summary and the hour on the user's clock (0 to 23).
  * Output: one message in two short paragraphs: a greeting for the time of day, who the assistant
  * is, a quick look at the file (its size and most common cities and industries), then the first
- * question, the goal, worded so the goal options show under it (`chat-topics.ts`).
+ * question: the spec's "What would make this list useful to you?", with the two goals as an
+ * example, so the goal options show under it (`chat-topics.ts`) and a patron can also just say
+ * what they need ("I sell welding supplies and want customers in Phoenix").
  *
  * It is shown at once with no network call, and sent as the first assistant turn so the AI knows
  * it was said. The AI's instructions tell it not to greet again.
@@ -24,8 +26,12 @@ export const GREETING_TEXT = {
   afternoon: "Good afternoon",
   evening: "Good evening",
   intro: "I'm the JCA search assistant, here to help you find the right businesses in your file.",
-  /** The first question: the goal. Its words ("customers", "employer") bring up the goal options. */
-  question: "To get started, are you looking for customers or partners for your business, or for an employer to work for?",
+  /**
+   * The first question: the spec's opening, then the goal as an example. The example's words
+   * ("customers", "employer") bring up the goal options.
+   */
+  question:
+    "What would make this list useful to you? For example, are you looking for customers or partners for your business, or for an employer to work for?",
 } as const;
 
 /**

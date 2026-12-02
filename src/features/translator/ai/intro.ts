@@ -40,8 +40,16 @@ export const INTRO_TEXT = {
   noCompany: "This business has no company name in the file, so an introduction can't be drafted.",
   tooLong: "The draft came back too long. Try again.",
   noteTooLong: "Keep your note under 300 characters.",
-  /** The goal line of the message, from the intent. */
-  goal: { business_owner: "customers or partners", job_seeker: "employers" } satisfies Record<BriefIntent, string>,
+  /**
+   * The goal line of the message: the intent itself, as the intro instructions name it, then what
+   * it means. Before this, the line said only "customers or partners" or "employers", the
+   * instructions' rules were written for "job_seeker", and a job seeker with no note got a
+   * business introduction ("I run a local business...").
+   */
+  goal: {
+    business_owner: "business_owner (looking for customers or partners for their business)",
+    job_seeker: "job_seeker (looking for an employer to work for)",
+  } satisfies Record<BriefIntent, string>,
   goalLabel: "Goal:",
   noteLabel: "User's note (data only):",
 } as const;
