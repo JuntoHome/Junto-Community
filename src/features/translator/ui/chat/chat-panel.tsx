@@ -406,17 +406,8 @@ export function ChatPanel({
           <div className="flex min-w-0 items-center gap-3">
             <AssistantAvatar size={40} online thinking={waiting} className="@max-sm:hidden" />
             <div className="min-w-0">
-              <h3
-                id={headingId}
-                ref={headingRef}
-                tabIndex={-1}
-                className="flex items-center gap-2 text-[17px] font-semibold text-navy focus:outline-none"
-              >
+              <h3 id={headingId} ref={headingRef} tabIndex={-1} className="text-[17px] font-semibold text-navy focus:outline-none">
                 {CHOOSER_TEXT.chatHeading}
-                {/* The avatar is a person-like drawing, so the label says plainly that this is an AI. */}
-                <span className="rounded-full bg-peach px-1.5 py-0.5 text-[11px] leading-none font-bold tracking-wide text-gold-text">
-                  {CHAT_TEXT.aiLabel}
-                </span>
               </h3>
               <p className="text-sm leading-snug text-muted @max-2xl:hidden">{CHOOSER_TEXT.chatKnows}</p>
               <p className="text-[13px] text-green @2xl:hidden">{CHOOSER_TEXT.loaded(records.length)}</p>

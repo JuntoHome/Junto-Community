@@ -100,9 +100,16 @@ export function ValuePicker({
     onChange(options.filter((option) => (option.key === key ? checked : picked.has(option.key))).map((o) => o.key));
   }
 
-  /** Tabbing away from the whole picker closes it. */
+  /**
+   * Tabbing away from the whole picker closes it: focus moved to an element outside. A blur with
+   * no next element is left alone. Safari doesn't focus a checkbox when it is clicked, and a click
+   * on the panel's own text focuses nothing, so both blur the filter box with no next element;
+   * closing then would shut the panel under the user's click. A real click outside is handled by
+   * the pointerdown listener instead.
+   */
   function onBlur(event: FocusEvent<HTMLFieldSetElement>) {
-    if (open && !event.currentTarget.contains(event.relatedTarget as Node | null)) close(false);
+    const next = event.relatedTarget as Node | null;
+    if (open && next !== null && !event.currentTarget.contains(next)) close(false);
   }
 
   /** Escape closes; the arrow keys move between the filter box and the checkboxes. */
@@ -195,7 +202,11 @@ export function ValuePicker({
                             <input
                               type="checkbox"
                               checked={isPicked}
-                              onChange={(event) => toggle(option.key, event.target.checked)}
+                              onChange={(event) => {
+                                toggle(option.key, event.target.checked);
+                                // Safari doesn't focus a clicked checkbox; focus it, so Escape and the arrow keys keep working.
+                                event.target.focus({ preventScroll: true });
+                              }}
                               className="size-5 shrink-0 cursor-pointer accent-navy"
                             />
                             <span className="min-w-0 flex-1 wrap-anywhere">
@@ -242,15 +253,19 @@ export function ValuePicker({
             <ul className="flex flex-wrap gap-1.5">
               {chosen.map((option) => (
                 <li key={option.key}>
+                  {/* A soft pill with no border: the label, then a round × that darkens on hover. */}
                   <button
                     type="button"
                     onClick={() => toggle(option.key, false)}
                     aria-label={TEXT.remove(option.label)}
-                    className="inline-flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-fog bg-mist py-1 pr-2 pl-3 text-sm text-navy hover:border-navy"
+                    className="group inline-flex min-h-8 max-w-full cursor-pointer items-center gap-1 rounded-full bg-mist py-1 pr-1 pl-3 text-sm font-medium text-navy transition-colors hover:bg-fog"
                   >
                     <span className="min-w-0 wrap-anywhere">{option.label}</span>
-                    <span aria-hidden="true" className="text-base leading-none text-slate">
-                      ×
+                    <span
+                      aria-hidden="true"
+                      className="flex size-6 shrink-0 items-center justify-center rounded-full text-slate transition-colors group-hover:bg-white group-hover:text-navy"
+                    >
+                      <Icon name="close" size={12} strokeWidth={2.5} />
                     </span>
                   </button>
                 </li>

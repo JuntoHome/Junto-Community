@@ -41,8 +41,6 @@ export const CHAT_TEXT = {
   conversation: "Conversation",
   you: "You:",
   ai: "AI:",
-  /** The label beside the assistant's name in the chat header. */
-  aiLabel: "AI",
   messageLabel: "Your message",
   messageHelp: "Press Enter to send, Shift+Enter for a new line.",
   placeholder: "Type your answer",
