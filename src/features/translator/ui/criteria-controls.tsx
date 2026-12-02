@@ -47,6 +47,10 @@ export const CRITERIA_TEXT = {
     { value: "prefer", label: "Prefer" },
   ] satisfies { value: PreferenceMode; label: string }[],
   preferLegends: { industry: "Industries to prefer", title: "Titles to prefer" } satisfies Record<PickedPreference, string>,
+  /** What a closed picker says when nothing is chosen. */
+  anyValue: (label: string) => `Any ${label.toLowerCase()}`,
+  choosePreferred: { industry: "Choose industries", title: "Choose titles" } satisfies Record<PickedPreference, string>,
+  nothingLeftOut: "Nothing left out",
   employeesHint: "Number of employees, for example from 10 to 99.",
   from: "From",
   to: "To",
@@ -180,7 +184,7 @@ export function GoalField({ form, errors, update }: Omit<ControlProps, "options"
       aria-describedby={[goalHintId, goalError && goalErrorId].filter(Boolean).join(" ")}
       className="flex min-w-0 flex-col gap-3"
     >
-      <legend className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-serif text-xl font-bold text-navy">
+      <legend className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xl font-semibold tracking-tight text-navy">
         {CRITERIA_TEXT.goalLegend}
         <span className="rounded-full bg-mist px-2.5 py-0.5 font-sans text-xs font-bold tracking-[0.06em] text-navy uppercase">
           {CRITERIA_TEXT.required}
@@ -227,6 +231,7 @@ export function MustHavePicker({ field, form, options, errors, update }: Control
     <ValuePicker
       id={fieldId(field)}
       legend={FIELD_LABELS[field]}
+      emptyText={CRITERIA_TEXT.anyValue(FIELD_LABELS[field])}
       options={options[field]}
       selected={form.mustHaves[field]}
       onChange={(keys) => update([field, ...exclusionFor(field)], { ...form, mustHaves: { ...form.mustHaves, [field]: keys } })}
@@ -258,6 +263,7 @@ export function PickedPreferenceField({
       <ValuePicker
         id={fieldId(`prefer-${dimension}`)}
         legend={CRITERIA_TEXT.preferLegends[dimension]}
+        emptyText={CRITERIA_TEXT.choosePreferred[dimension]}
         options={options[dimension]}
         selected={form.preferences[dimension].picked}
         onChange={(picked) =>
@@ -329,6 +335,7 @@ export function ExclusionPicker({ field, form, options, errors, update }: Contro
     <ValuePicker
       id={fieldId(`exclude-${field}`)}
       legend={CRITERIA_TEXT.excludeLegends[field]}
+      emptyText={CRITERIA_TEXT.nothingLeftOut}
       options={options[field]}
       selected={form.exclusions[field]}
       onChange={(keys) => update([`exclude-${field}`], { ...form, exclusions: { ...form.exclusions, [field]: keys } })}
@@ -456,7 +463,7 @@ export function ImportanceOrder({ form, onChange }: { form: CriteriaForm; onChan
   const helpId = "criteria-importance-help";
   return (
     <div className="mt-2 flex flex-col gap-3">
-      <h4 className="font-serif text-lg font-bold text-navy">{CRITERIA_TEXT.importanceHeading}</h4>
+      <h4 className="text-lg font-semibold tracking-tight text-navy">{CRITERIA_TEXT.importanceHeading}</h4>
       <label className="flex min-h-11 cursor-pointer items-center gap-3 text-ink">
         <input
           type="checkbox"

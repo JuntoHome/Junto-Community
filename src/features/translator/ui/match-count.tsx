@@ -29,7 +29,7 @@ export function MatchCount({ matching, total, note }: { matching: number; total:
     <div className="rounded-xl bg-navy p-4 text-white">
       <p className="text-[13px] font-semibold tracking-[0.08em] text-fog uppercase">{TEXT.heading}</p>
       <p className="mt-1.5 flex flex-wrap items-baseline gap-x-2.5">
-        <span className="font-serif text-[40px] leading-tight font-bold">{formatCount(matching)}</span>
+        <span className="text-[40px] leading-tight font-semibold tracking-tight">{formatCount(matching)}</span>
         <span className="text-[15px] text-fog">{TEXT.of(formatCount(total))}</span>
       </p>
       <div aria-hidden="true" className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/15">

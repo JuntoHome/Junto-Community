@@ -70,13 +70,13 @@ const TOPIC_WORDS: readonly (readonly [ChatTopic, RegExp])[] = [
 /** The questions in `message`: each run of text that ends with a question mark. */
 const questions = (message: string) => message.match(/[^.!?\n]*\?/g) ?? [];
 
-/** Whether `question` names one of `values`, as written or with a plural "s" ("owners" names "Owner"). */
-const mentions = (question: string, values: readonly SummaryValue[]) => {
+/** How many of `values` the question names, each as written or with a plural "s" ("owners" names "Owner"). */
+const mentionCount = (question: string, values: readonly SummaryValue[]) => {
   const text = ` ${question.toLowerCase().replace(/[^\p{L}\p{N}&/-]+/gu, " ")} `;
-  return values.some(({ value }) => {
+  return values.filter(({ value }) => {
     const name = value.toLowerCase();
     return text.includes(` ${name} `) || text.includes(` ${name}s `);
-  });
+  }).length;
 };
 
 /**
@@ -88,16 +88,24 @@ const BOTH_GOALS = [
   /\b(employers?|jobs?|work|career)\b.*\b(customers?|partners?|prospects?|clients?)\b/i,
 ];
 
-/** The topic of one question: by its words, else by a value of the file it names. */
+/**
+ * The topic of one question: by its words, else by the values of the file it names. A question
+ * that names values from more than one list is about the list it names the most: "Owners only,
+ * or also Operations Managers and General Managers in those Phoenix businesses?" names three
+ * titles and one city, so it is about the title. A tie goes to the city, then the industry.
+ */
 function questionTopic(question: string, summary: FileSummary): ChatTopic | null {
   if (NO_TOPIC.test(question)) return null;
   if (BOTH_GOALS.some((pattern) => pattern.test(question))) return "goal";
   const byWord = TOPIC_WORDS.find(([, words]) => words.test(question));
   if (byWord) return byWord[0];
-  if (mentions(question, summary.cities)) return "location";
-  if (mentions(question, summary.industries)) return "industry";
-  if (mentions(question, summary.titles)) return "title";
-  return null;
+  const named: [ChatTopic, number][] = [
+    ["location", mentionCount(question, summary.cities)],
+    ["industry", mentionCount(question, summary.industries)],
+    ["title", mentionCount(question, summary.titles)],
+  ];
+  const [topic, count] = named.reduce((best, next) => (next[1] > best[1] ? next : best));
+  return count > 0 ? topic : null;
 }
 
 /**

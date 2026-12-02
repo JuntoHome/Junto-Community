@@ -43,7 +43,7 @@ const TEXT = {
 const PREVIEW_ROWS = 5;
 const PREVIEW_COLUMNS = ["rank", "company", "title", "city", "state", "score"] as const satisfies readonly ShortlistColumnKey[];
 
-const heading = "font-serif text-xl font-bold text-navy";
+const heading = "text-xl font-semibold tracking-tight text-navy";
 
 /**
  * How long the object URL is kept after the click. Some browsers (Firefox) cancel a download
@@ -147,7 +147,7 @@ export function ExportStep({
         <span aria-hidden="true" className="flex size-12 items-center justify-center rounded-xl bg-sage text-green">
           <Icon name="download" size={24} />
         </span>
-        <p className="font-serif text-xl font-bold text-navy">{TEXT.willExport(counts.exported)}</p>
+        <p className="text-xl font-semibold tracking-tight text-navy">{TEXT.willExport(counts.exported)}</p>
         <button
           ref={buttonRef}
           type="button"

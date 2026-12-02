@@ -49,7 +49,7 @@ const MORE_FIELDS = ["industry", "title"] as const satisfies readonly MustHaveFi
 
 const CHAT_HEADING_ID = "criteria-chat-heading";
 
-const sectionHeading = "font-serif text-xl font-bold text-navy";
+const sectionHeading = "text-xl font-semibold tracking-tight text-navy";
 
 type CriteriaFormProps = {
   records: readonly GroupedRecord[];
@@ -354,7 +354,7 @@ function CriteriaFormPanel({ records, form, onFormChange, onContinue }: Criteria
               <MustHavePicker key={field} field={field} {...controls} />
             ))}
           </div>
-          <h4 className="mt-2 font-serif text-lg font-bold text-navy">{TEXT.moreMustHaves}</h4>
+          <h4 className="mt-2 text-lg font-semibold tracking-tight text-navy">{TEXT.moreMustHaves}</h4>
           <div className="grid gap-6 md:grid-cols-2">
             {MORE_FIELDS.map((field) => (
               <MustHavePicker key={field} field={field} {...controls} />

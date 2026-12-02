@@ -71,11 +71,11 @@ export function CriteriaPanel({
   return (
     <section
       aria-labelledby={ids.heading}
-      className="min-w-0 rounded-2xl border border-sand bg-white text-base max-md:order-first"
+      className="min-w-0 rounded-3xl border border-sand/80 bg-white text-base shadow-soft max-md:order-first"
     >
       <div className="relative flex items-center justify-between gap-3 px-4 py-3 md:px-5 md:pt-6 md:pb-0">
         <div className="min-w-0">
-          <h3 id={ids.heading} ref={headingRef} tabIndex={-1} className="font-serif text-xl font-bold text-navy focus:outline-none">
+          <h3 id={ids.heading} ref={headingRef} tabIndex={-1} className="text-xl font-semibold tracking-tight text-navy focus:outline-none">
             {TEXT.heading}
           </h3>
           <p className="text-sm text-muted md:hidden">

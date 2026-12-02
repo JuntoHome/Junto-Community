@@ -272,7 +272,7 @@ export function CriteriaSummary({
           id={CRITERIA_SUMMARY_HEADING_ID}
           ref={headingRef}
           tabIndex={-1}
-          className="font-serif text-xl font-bold text-navy focus:outline-none"
+          className="text-xl font-semibold tracking-tight text-navy focus:outline-none"
         >
           {TEXT.heading}
         </h3>
@@ -382,7 +382,7 @@ function ItemEditor({
       aria-labelledby={headingId}
       className="flex min-w-0 flex-col gap-5 rounded-lg border border-navy bg-ivory p-4 md:p-5"
     >
-      <h4 id={headingId} ref={headingRef} tabIndex={-1} className="font-serif text-lg font-bold text-navy focus:outline-none">
+      <h4 id={headingId} ref={headingRef} tabIndex={-1} className="text-lg font-semibold tracking-tight text-navy focus:outline-none">
         {TEXT.editorHeading(editor.name)}
       </h4>
       {editor.render({ form: editing.draft, options, errors: editing.errors, update })}

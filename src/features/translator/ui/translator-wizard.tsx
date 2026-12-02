@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Icon } from "@/components/ui/icon";
 import { canUseAi, FALLBACK_TEXT } from "../ai";
 import type { ExportSource } from "../export/criteria-rows";
 import { type CriteriaForm, EMPTY_CRITERIA_FORM } from "../criteria/from-form";
@@ -27,7 +28,7 @@ import { useIntroDrafts } from "./chat/use-intro-drafts";
 import { ResultsStep } from "./results-step";
 import { StartOver } from "./start-over";
 import { StepIndicator } from "./step-indicator";
-import { isStepAvailable, STEPS, type StepId } from "./steps";
+import { isStepAvailable, STEPS, type StepId, UPLOAD_HERO } from "./steps";
 import { UploadStep } from "./upload-step";
 
 /**
@@ -289,21 +290,54 @@ export function TranslatorWizard({
         }}
       />
       <section aria-labelledby="translator-step-title">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-3">
-          <h2
-            id="translator-step-title"
-            ref={headingRef}
-            tabIndex={-1}
-            className="font-serif text-2xl leading-tight font-bold text-navy focus:outline-none md:text-[32px]"
-          >
-            {step.heading}
-          </h2>
-          {/* Once a workbook is loaded there is something to clear. Only results need a confirm. */}
-          {workbook && <StartOver confirm={results !== null} onStartOver={onStartOver} />}
-        </div>
-        {step.description && <p className="mt-2 max-w-180 text-base text-muted">{step.description}</p>}
+        {step.id === "upload" ? (
+          // The Upload step opens like an assistant's welcome: a badge, a large centred heading, one line.
+          <div className="relative isolate flex flex-col items-center pt-2 text-center md:pt-6">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-16 left-1/2 -z-10 h-72 w-full max-w-3xl -translate-x-1/2 bg-[radial-gradient(closest-side,rgb(233_162_59/0.2),rgb(233_162_59/0.06)_55%,transparent)]"
+            />
+            {/* Once a workbook is loaded there is something to clear. Only results need a confirm. */}
+            {workbook && (
+              <div className="mb-3 flex w-full justify-end">
+                <StartOver confirm={results !== null} onStartOver={onStartOver} />
+              </div>
+            )}
+            <p className="inline-flex items-center gap-1.5 rounded-full border border-peach-border bg-white/80 px-3 py-1 text-[13px] font-semibold text-gold-text shadow-sm">
+              <Icon name={aiAvailable ? "sparkles" : "sheet"} size={15} />
+              {aiAvailable ? UPLOAD_HERO.badge.ai : UPLOAD_HERO.badge.off}
+            </p>
+            <h2
+              id="translator-step-title"
+              ref={headingRef}
+              tabIndex={-1}
+              className="mt-4 max-w-3xl text-[32px] leading-[1.1] font-semibold tracking-tight text-balance text-navy focus:outline-none md:text-5xl"
+            >
+              {step.heading}
+            </h2>
+            <p className="mt-4 max-w-2xl text-base text-pretty text-muted md:text-lg">
+              {aiAvailable ? UPLOAD_HERO.description.ai : UPLOAD_HERO.description.off}
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-3">
+              <h2
+                id="translator-step-title"
+                ref={headingRef}
+                tabIndex={-1}
+                className="text-2xl leading-tight font-semibold tracking-tight text-navy focus:outline-none md:text-[30px]"
+              >
+                {step.heading}
+              </h2>
+              {/* Once a workbook is loaded there is something to clear. Only results need a confirm. */}
+              {workbook && <StartOver confirm={results !== null} onStartOver={onStartOver} />}
+            </div>
+            {step.description && <p className="mt-2 max-w-180 text-base text-muted">{step.description}</p>}
+          </>
+        )}
         {/* Each step has cards of its own. The Criteria step's description is its first line. */}
-        <div className={step.id === "criteria" ? "mt-2" : "mt-5"}>
+        <div className={step.id === "criteria" ? "mt-2" : step.id === "upload" ? "mt-8 md:mt-10" : "mt-5"}>
           {step.id === "upload" ? (
             <UploadStep onWorkbook={handleWorkbook} error={fileError} />
           ) : step.id === "preview" && workbook ? (

@@ -27,7 +27,7 @@ export function CountsSummary({ counts }: { counts: Counts }) {
 
   return (
     <section aria-labelledby={HEADING_ID} className="flex flex-col gap-3 text-base">
-      <h3 id={HEADING_ID} className="font-serif text-xl font-bold text-navy">
+      <h3 id={HEADING_ID} className="text-xl font-semibold tracking-tight text-navy">
         {TEXT.heading}
       </h3>
       <ol className="flex flex-col divide-y divide-sand rounded-xl border border-sand">

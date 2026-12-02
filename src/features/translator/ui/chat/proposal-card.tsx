@@ -47,7 +47,7 @@ export function ProposalCard({
       aria-labelledby={headingId}
       className="flex w-full min-w-0 flex-col gap-5 rounded-xl border border-navy bg-white p-4 text-base md:p-5"
     >
-      <h4 id={headingId} ref={headingRef} tabIndex={-1} className="font-serif text-lg font-bold text-navy focus:outline-none">
+      <h4 id={headingId} ref={headingRef} tabIndex={-1} className="text-lg font-semibold tracking-tight text-navy focus:outline-none">
         {PROPOSAL_TEXT.heading}
       </h4>
 

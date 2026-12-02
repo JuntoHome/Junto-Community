@@ -99,7 +99,7 @@ const td = "px-4 py-2.5 align-top text-[15px]";
 
 function SectionHeading({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <h3 id={id} className="font-serif text-xl font-bold text-navy">
+    <h3 id={id} className="text-xl font-semibold tracking-tight text-navy">
       {children}
     </h3>
   );

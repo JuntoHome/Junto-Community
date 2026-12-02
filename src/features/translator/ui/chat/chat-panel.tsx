@@ -41,8 +41,10 @@ import {
 } from "../../ai";
 import type { GroupedRecord } from "../../normalize/duplicates";
 import { CHOOSER_TEXT } from "../criteria-chooser";
+import { AssistantAvatar } from "./assistant-avatar";
 import { CriteriaPanel } from "./criteria-panel";
 import { ProposalCard } from "./proposal-card";
+import { TypedText } from "./typed-text";
 import { useChatSession } from "./use-chat-session";
 
 /** What the Results step may do to its chat: add the explanation after a confirmed revision (TR-47). */
@@ -215,7 +217,23 @@ export function ChatPanel({
   const summary = useMemo(() => (revise ? null : buildFileSummary(records, layout)), [revise, records, layout]);
   const sizes = useMemo(() => (summary ? sizeRanges(records, summary.employees.max) : []), [summary, records]);
   const progress = summary && topicProgress(state.items, proposal ?? getCurrentBrief(), summary);
-  const suggestions = summary && progress && !waiting && !full && !atLimit ? chatSuggestions(progress, summary, sizes) : null;
+
+  // The newest assistant message types out once, as if someone were writing it (`TypedText`).
+  // Ids already typed out are kept, so a message never types twice; Restart chat clears them.
+  // Until it has finished, what comes after it (a note) and the suggested answers wait.
+  const [typedIds, setTypedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const lastAssistant = shownItems.findLast((item) => item.role === "assistant");
+  const typingId = lastAssistant && !typedIds.has(lastAssistant.id) ? lastAssistant.id : null;
+  const typingIndex = typingId === null ? -1 : shownItems.findIndex((item) => item.id === typingId);
+  const visibleItems = typingIndex === -1 ? shownItems : shownItems.slice(0, typingIndex + 1);
+  const markTyped = (id: string) => setTypedIds((ids) => (ids.has(id) ? ids : new Set(ids).add(id)));
+  const keepNewestInView = () => {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  };
+
+  const suggestions =
+    summary && progress && !waiting && !full && !atLimit && typingId === null ? chatSuggestions(progress, summary, sizes) : null;
 
   function submit() {
     if (atLimit || !canSend(state, state.draft)) return;
@@ -232,16 +250,20 @@ export function ChatPanel({
 
   function startOver() {
     resetChat();
+    setTypedIds(new Set());
     inputRef.current?.focus();
   }
 
-  const conversation = shownItems.length > 0 && (
+  const conversation = visibleItems.length > 0 && (
     <ol aria-label={CHAT_TEXT.conversation} className="flex flex-col gap-4">
-      {shownItems.map((item) => (
+      {visibleItems.map((item) => (
         <ChatBubble
           key={item.id}
           item={item}
           noteRef={isAddedNote(item) && item.id === lastItemId ? addedNoteRef : undefined}
+          typing={item.id === typingId}
+          onTypingProgress={keepNewestInView}
+          onTyped={() => markTyped(item.id)}
         />
       ))}
     </ol>
@@ -291,7 +313,7 @@ export function ChatPanel({
       </p>
       <div
         className={cn(
-          "flex items-end gap-2 rounded-xl border border-field p-2 transition-colors focus-within:border-navy focus-within:ring-2 focus-within:ring-gold/50",
+          "flex items-end gap-2 rounded-2xl border border-field p-2 shadow-sm transition-colors focus-within:border-navy focus-within:ring-2 focus-within:ring-gold/50",
           atLimit ? "bg-ivory" : "bg-white",
         )}
       >
@@ -313,7 +335,7 @@ export function ChatPanel({
           onClick={submit}
           disabled={atLimit || !canSend(state, state.draft)}
           aria-label={waiting ? CHAT_TEXT.thinking : CHAT_TEXT.send}
-          className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-navy text-white transition-colors hover:bg-navy-deep disabled:cursor-not-allowed disabled:bg-fog disabled:text-slate"
+          className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-navy text-white transition-colors hover:bg-navy-deep disabled:cursor-not-allowed disabled:bg-fog disabled:text-slate"
         >
           <Icon name="arrowRight" size={20} />
         </button>
@@ -379,15 +401,22 @@ export function ChatPanel({
   // The Criteria step's chat: the chat card with the criteria panel beside it.
   return (
     <div className="grid w-full items-start gap-4 md:gap-5 lg:grid-cols-[minmax(0,1fr)_17.5rem] xl:grid-cols-[minmax(0,1fr)_20.75rem] xl:gap-6">
-      <div className="@container flex h-[calc(100dvh-8rem)] min-h-120 min-w-0 flex-col overflow-hidden rounded-2xl border border-sand bg-white md:h-[calc(100dvh-18rem)] md:min-h-136 lg:h-[calc(100dvh-17rem)] lg:min-h-124 lg:max-h-248">
+      <div className="@container flex h-[calc(100dvh-8rem)] min-h-120 min-w-0 flex-col overflow-hidden rounded-3xl border border-sand/80 bg-white shadow-soft md:h-[calc(100dvh-18rem)] md:min-h-136 lg:h-[calc(100dvh-17rem)] lg:min-h-124 lg:max-h-248">
         <div className="flex items-center justify-between gap-x-4 border-b border-sand px-4 py-2.5 md:px-5 @2xl:py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-peach text-gold-text @max-sm:hidden">
-              <Icon name="sparkles" size={20} />
-            </span>
+            <AssistantAvatar size={40} online thinking={waiting} className="@max-sm:hidden" />
             <div className="min-w-0">
-              <h3 id={headingId} ref={headingRef} tabIndex={-1} className="text-[17px] font-semibold text-navy focus:outline-none">
+              <h3
+                id={headingId}
+                ref={headingRef}
+                tabIndex={-1}
+                className="flex items-center gap-2 text-[17px] font-semibold text-navy focus:outline-none"
+              >
                 {CHOOSER_TEXT.chatHeading}
+                {/* The avatar is a person-like drawing, so the label says plainly that this is an AI. */}
+                <span className="rounded-full bg-peach px-1.5 py-0.5 text-[11px] leading-none font-bold tracking-wide text-gold-text">
+                  {CHAT_TEXT.aiLabel}
+                </span>
               </h3>
               <p className="text-sm leading-snug text-muted @max-2xl:hidden">{CHOOSER_TEXT.chatKnows}</p>
               <p className="text-[13px] text-green @2xl:hidden">{CHOOSER_TEXT.loaded(records.length)}</p>
@@ -601,44 +630,67 @@ function SuggestedAnswers({
   );
 }
 
-/** The small "AI" tile beside the assistant's messages. Screen readers get "AI:" from the message. */
-function AiTile() {
-  return (
-    <span
-      aria-hidden="true"
-      className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-peach text-sm font-bold text-gold-text max-sm:hidden"
-    >
-      AI
-    </span>
-  );
+/** The assistant's avatar beside its messages. Screen readers get "AI:" from the message. */
+function AiTile({ thinking = false }: { thinking?: boolean }) {
+  return <AssistantAvatar size={32} thinking={thinking} className="max-sm:hidden" />;
 }
 
-/** Three dots while waiting. Decorative: the Send button's label says "Thinking...". */
+/** How long each thinking step shows before the next, in milliseconds. */
+const THINKING_STEP_MS = 1600;
+
+/**
+ * While the AI answers: the avatar with a pulsing ring, three hopping dots, and a line that moves
+ * from "Thinking" to "Looking at the options in your file" to "Writing a reply" and stays there.
+ * Decorative: the Send button's label says "Thinking...".
+ */
 function TypingIndicator() {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(
+      () => setStep((current) => Math.min(current + 1, CHAT_TEXT.thinkingSteps.length - 1)),
+      THINKING_STEP_MS,
+    );
+    return () => clearInterval(timer);
+  }, []);
   return (
-    <div aria-hidden="true" className="flex items-center gap-3">
-      <AiTile />
-      <span className="flex items-center gap-1.5 rounded-2xl rounded-tl-none border border-sand bg-white px-4 py-3">
-        {["", "[animation-delay:150ms]", "[animation-delay:300ms]"].map((delay) => (
-          <span key={delay} className={cn("size-2 rounded-full bg-subtle/60 motion-safe:animate-pulse", delay)} />
+    <div aria-hidden="true" className="flex items-center gap-3 motion-safe:animate-rise">
+      <AiTile thinking />
+      <span className="flex items-center gap-1.5 rounded-2xl rounded-tl-md border border-sand/80 bg-white px-4 py-3.5 shadow-sm">
+        {["", "[animation-delay:160ms]", "[animation-delay:320ms]"].map((delay) => (
+          <span key={delay} className={cn("size-2 rounded-full bg-gold motion-safe:animate-hop", delay)} />
         ))}
       </span>
-      <span className="text-sm text-muted">{CHAT_TEXT.thinking}</span>
+      <span key={step} className="text-sm text-muted motion-safe:animate-rise">
+        {CHAT_TEXT.thinkingSteps[step]}...
+      </span>
     </div>
   );
 }
 
 /**
  * One item: the user's on the right, the AI's on the left, notes in a peach box under the AI's
- * message. `noteRef` marks the newest added note (TR-47), which takes focus.
+ * message. `noteRef` marks the newest added note (TR-47), which takes focus. With `typing`, the
+ * AI's message types out (`TypedText`), calling `onTypingProgress` as it grows and `onTyped` at the end.
  */
-function ChatBubble({ item, noteRef }: { item: ChatItem; noteRef?: Ref<HTMLLIElement> }) {
+function ChatBubble({
+  item,
+  noteRef,
+  typing = false,
+  onTypingProgress,
+  onTyped,
+}: {
+  item: ChatItem;
+  noteRef?: Ref<HTMLLIElement>;
+  typing?: boolean;
+  onTypingProgress?: () => void;
+  onTyped?: () => void;
+}) {
   if (item.role === "note") {
     return (
       <li
         ref={noteRef}
         tabIndex={noteRef ? -1 : undefined}
-        className="max-w-[92%] self-start rounded-lg border border-peach-border bg-peach-soft px-3.5 py-2.5 text-[15px] leading-relaxed wrap-anywhere text-peach-text focus:outline-none sm:ml-11 sm:max-w-[80%]"
+        className="max-w-[92%] self-start rounded-lg border border-peach-border bg-peach-soft px-3.5 py-2.5 text-[15px] leading-relaxed wrap-anywhere text-peach-text focus:outline-none motion-safe:animate-rise sm:ml-11 sm:max-w-[80%]"
       >
         {item.content}
       </li>
@@ -646,16 +698,21 @@ function ChatBubble({ item, noteRef }: { item: ChatItem; noteRef?: Ref<HTMLLIEle
   }
   const mine = item.role === "user";
   return (
-    <li className={cn("flex max-w-[92%] items-start gap-3 sm:max-w-[85%]", mine ? "self-end" : "self-start")}>
+    <li
+      className={cn(
+        "flex max-w-[92%] items-start gap-3 motion-safe:animate-rise sm:max-w-[85%]",
+        mine ? "self-end" : "self-start",
+      )}
+    >
       {!mine && <AiTile />}
       <div
         className={cn(
           "min-w-0 rounded-2xl px-4 py-3 text-base leading-relaxed wrap-anywhere whitespace-pre-wrap",
-          mine ? "rounded-tr-none bg-navy text-white" : "rounded-tl-none border border-sand bg-white text-ink",
+          mine ? "rounded-tr-md bg-navy text-white shadow-sm" : "rounded-tl-md border border-sand/80 bg-white text-ink shadow-sm",
         )}
       >
         <span className="sr-only">{mine ? CHAT_TEXT.you : CHAT_TEXT.ai} </span>
-        {item.content}
+        {mine ? item.content : <TypedText text={item.content} animate={typing} onProgress={onTypingProgress} onDone={onTyped} />}
       </div>
     </li>
   );

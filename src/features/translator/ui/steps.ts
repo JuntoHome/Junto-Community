@@ -3,9 +3,10 @@ export const STEPS = [
   {
     id: "upload",
     label: "Upload",
-    heading: "Upload your workbook",
+    heading: "Turn a contact list into your shortlist",
+    // With the AI on, the Upload step's hero uses UPLOAD_HERO's wording instead.
     description:
-      "Turn a spreadsheet of business contacts into a ranked, explained shortlist. The workbook stays in your browser and is never uploaded.",
+      "Open a workbook of business contacts, choose what you need, and get a ranked, explained shortlist to download. Your file stays in your browser.",
   },
   {
     id: "preview",
@@ -30,6 +31,15 @@ export const STEPS = [
 ] as const;
 
 export type StepId = (typeof STEPS)[number]["id"];
+
+/** The Upload step's hero: the badge above the heading and the line under it, with the AI on or off. */
+export const UPLOAD_HERO = {
+  badge: { ai: "AI search assistant", off: "Data Axle Translator" },
+  description: {
+    ai: "Open a workbook of business contacts, tell the assistant who you're looking for, and get a ranked, explained shortlist to download. Your file stays in your browser.",
+    off: STEPS[0].description,
+  },
+} as const;
 
 /** A step can be opened once every step before it is done. Upload is always open. */
 export function isStepAvailable(id: StepId, done: ReadonlySet<StepId>): boolean {
