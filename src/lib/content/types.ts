@@ -242,14 +242,30 @@ export type ResearchNote = {
   source: Link | null;
 };
 
+/** One piece in the "From the Editor" section of the Library Intelligence page. */
+export type EditorNote = {
+  /** Anchor id on the page. */
+  slug: string;
+  /** Small label above the title, e.g. "December 2026". */
+  date?: string;
+  /** The first piece, the section's welcome, has no title. */
+  title?: string;
+  /** Links to other sites open in a new tab. */
+  body: RichText[];
+  /** Italic sign-off under the piece, e.g. "Paul". */
+  signature: string;
+  /** Link shown after "Further information:". Opens in a new tab. */
+  furtherInformation?: Link;
+};
+
 export type LibraryIntelligencePage = {
   seo: Seo;
   heading: string;
   intro: string;
-  editorNote: {
+  editor: {
     heading: string;
-    body: RichText[];
-    signature: string;
+    /** Newest first. */
+    notes: EditorNote[];
   };
   /** Newest first. Every note is listed in the archive automatically. */
   notes: ResearchNote[];
