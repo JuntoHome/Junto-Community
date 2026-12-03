@@ -10,6 +10,7 @@ export function AdminPage({
   description,
   actions,
   back,
+  headerHidden = false,
   children,
 }: {
   title: ReactNode;
@@ -18,8 +19,19 @@ export function AdminPage({
   /** Buttons on the right of the header (below it on phones). */
   actions?: ReactNode;
   back?: { href: string; label: string };
+  /** For a page that shows its own headings: the title is kept for screen readers only, and the content is wider. */
+  headerHidden?: boolean;
   children?: ReactNode;
 }) {
+  if (headerHidden) {
+    return (
+      <div className="mx-auto w-full max-w-[86rem] px-4 py-5 sm:px-5 md:px-8 md:py-7 lg:px-6 xl:px-10">
+        <h1 className="sr-only">{title}</h1>
+        {children}
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto w-full max-w-6xl px-5 py-8 md:px-8 md:py-10 xl:px-12">
       {back && (

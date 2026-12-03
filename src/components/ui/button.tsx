@@ -8,11 +8,14 @@ const variants = {
   gold: "bg-gold text-navy-deep font-bold hover:brightness-95 hover:text-navy-deep",
   green: "bg-green text-white font-bold hover:bg-green-dark hover:text-white",
   outline: "border border-navy bg-white text-navy hover:bg-ivory hover:text-navy",
+  /** A quieter outline, for actions beside a heading. */
+  subtle: "border border-sand bg-white text-navy hover:bg-ivory hover:text-navy",
   danger: "bg-red-700 text-white font-bold hover:bg-red-800 hover:text-white",
   dangerOutline: "border border-red-700 bg-white text-red-700 hover:bg-red-50 hover:text-red-800",
 } as const;
 
 const sizes = {
+  xs: "min-h-11 md:min-h-10 px-4 text-[15px] rounded-lg",
   sm: "min-h-11 px-5 text-base rounded-lg",
   md: "min-h-13 px-6 text-[17px] rounded-[10px]",
   lg: "min-h-14 px-7 text-lg rounded-[10px]",

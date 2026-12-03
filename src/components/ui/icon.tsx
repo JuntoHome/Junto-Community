@@ -60,6 +60,17 @@ const paths = {
   plus: <path d="M12 5v14M5 12h14" />,
   arrowUp: <path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" />,
   arrowDown: <path d="M12 5v14M5.5 12.5L12 19l6.5-6.5" />,
+  arrowRight: <path d="M5 12h14M12.5 5.5L19 12l-6.5 6.5" />,
+  filter: <path d="M3 5h18l-7 8.5V20l-4-2v-4.5z" />,
+  download: <path d="M12 4v11M7 10.5l5 5 5-5M4 20h16" />,
+  upload: <path d="M12 16V5M7 9.5L12 4.5l5 5M4 20h16" />,
+  chevronDown: <path d="M6 9.5l6 6 6-6" />,
+  sparkles: (
+    <>
+      <path d="M11 4l1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9z" />
+      <path d="M18.5 15v5M16 17.5h5" />
+    </>
+  ),
   check: <path d="M5 12.5l4.5 4.5L19 7" />,
   globe: (
     <>
@@ -71,6 +82,25 @@ const paths = {
     <>
       <path d="M4 20h4L19 9l-4-4L4 16z" />
       <path d="M13.5 6.5l4 4" />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </>
+  ),
+  sheet: (
+    <>
+      <rect x="4" y="3" width="16" height="18" rx="2" />
+      <path d="M4 9h16M4 15h16M10 9v12" />
+    </>
+  ),
+  refresh: <path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5" />,
+  info: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5.5M12 7.6v.1" />
     </>
   ),
 } as const;

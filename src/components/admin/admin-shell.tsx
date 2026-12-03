@@ -14,9 +14,9 @@ import { AdminSidebar } from "./admin-sidebar";
  */
 export function AdminShell({ admin, children }: { admin: Admin | null; children: ReactNode }) {
   return (
-    <div className="flex flex-1">
+    <div className="admin-theme flex flex-1 bg-ivory text-ink">
       {admin && (
-        <aside className="sticky top-0 hidden h-dvh w-68 shrink-0 overflow-y-auto bg-navy-deep lg:block">
+        <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 overflow-y-auto bg-navy lg:block xl:w-64">
           <AdminSidebar email={admin.email} />
         </aside>
       )}

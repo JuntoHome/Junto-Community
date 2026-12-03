@@ -18,7 +18,7 @@ const accountButton =
 export function AdminSidebar({ email, onNavigate }: { email: string; onNavigate?: () => void }) {
   return (
     <div className="flex min-h-full flex-col">
-      <div className="px-5 pt-6 pb-5">
+      <div className="px-4 pt-6 pb-6">
         <AdminBrand onDark onNavigate={onNavigate} />
       </div>
 
