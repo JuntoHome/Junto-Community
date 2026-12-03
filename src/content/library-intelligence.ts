@@ -2,6 +2,7 @@ import type { LibraryIntelligencePage } from "@/lib/content/types";
 
 // Paul's wording, unedited. To publish another research note, add it to the
 // top of `notes`; the page and its archive list pick it up automatically.
+// To publish another From the Editor piece, add it to the top of `editor.notes`.
 export const libraryIntelligence: LibraryIntelligencePage = {
   seo: {
     title: "Library Intelligence | Junto Community Alliance",
@@ -11,15 +12,40 @@ export const libraryIntelligence: LibraryIntelligencePage = {
   heading: "Library Intelligence",
   intro:
     "A few useful discoveries. Some questions worth asking. And an ongoing conversation about what public libraries make possible.",
-  editorNote: {
+  editor: {
     heading: "From the Editor",
-    body: [
-      "Public libraries are beacons. From a distance, they are recognizable and dependable, part of the civic landscape we simply expect to be there. But come closer and something changes. The public library becomes the local library. And the local library becomes an extension of its neighborhood.",
-      "Here, we'll share occasional research, observations, and questions about libraries and the people they serve. Some things we find are immediately useful. Others leave us wondering. That seems like a good place to begin.",
-      "This isn't a newsletter, and there's no fixed publishing schedule. Just a growing place to collect what catches our attention, and to invite others to tell us what we may have missed.",
-      "We'll do this again. We just don't know exactly when.",
+    notes: [
+      {
+        slug: "a-broader-view-of-public-libraries",
+        date: "December 2026",
+        title: "A Broader View of Public Libraries",
+        body: [
+          "Earlier this week, Brooks Rainwater, president and CEO of the Urban Libraries Council, published a thoughtful article in The Washington Post entitled [Libraries are the last bastion of affordability](https://www.washingtonpost.com/ripple/2026/12/01/libraries-are-last-bastion-affordability/).",
+          "I shared some of my observations about his article on [LinkedIn](https://lnkd.in/p/gDHGTAMB). But for our purposes here at Junto Community Alliance, there's a particularly simple takeaway.",
+          "When thinking about public libraries, don't overlook our county, state, college and university libraries, many of which, to varying degrees, are also accessible to the public.",
+          "Consider the Arizona State Library. It makes one of the most valuable business research resources found in public libraries - Data Axle's Reference Solutions - available to all Arizonans through its statewide library resources.",
+          "Entrepreneurs can use it to identify prospective business customers. Job seekers can use it to identify prospective employers.",
+          "And yet, here is a library you may never have heard of, providing access to a resource you may not have even known was available to you.",
+          "Perhaps the larger question worth exploring is:",
+          "**What becomes possible when a community begins to recognize its publicly accessible libraries as a collective economic and community development resource, rather than as a collection of separate institutions?**",
+        ],
+        signature: "From the Editor | Junto Community Alliance",
+        furtherInformation: {
+          label: "Digital Arizona Library - Online Reference Resources",
+          href: "https://azlibrary.gov/dazl/online-reference",
+        },
+      },
+      {
+        slug: "from-the-editor-welcome",
+        body: [
+          "Public libraries are beacons. From a distance, they are recognizable and dependable, part of the civic landscape we simply expect to be there. But come closer and something changes. The public library becomes the local library. And the local library becomes an extension of its neighborhood.",
+          "Here, we'll share occasional research, observations, and questions about libraries and the people they serve. Some things we find are immediately useful. Others leave us wondering. That seems like a good place to begin.",
+          "This isn't a newsletter, and there's no fixed publishing schedule. Just a growing place to collect what catches our attention, and to invite others to tell us what we may have missed.",
+          "We'll do this again. We just don't know exactly when.",
+        ],
+        signature: "Paul",
+      },
     ],
-    signature: "Paul",
   },
   notes: [
     {

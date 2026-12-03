@@ -35,7 +35,7 @@ function ExternalLink({ href, className, children }: { href: string; className?:
 
 export default async function LibraryIntelligencePage() {
   const page = await getPage("libraryIntelligence");
-  const { editorNote, notes, furtherReading } = page;
+  const { editor, notes, furtherReading } = page;
 
   return (
     <Container className="py-10 md:py-16 lg:py-20">
@@ -51,12 +51,42 @@ export default async function LibraryIntelligencePage() {
 
         <section aria-labelledby="editor-title" className="mt-10 border-t border-sand pt-10 md:mt-14 md:pt-14">
           <h2 id="editor-title" className={headingClass}>
-            {editorNote.heading}
+            {editor.heading}
           </h2>
-          <div className={cn(proseClass, "mt-5 md:mt-6")}>
-            <RichTextBlocks blocks={editorNote.body} />
-            <p className="font-serif text-xl text-navy italic md:text-2xl">{editorNote.signature}</p>
-          </div>
+          {editor.notes.map((note, index) => (
+            <article
+              key={note.slug}
+              id={note.slug}
+              aria-labelledby={note.title ? `${note.slug}-title` : undefined}
+              className={cn(
+                "scroll-mt-6",
+                index === 0 ? "mt-5 md:mt-6" : "mt-10 border-t border-sand pt-10 md:mt-14 md:pt-14",
+              )}
+            >
+              {note.date && <Eyebrow className="text-[13px] md:text-sm">{note.date}</Eyebrow>}
+              {note.title && (
+                <h3
+                  id={`${note.slug}-title`}
+                  className={cn(
+                    "font-serif text-2xl leading-tight font-bold text-navy md:text-3xl",
+                    note.date && "mt-3",
+                  )}
+                >
+                  {note.title}
+                </h3>
+              )}
+              <div className={cn(proseClass, (note.date || note.title) && "mt-5 md:mt-6")}>
+                <RichTextBlocks blocks={note.body} externalLinksInNewTab />
+                <p className="font-serif text-xl text-navy italic md:text-2xl">{note.signature}</p>
+              </div>
+              {note.furtherInformation && (
+                <p className="mt-6 text-[15px] leading-relaxed text-muted md:text-base">
+                  Further information:{" "}
+                  <ExternalLink href={note.furtherInformation.href}>{note.furtherInformation.label}</ExternalLink>
+                </p>
+              )}
+            </article>
+          ))}
         </section>
 
         {notes.map((note) => (
