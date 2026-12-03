@@ -39,9 +39,9 @@ const brief = (changes: Partial<Record<keyof SearchBrief, unknown>> = {}) => ({
 
 const city = (value: unknown, operator = "equals") => ({ field: "city", operator, value });
 
-/** The proposal and note of a reply that must parse. */
-function parse(raw: unknown) {
-  const result = parseInterviewReply(raw, summary);
+/** The proposal and note of a reply that must parse (with the current brief the AI started from, if any). */
+function parse(raw: unknown, currentBrief?: SearchBrief) {
+  const result = parseInterviewReply(raw, summary, currentBrief);
   if (!result.ok) throw new Error(`expected ok, got ${result.reason}`);
   return result;
 }
@@ -60,18 +60,26 @@ describe("parseInterviewReply: shape", () => {
     expect(parse({ message: MESSAGE, proposal: brief() }).reply.proposal).toEqual(BUSINESS_OWNER_BRIEF);
   });
 
-  it("keeps a priority order the AI gave, with any preference it left out added at the end (TR-45)", () => {
-    expect(parse(reply(brief({ priorityOrder: ["title", "industry", "employees"] }))).reply.proposal?.priorityOrder).toEqual([
-      "title",
-      "industry",
-      "employees",
-    ]);
-    // The ranking already weights an unlisted preference last (weightsFor), so this changes no weight.
-    expect(parse(reply(brief({ priorityOrder: ["title", "industry"] }))).reply.proposal?.priorityOrder).toEqual([
-      "title",
-      "industry",
-      "employees",
-    ]);
+  it("never takes an importance order from the AI (prompt 2.1): one it sends anyway is ignored", () => {
+    expect(parse(reply(brief({ priorityOrder: ["title", "industry", "employees"] }))).reply.proposal).toEqual(BUSINESS_OWNER_BRIEF);
+    // Even one that would break a brief rule: it is dropped before the check, so the proposal stays.
+    expect(parse(reply(brief({ priorityOrder: ["geography"] }))).reply.proposal).toEqual(BUSINESS_OWNER_BRIEF);
+  });
+
+  it("carries over the current brief's importance order, completed in the form's order (TR-45)", () => {
+    const ordered: SearchBrief = { ...BUSINESS_OWNER_BRIEF, priorityOrder: ["title", "industry", "employees"] };
+    expect(parse(reply(brief()), ordered).reply.proposal?.priorityOrder).toEqual(["title", "industry", "employees"]);
+    // A preference the order left out is added at the end. The ranking already weights it last (weightsFor).
+    const partly: SearchBrief = { ...BUSINESS_OWNER_BRIEF, priorityOrder: ["title", "industry"] };
+    expect(parse(reply(brief()), partly).reply.proposal?.priorityOrder).toEqual(["title", "industry", "employees"]);
+  });
+
+  it("keeps the carried-over order only for the preferences still there", () => {
+    const ordered: SearchBrief = { ...BUSINESS_OWNER_BRIEF, priorityOrder: ["title", "industry", "employees"] };
+    const withoutTitle = brief({ preferences: BUSINESS_OWNER_BRIEF.preferences.filter(({ field }) => field !== "title") });
+    expect(parse(reply(withoutTitle), ordered).reply.proposal?.priorityOrder).toEqual(["industry", "employees"]);
+    const noPreferences = brief({ preferences: [] });
+    expect(parse(reply(noPreferences), ordered).reply.proposal).not.toHaveProperty("priorityOrder");
   });
 
   it.each([
@@ -104,8 +112,19 @@ describe("parseInterviewReply: text", () => {
   });
 
   it("cleans each assumption and leaves out empty ones", () => {
-    const assumptions = ["Phoenix – a must-have.", "   ", "No  exclusions."];
-    expect(parse(reply(brief({ assumptions }))).reply.proposal?.assumptions).toEqual(["Phoenix, a must-have.", "No exclusions."]);
+    const assumptions = ["Welding supplies – read as Fabrication.", "   ", "No  exclusions."];
+    expect(parse(reply(brief({ assumptions }))).reply.proposal?.assumptions).toEqual(["Welding supplies, read as Fabrication.", "No exclusions."]);
+  });
+
+  it("leaves out assumptions that say what is a must-have or a preference: the chips' groups say that already", () => {
+    const assumptions = [
+      "Phoenix taken as a city preference, with other cities included",
+      "Owners taken as a must-have title.",
+      "Fabrication preferred.",
+      "Tempe is required.",
+      "Welding supplies read as Fabrication.",
+    ];
+    expect(parse(reply(brief({ assumptions }))).reply.proposal?.assumptions).toEqual(["Welding supplies read as Fabrication."]);
   });
 });
 
@@ -209,12 +228,24 @@ describe("parseInterviewReply: the form's shape (TR-45)", () => {
     expect(parse(reply(brief({ priorityOrder: [] }))).reply.proposal).toEqual(BUSINESS_OWNER_BRIEF);
   });
 
-  it("drops a proposal with two criteria on one field, which one picker can't hold", () => {
-    expect(parse(reply(brief({ mustHaves: [city("Phoenix"), city("Tempe")] })))).toEqual({
-      ok: true,
-      reply: { message: MESSAGE, proposal: null },
-      note: VALIDATE_TEXT.notEditable,
-    });
+  it("joins two criteria on one field into one list, which one picker can hold (QA 2026-12-02)", () => {
+    // Two city must-haves can never both match one business: "any of these" is the only reading.
+    const cities = parse(reply(brief({ mustHaves: [city("Phoenix"), city("Tempe"), { field: "state", operator: "equals", value: "AZ" }] })));
+    expect(cities.note).toBeNull();
+    expect(cities.reply.proposal?.mustHaves).toEqual([city(["Phoenix", "Tempe"], "in"), { field: "state", operator: "equals", value: "AZ" }]);
+    // "Favor general managers" sent as a second title preference: it used to drop the whole proposal.
+    const titles = parse(
+      reply(brief({ preferences: [{ field: "title", operator: "equals", value: "Owner" }, { field: "title", operator: "in", value: ["General Manager", "owner"] }] })),
+    );
+    expect(titles.reply.proposal?.preferences).toEqual([{ field: "title", operator: "in", value: ["General Manager", "Owner"] }]);
+  });
+
+  it("still can't hold two company size ranges, and says so", () => {
+    const twoRanges = [
+      { field: "employees", operator: "range", value: { min: 1, max: 9 } },
+      { field: "employees", operator: "range", value: { min: 100, max: 120 } },
+    ];
+    expect(parse(reply(brief({ preferences: twoRanges })))).toEqual({ ok: true, reply: { message: MESSAGE, proposal: null }, note: VALIDATE_TEXT.notEditable });
   });
 
   it("gives a proposal the form gives back exactly: toBrief(briefToFormState(proposal))", () => {
@@ -229,7 +260,7 @@ describe("parseInterviewReply: the form's shape (TR-45)", () => {
       brief({ mustHaves: [{ field: "state", operator: "equals", value: "az" }, city(["tempe", "Phoenix"], "in")], priorityOrder: ["title"] }),
       brief({
         exclusions: [{ field: "title", operator: "in", value: ["General Manager", "operations manager"] }, city("Mesa")],
-        assumptions: ["Owners taken as a preference."],
+        assumptions: ["Welding supplies read as Fabrication."],
       }),
     ];
     for (const raw of proposals) {
@@ -240,16 +271,100 @@ describe("parseInterviewReply: the form's shape (TR-45)", () => {
   });
 });
 
+describe("parseInterviewReply: a preference that takes in every value", () => {
+  const ALL_INDUSTRIES = { field: "industry", operator: "in", value: ["Business Services", "Fabrication", "Logistics", "Retail", "Technology"] };
+  const ALL_TITLES = { field: "title", operator: "in", value: ["General Manager", "Operations Manager", "owner"] };
+
+  it("leaves out an industry preference on every industry in the file, with a note", () => {
+    const result = parse(reply(brief({ preferences: [ALL_INDUSTRIES, BUSINESS_OWNER_BRIEF.preferences[1]] })));
+    expect(result.reply.proposal?.preferences).toEqual([BUSINESS_OWNER_BRIEF.preferences[1]]);
+    expect(result.note).toBe(VALIDATE_TEXT.everyValue(["industry"]));
+    expect(result.note).toBe(
+      "I left out the industry preference because it took in every industry in this file, so it wouldn't help sort the list.",
+    );
+  });
+
+  it("names every part it left out, and keeps the message", () => {
+    const result = parse(reply(brief({ preferences: [ALL_INDUSTRIES, ALL_TITLES] })));
+    expect(result.reply).toEqual({ message: MESSAGE, proposal: { ...BUSINESS_OWNER_BRIEF, preferences: [] } });
+    expect(result.note).toBe(
+      "I left out the industry and title preferences because they took in every industry and title in this file, so they wouldn't help sort the list.",
+    );
+  });
+
+  it("leaves out a size range that takes in every size in the file (8 to 120 in the sample)", () => {
+    const everySize = { field: "employees", operator: "range", value: { min: 1, max: 500 } };
+    const result = parse(reply(brief({ preferences: [...BUSINESS_OWNER_BRIEF.preferences.slice(0, 2), everySize] })));
+    expect(result.reply.proposal?.preferences).toEqual(BUSINESS_OWNER_BRIEF.preferences.slice(0, 2));
+    expect(result.note).toBe(VALIDATE_TEXT.everyValue(["company size"]));
+    // 10 to 99 leaves out the sample's 8 and 120, so it stays.
+    expect(parse(reply(brief())).note).toBeNull();
+  });
+
+  it("keeps a preference on most values, and never touches a must-have on every value", () => {
+    const most = { field: "title", operator: "in", value: ["General Manager", "Owner"] };
+    expect(parse(reply(brief({ preferences: [most] }))).reply.proposal?.preferences).toEqual([most]);
+    // AZ is the sample's only state: a must-have on it is the walkthrough brief itself.
+    expect(parse(reply(brief())).reply.proposal?.mustHaves).toEqual(BUSINESS_OWNER_BRIEF.mustHaves);
+  });
+
+  it("keeps a preference when the file's list was cut at 100, or has a single value", () => {
+    const cut: FileSummary = { ...summary, truncated: { ...summary.truncated, industries: true } };
+    const fromCut = parseInterviewReply(reply(brief({ preferences: [ALL_INDUSTRIES] })), cut);
+    expect(fromCut.ok && fromCut.reply.proposal?.preferences).toEqual([{ ...ALL_INDUSTRIES }]);
+    const single: FileSummary = { ...summary, titles: [{ value: "Owner", count: 3 }] };
+    const fromSingle = parseInterviewReply(reply(brief()), single);
+    expect(fromSingle.ok && fromSingle.reply.proposal).toEqual(BUSINESS_OWNER_BRIEF);
+  });
+});
+
+describe("parseInterviewReply: list size outside 1 to 100 (QA 2026-12-02)", () => {
+  it("sets a list size over 100 to 100 and says so, instead of dropping the proposal", () => {
+    const result = parse(reply(brief({ listSize: 250 })));
+    expect(result.reply.proposal).toEqual({ ...BUSINESS_OWNER_BRIEF, listSize: 100 });
+    expect(result.note).toBe("The list can show at most 100 businesses, so I set it to 100.");
+  });
+
+  it("sets a list size under 1 to 1 and says so", () => {
+    const result = parse(reply(brief({ listSize: 0 })));
+    expect(result.reply.proposal).toEqual({ ...BUSINESS_OWNER_BRIEF, listSize: 1 });
+    expect(result.note).toBe(VALIDATE_TEXT.listSizeTooSmall);
+  });
+
+  it("puts the list size note before any other note", () => {
+    const allIndustries = { field: "industry", operator: "in", value: ["Business Services", "Fabrication", "Logistics", "Retail", "Technology"] };
+    const result = parse(reply(brief({ listSize: 500, preferences: [allIndustries] })));
+    expect(result.note).toBe(`${VALIDATE_TEXT.listSizeTooBig} ${VALIDATE_TEXT.everyValue(["industry"])}`);
+  });
+
+  it("keeps the 'don't fit together' note when the proposal is dropped for another reason", () => {
+    const backwards = { field: "employees", operator: "range", value: { min: 99, max: 10 } };
+    expect(parse(reply(brief({ listSize: 500, preferences: [backwards] }))).note).toBe(VALIDATE_TEXT.doesNotFit);
+  });
+});
+
+describe("parseInterviewReply: a must-have on every value (QA 2026-12-02)", () => {
+  it("leaves out a city must-have on every city in the file, with a note: it's the same as no location", () => {
+    const allCities = city(["Glendale", "Mesa", "Phoenix", "Scottsdale", "Tempe"], "in");
+    const result = parse(reply(brief({ mustHaves: [allCities, { field: "state", operator: "equals", value: "AZ" }] })));
+    expect(result.reply.proposal?.mustHaves).toEqual([{ field: "state", operator: "equals", value: "AZ" }]);
+    expect(result.note).toBe("I left out the city must-have because it took in every city in this file, so it wouldn't narrow the list.");
+  });
+
+  it("keeps AZ, the sample's only state, and a must-have on most cities", () => {
+    expect(parse(reply(brief())).reply.proposal).toEqual(BUSINESS_OWNER_BRIEF);
+    const four = city(["Glendale", "Mesa", "Phoenix", "Tempe"], "in");
+    expect(parse(reply(brief({ mustHaves: [four] }))).reply.proposal?.mustHaves).toEqual([four]);
+  });
+});
+
 describe("parseInterviewReply: parts that don't fit together", () => {
   const dropped = { ok: true, reply: { message: MESSAGE, proposal: null }, note: VALIDATE_TEXT.doesNotFit };
 
   it.each([
-    ["listSize 500", { listSize: 500 }],
-    ["listSize 0", { listSize: 0 }],
     ["an employees range of 99 to 10", { preferences: [{ field: "employees", operator: "range", value: { min: 99, max: 10 } }] }],
     ["Phoenix required and left out", { exclusions: [city("Phoenix")] }],
     ["Phoenix required and phoenix left out", { exclusions: [city("phoenix")] }],
-    ["a priority with no preference", { priorityOrder: ["geography"] }],
     ["an empty city", { mustHaves: [city("  ")] }],
   ])("drops the proposal for %s and keeps the message", (_, changes) => {
     expect(parse(reply(brief(changes)))).toEqual(dropped);

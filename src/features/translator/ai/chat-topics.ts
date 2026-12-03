@@ -1,8 +1,10 @@
 /**
  * Capability: the chat's topic progress and the suggested answers under the AI's question.
  * Input: the chat items, the brief so far and the file summary, all already in the browser.
- * Output: the six topics with a status each, and the options to offer for the topic being asked
- * (or, when the AI asks "only those, or those first?", the two answers to that).
+ * Output: the four steps every chat covers (goal, location, industry, contact role) with a status
+ * each, and the options to offer for the topic being asked: one of those four, or company size or
+ * list size, which are optional (or, when the AI asks "only those, or those first?" about an
+ * industry or a role, the two answers to that).
  * Both only help the user type an answer. They never change the brief, the request or the ranking,
  * and no AI call is made: the topic is read from the words of the AI's last question, and every
  * option is a value (with its count) from the file summary, or a goal or list size the app allows.
@@ -16,9 +18,18 @@ import { matchCriterion, prepareCriterion } from "../ranking/match";
 import type { ChatItem } from "./chat-session";
 import type { FileSummary, SummaryValue } from "./summary";
 
-/** What the interview covers, in the order shown. */
+/** What the interview can ask about. */
 export const CHAT_TOPICS = ["goal", "location", "industry", "title", "employees", "listSize"] as const;
 export type ChatTopic = (typeof CHAT_TOPICS)[number];
+
+/**
+ * The steps every chat covers, in order: the progress bar. Company size and list size are asked
+ * only when the patron brings them up (prompt 2.1), so they are not steps: a finished chat would
+ * otherwise show "4 of 6 covered" and look unfinished.
+ */
+export const CORE_TOPICS = ["goal", "location", "industry", "title"] as const satisfies readonly ChatTopic[];
+type CoreTopic = (typeof CORE_TOPICS)[number];
+const isCore = (topic: ChatTopic): topic is CoreTopic => (CORE_TOPICS as readonly ChatTopic[]).includes(topic);
 
 // Plain language, no em-dashes.
 export const TOPIC_TEXT = {
@@ -32,8 +43,10 @@ export const TOPIC_TEXT = {
   } satisfies Record<ChatTopic, string>,
   progress: "Progress",
   done: "(done)",
-  step: (number: number) => `Step ${number} of ${CHAT_TOPICS.length}`,
-  covered: (count: number) => `${count} of ${CHAT_TOPICS.length} covered`,
+  step: (number: number) => `Step ${number} of ${CORE_TOPICS.length}`,
+  covered: (count: number) => `${count} of ${CORE_TOPICS.length} covered`,
+  optional: "Optional",
+  ready: "Ready to confirm",
   suggestions: "Suggested answers",
   noPreference: "No preference",
   anywhereIn: (state: string) => `Anywhere in ${state}`,
@@ -70,6 +83,14 @@ const TOPIC_WORDS: readonly (readonly [ChatTopic, RegExp])[] = [
 /** The questions in `message`: each run of text that ends with a question mark. */
 const questions = (message: string) => message.match(/[^.!?\n]*\?/g) ?? [];
 
+/**
+ * Whether the AI's message asks anything, wherever the question is. The search is ready only when
+ * it asks nothing: the AI sometimes adds a fact after its question ("Which cities should I keep:
+ * Phoenix, Mesa or Tempe? Phoenix has about 100."), and an end-of-message check then took a
+ * question for the ready message (QA run, 2026-12-02).
+ */
+export const asksQuestion = (message: string): boolean => questions(message).length > 0;
+
 /** How many of `values` the question names, each as written or with a plural "s" ("owners" names "Owner"). */
 const mentionCount = (question: string, values: readonly SummaryValue[]) => {
   const text = ` ${question.toLowerCase().replace(/[^\p{L}\p{N}&/-]+/gu, " ")} `;
@@ -99,28 +120,41 @@ function questionTopic(question: string, summary: FileSummary): ChatTopic | null
   if (BOTH_GOALS.some((pattern) => pattern.test(question))) return "goal";
   const byWord = TOPIC_WORDS.find(([, words]) => words.test(question));
   if (byWord) return byWord[0];
+  return namedTopic(question, summary);
+}
+
+/** The list whose values `text` names the most (a tie goes to the city, then the industry), or null when it names none. */
+function namedTopic(text: string, summary: FileSummary): ChatTopic | null {
   const named: [ChatTopic, number][] = [
-    ["location", mentionCount(question, summary.cities)],
-    ["industry", mentionCount(question, summary.industries)],
-    ["title", mentionCount(question, summary.titles)],
+    ["location", mentionCount(text, summary.cities)],
+    ["industry", mentionCount(text, summary.industries)],
+    ["title", mentionCount(text, summary.titles)],
   ];
   const [topic, count] = named.reduce((best, next) => (next[1] > best[1] ? next : best));
   return count > 0 ? topic : null;
 }
 
+/** A question that points back at values named before it: "Which of these should I keep?". */
+const REFERS_BACK = /\b(these|those|them|which ones?|any of)\b/i;
+
 /**
  * The topic the AI's message asks about: its last question's or, when the last one names no topic
  * (a follow-up such as "Or is there another one you have in mind?"), the one before it in the same
- * message. Null when there is no question, or when the last one with no topic is about confirming,
- * leaving out or weighing (`NO_TOPIC`).
+ * message, or, when the last question points back ("Which of these?"), the list the whole message
+ * names the most. Null when there is no question, or when the last one with no topic is about
+ * confirming, leaving out or weighing (`NO_TOPIC`).
  */
 export function askedTopic(message: string, summary: FileSummary): ChatTopic | null {
-  for (const question of questions(message).reverse()) {
+  const asked = questions(message);
+  for (const question of [...asked].reverse()) {
     if (NO_TOPIC.test(question)) return null;
     const topic = questionTopic(question, summary);
     if (topic) return topic;
   }
-  return null;
+  // "Flagstaff isn't in this file: you can pick Glendale, Mesa or Phoenix. Which of these should I
+  // keep?" The question names nothing, but points back at the values the message listed before it.
+  const last = asked.at(-1);
+  return last !== undefined && REFERS_BACK.test(last) ? namedTopic(message, summary) : null;
 }
 
 const ONLY = String.raw`\b(only|just|strictly|solely)\b`;
@@ -152,44 +186,75 @@ const FIELD_TOPIC: Record<BriefField, ChatTopic> = {
 
 export type TopicStatus = "done" | "active" | "upcoming";
 export type TopicProgress = {
-  topics: { id: ChatTopic; name: string; status: TopicStatus }[];
-  /** The topic the AI is asking about now or, before there is a brief, the first one not done. Null once nothing is left to ask. */
+  /** The four steps (`CORE_TOPICS`), each with its status. */
+  topics: { id: CoreTopic; name: string; status: TopicStatus }[];
+  /**
+   * The topic the AI is asking about now (an optional one too) or, before there is a brief, the
+   * first step not done. Null once nothing is left to ask.
+   */
   active: ChatTopic | null;
   /** The topic the AI's newest message asks about, while it waits for an answer: the one to suggest answers for. */
   asked: ChatTopic | null;
-  /** The AI's newest message asks "only those, or those first?" and waits for an answer: offer `scopeSuggestions()`. */
+  /**
+   * The AI's newest message asks "only those, or those first?" about an industry or a role and
+   * waits for an answer: offer `scopeSuggestions()`. Never for a location: a city can only be a
+   * must-have, so "those first, keep the rest" isn't something the app can do there.
+   */
   askedOnlyOrFirst: boolean;
-  /** "Step 3 of 6", or "5 of 6 covered" when no topic is active. */
+  /** The search is ready to confirm (the caller says so): the bar shows it as finished. */
+  ready: boolean;
+  /** "Step 2 of 4", "Optional" while the AI asks about an optional topic, "Ready to confirm", or "3 of 4 covered". */
   label: string;
 };
 
 /**
- * Where the chat is. A topic is done when the brief so far has it, or when the AI asked about it
- * and the user answered ("no preference" is an answer). The active one is what the AI's newest
- * message asks about; before there is a brief, the first topic not done.
+ * Where the chat is. A topic is done when the brief so far has it, or when the AI asked about it,
+ * the user answered ("no preference" is an answer) and the AI moved on: it asked about something
+ * else or, once there is a brief, nothing more. An answer the AI asks about again (an off-topic
+ * reply, a prompt injection) doesn't count; an answer still waiting for its reply does. The active
+ * one is what the AI's newest message asks about; before there is a brief, the first step not
+ * done. `ready` is the caller's: the search is ready to confirm.
  */
-export function topicProgress(items: readonly ChatItem[], brief: SearchBrief | null, summary: FileSummary): TopicProgress {
+export function topicProgress(
+  items: readonly ChatItem[],
+  brief: SearchBrief | null,
+  summary: FileSummary,
+  ready = false,
+): TopicProgress {
   const done = new Set<ChatTopic>();
   if (brief) {
     done.add("goal").add("listSize");
     for (const { field } of [...brief.mustHaves, ...brief.preferences, ...brief.exclusions]) done.add(FIELD_TOPIC[field]);
   }
   let asked: ChatTopic | null = null;
+  let answered: ChatTopic | null = null;
   let askedOnlyOrFirst = false;
   for (const item of items) {
     if (item.role === "assistant") {
-      asked = askedTopic(item.content, summary);
-      askedOnlyOrFirst = asksOnlyOrFirst(item.content);
+      const next = askedTopic(item.content, summary);
+      if (answered !== null && (next !== null ? next !== answered : brief !== null)) done.add(answered);
+      answered = null;
+      asked = next;
+      askedOnlyOrFirst = asked !== "location" && asksOnlyOrFirst(item.content);
     }
     if (item.role === "user") {
-      if (asked) done.add(asked);
+      if (asked) answered = asked;
       asked = null;
       askedOnlyOrFirst = false;
     }
   }
-  const active = asked ?? (brief ? null : (CHAT_TOPICS.find((topic) => !done.has(topic)) ?? null));
+  // Answered, and the reply isn't in yet.
+  if (answered !== null) done.add(answered);
+  const active = asked ?? (brief ? null : (CORE_TOPICS.find((topic) => !done.has(topic)) ?? null));
+  const label = ready
+    ? TOPIC_TEXT.ready
+    : active === null
+      ? TOPIC_TEXT.covered(CORE_TOPICS.filter((topic) => done.has(topic)).length)
+      : isCore(active)
+        ? TOPIC_TEXT.step(CORE_TOPICS.indexOf(active) + 1)
+        : TOPIC_TEXT.optional;
   return {
-    topics: CHAT_TOPICS.map((id) => ({
+    topics: CORE_TOPICS.map((id) => ({
       id,
       name: TOPIC_TEXT.names[id],
       status: id === active ? "active" : done.has(id) ? "done" : "upcoming",
@@ -197,7 +262,8 @@ export function topicProgress(items: readonly ChatItem[], brief: SearchBrief | n
     active,
     asked,
     askedOnlyOrFirst,
-    label: active ? TOPIC_TEXT.step(CHAT_TOPICS.indexOf(active) + 1) : TOPIC_TEXT.covered(done.size),
+    ready,
+    label,
   };
 }
 
@@ -242,18 +308,28 @@ function valueSuggestions(values: readonly SummaryValue[], showAll: string, any:
 /** The employee ranges offered, with both ends: the last one runs to the file's largest size. */
 const SIZE_STARTS = [1, 10, 100] as const;
 
+/**
+ * The employee ranges the app offers, with both ends: 1 to 9, 10 to 99, then 100 to `largest`
+ * (the file summary's largest size), the last left out when `largest` is under 100. The buttons
+ * offer them (`sizeRanges()`) and the AI's instructions name the same ones, so the two agree.
+ */
+export function sizeBounds(largest: number | null): { min: number; max: number }[] {
+  if (largest === null) return [];
+  return SIZE_STARTS.flatMap((min, i) => {
+    const max = i + 1 < SIZE_STARTS.length ? SIZE_STARTS[i + 1] - 1 : largest;
+    return max < min ? [] : [{ min, max }];
+  });
+}
+
 /** An employee range and how many records match it. */
 export type SizeRange = { min: number; max: number; count: number };
 
 /**
- * The employee ranges to offer for `records`, each with how many match it by the ranking's own
- * `matchCriterion()`. Ranges past `largest` (the file summary's) and ranges nothing matches are left out.
+ * The employee ranges to offer for `records` (`sizeBounds()`), each with how many match it by the
+ * ranking's own `matchCriterion()`. Ranges nothing matches are left out.
  */
 export function sizeRanges(records: readonly { normalized: NormalizedRecord }[], largest: number | null): SizeRange[] {
-  if (largest === null) return [];
-  return SIZE_STARTS.flatMap((min, i): SizeRange[] => {
-    const max = i + 1 < SIZE_STARTS.length ? SIZE_STARTS[i + 1] - 1 : largest;
-    if (max < min) return [];
+  return sizeBounds(largest).flatMap(({ min, max }): SizeRange[] => {
     const criterion = prepareCriterion({ field: "employees", operator: "range", value: { min, max } });
     const count = records.filter(({ normalized }) => matchCriterion(normalized, criterion) === "match").length;
     return count > 0 ? [{ min, max, count }] : [];

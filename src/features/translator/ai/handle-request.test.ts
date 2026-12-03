@@ -400,7 +400,7 @@ describe("handleAiRequest: calling the AI", () => {
       withProposal += 1;
       expect(searchBriefSchema.safeParse(body.proposal).success).toBe(true);
     }
-    expect(withProposal).toBe(2); // the valid brief and the in list fixed to equals
+    expect(withProposal).toBe(3); // the valid brief, the list size set to 100, and the in list fixed to equals
   });
 
   it("returns 200 with an intro draft", async () => {
@@ -412,7 +412,7 @@ describe("handleAiRequest: calling the AI", () => {
     const [{ instructions, messages }] = vi.mocked(deps.callAi).mock.calls[0];
     expect(messages).toHaveLength(1);
     expect(messages[0].content).toContain(JSON.stringify(INTRO_FIELDS));
-    expect(messages[0].content).toContain("Goal: customers or partners");
+    expect(messages[0].content).toContain("Goal: business_owner (looking for customers or partners for their business)");
     expect(messages[0].content).toContain("I sell welding supplies.");
     expect(instructions).not.toContain("Synthetic Company 0001");
     expect(logged()).toEqual([]);

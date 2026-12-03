@@ -4,7 +4,7 @@ import type { Ref, RefObject } from "react";
 import { buttonClasses } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
-import { PROPOSAL_TEXT } from "../../ai";
+import { APP_LABELS, PROPOSAL_TEXT } from "../../ai";
 import { briefChips, type ChipGroup } from "../../criteria/chips";
 import type { SearchBrief } from "../../criteria/schema";
 import { SwitchLink } from "../criteria-chooser";
@@ -13,14 +13,20 @@ import { ChipGroups } from "./chip-groups";
 
 // Plain language, no em-dashes.
 export const DOCK_TEXT = {
-  soFar: "Your search so far",
-  ready: "Your search is ready",
+  soFar: `${APP_LABELS.search} so far`,
+  ready: `${APP_LABELS.search} is ready`,
   matches: (count: string, total: string) => `${count} of ${total} businesses match`,
   ofTotal: (total: string) => `of ${total} businesses match`,
   matchHelp: "Must-haves narrow this number. Preferences only change the order.",
+  /** Fewer businesses match than the list size asks for (QA 2026-12-02: a third of chats, with nothing said). */
+  fewer: (count: string, size: string) =>
+    `Only ${count} match your must-haves, fewer than the ${size} you asked for. To get more, remove a must-have with ×, or say in the chat which one to make a preference.`,
+  /** The bar's short form, shown at every width so it is never missed. */
+  fewerShort: (count: string) => `Only ${count} match`,
+  none: "No businesses match all your must-haves. Remove one with ×, or say in the chat which one to make a preference.",
   review: "Review",
   hide: "Hide",
-  reviewHeading: { ready: "Your search is ready", soFar: "Your search so far" },
+  reviewHeading: { ready: `${APP_LABELS.search} is ready`, soFar: `${APP_LABELS.search} so far` },
   readyHelp: "Check it, then confirm. Nothing is ranked until you do.",
   soFarHelp: "Keep chatting to add to it, or remove anything with the ×.",
 } as const;
@@ -93,8 +99,14 @@ export function SearchBar({
       <div className="min-w-40 flex-1">
         <p className="text-sm font-semibold text-navy">
           {ready ? DOCK_TEXT.ready : DOCK_TEXT.soFar}
+          {/* Fewer matches than the list size: said here at every width, in full on the review card. */}
+          {matching < brief.listSize && (
+            <span className="font-medium whitespace-nowrap text-amber-800"> · {DOCK_TEXT.fewerShort(formatCount(matching))}</span>
+          )}
           {/* Where the chat is narrow, the count and the chips wait under Review, so the bar stays small. */}
-          <span className="font-normal text-muted @max-2xl:hidden"> · {DOCK_TEXT.matches(formatCount(matching), formatCount(total))}</span>
+          {matching >= brief.listSize && (
+            <span className="font-normal text-muted @max-2xl:hidden"> · {DOCK_TEXT.matches(formatCount(matching), formatCount(total))}</span>
+          )}
         </p>
         <ul className="mt-1 flex flex-nowrap gap-1.5 overflow-hidden [mask-image:linear-gradient(to_right,black_85%,transparent)] @max-2xl:hidden">
           {shown.map(({ group, chip }) => (
@@ -185,7 +197,7 @@ export function SearchReview({
         <ChipGroups brief={brief} onRemove={proposal ? onRemove : null} headingRef={headingRef} panel showEmpty={false} />
       </div>
 
-      <div className="mt-4 rounded-xl bg-ivory px-3.5 py-3">
+      <div className={cn("mt-4 rounded-xl px-3.5 py-3", matching < brief.listSize ? "bg-amber-50 ring-1 ring-amber-200" : "bg-ivory")}>
         <p className="flex flex-wrap items-baseline gap-x-2">
           <span className="text-2xl leading-tight font-semibold tracking-tight text-navy tabular-nums">{formatCount(matching)}</span>
           <span className="text-sm text-muted">{DOCK_TEXT.ofTotal(formatCount(total))}</span>
@@ -193,7 +205,14 @@ export function SearchReview({
         <div aria-hidden="true" className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand">
           <div className="h-full rounded-full bg-gold transition-[width] duration-300" style={{ width: `${share}%` }} />
         </div>
-        <p className="mt-2 text-xs leading-snug text-muted">{DOCK_TEXT.matchHelp}</p>
+        {matching < brief.listSize ? (
+          <p className="mt-2 flex gap-1.5 text-sm leading-snug text-amber-900">
+            <Icon name="info" size={16} className="mt-0.5 shrink-0" />
+            <span>{matching === 0 ? DOCK_TEXT.none : DOCK_TEXT.fewer(formatCount(matching), formatCount(brief.listSize))}</span>
+          </p>
+        ) : (
+          <p className="mt-2 text-xs leading-snug text-muted">{DOCK_TEXT.matchHelp}</p>
+        )}
       </div>
 
       {proposal && !canConfirm && <p className="mt-3 text-sm font-medium text-red-700">{PROPOSAL_TEXT.needsCriterion}</p>}

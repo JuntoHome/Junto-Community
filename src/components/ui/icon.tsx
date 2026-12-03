@@ -97,6 +97,12 @@ const paths = {
     </>
   ),
   refresh: <path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5" />,
+  info: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5.5M12 7.6v.1" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof paths;

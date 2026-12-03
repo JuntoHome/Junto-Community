@@ -70,11 +70,11 @@ describe("aiFailureSimulationAllowed (TR-50)", () => {
 });
 
 describe("aiModel", () => {
-  it("uses OPENAI_MODEL, or gpt-4.1-mini when it is empty", () => {
+  it("uses OPENAI_MODEL, or gpt-4.1 when it is empty", () => {
     vi.stubEnv("OPENAI_MODEL", undefined);
-    expect(aiModel()).toBe("gpt-4.1-mini");
+    expect(aiModel()).toBe("gpt-4.1");
     vi.stubEnv("OPENAI_MODEL", " ");
-    expect(aiModel()).toBe("gpt-4.1-mini");
+    expect(aiModel()).toBe("gpt-4.1");
     vi.stubEnv("OPENAI_MODEL", "gpt-test");
     expect(aiModel()).toBe("gpt-test");
   });

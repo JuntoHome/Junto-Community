@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EXCLUSION_FIELDS, MUST_HAVE_FIELDS, PREFERENCE_DIMENSIONS } from "../criteria/from-form";
-import { interviewReplyJsonSchema } from "./schema";
+import { fromTransport, interviewReplyJsonSchema } from "./schema";
 
 type Node = Record<string, unknown>;
 
@@ -28,7 +28,7 @@ function objects(node: unknown, found: Node[] = []): Node[] {
   return found;
 }
 
-describe("interviewReplyJsonSchema (transport, prompt 2.0)", () => {
+describe("interviewReplyJsonSchema (transport, prompt 2.0 and 2.1)", () => {
   it("allows in each part only the fields the form can edit there", () => {
     expect(new Set(fieldsOf("mustHaves"))).toEqual(new Set(MUST_HAVE_FIELDS));
     expect(new Set(fieldsOf("preferences"))).toEqual(new Set(PREFERENCE_DIMENSIONS));
@@ -52,9 +52,9 @@ describe("interviewReplyJsonSchema (transport, prompt 2.0)", () => {
     ]);
   });
 
-  it("allows only the preference dimensions in priorityOrder", () => {
-    const priority = brief().properties.priorityOrder.anyOf as { items?: { enum: string[] } }[];
-    expect(priority[0].items?.enum).toEqual([...PREFERENCE_DIMENSIONS]);
+  it("has no priorityOrder (prompt 2.1): the AI can't set an importance order", () => {
+    expect(brief().properties).not.toHaveProperty("priorityOrder");
+    expect(brief().required).not.toContain("priorityOrder");
   });
 
   it("meets strict mode: every object closed, with every key required", () => {
@@ -64,5 +64,14 @@ describe("interviewReplyJsonSchema (transport, prompt 2.0)", () => {
       expect(object.additionalProperties).toBe(false);
       expect(object.required).toEqual(Object.keys(object.properties as Node));
     }
+  });
+});
+
+describe("fromTransport", () => {
+  it("removes null keys and any priorityOrder, and passes everything else on", () => {
+    const proposal = { intent: "business_owner", priorityOrder: ["title"], listSize: 40, extra: null };
+    expect(fromTransport({ message: "Hi", proposal })).toEqual({ message: "Hi", proposal: { intent: "business_owner", listSize: 40 } });
+    expect(fromTransport({ message: "Hi", proposal: null })).toEqual({ message: "Hi", proposal: null });
+    expect(fromTransport("not an object")).toBe("not an object");
   });
 });

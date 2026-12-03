@@ -17,8 +17,10 @@
  * This module is pure (zod only, no React, no I/O).
  */
 import { z } from "zod";
-import { removeChip } from "../criteria/chips";
+import { briefChips, removeChip } from "../criteria/chips";
+import { cutText } from "./guardrails";
 import { type SearchBrief, searchBriefSchema } from "../criteria/schema";
+import { APP_LABELS } from "./app-labels";
 import { briefForAi } from "./brief-for-ai";
 import { type BriefChange, diffBriefs } from "./diff-brief";
 import { failureMessage } from "./fallback";
@@ -36,7 +38,17 @@ import type { AiRequest, ChatMessage } from "./types";
 export { GREETING };
 
 // The chat's strings. Plain language, no em-dashes.
+/** "A", "A and B", "A, B and C". */
+const andList = (items: readonly string[]) =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
 export const CHAT_TEXT = {
+  /**
+   * Sent to the AI (never shown) just before the user's next message after they removed chips:
+   * the AI otherwise read the earlier chat ("I want owners") and put a removed chip back.
+   */
+  removedChips: (labels: readonly string[]) =>
+    `(I removed ${andList(labels)} from my search on screen. Please don't add ${labels.length === 1 ? "it" : "them"} back unless I ask again.)`,
   greeting: GREETING,
   conversation: "Conversation",
   you: "You:",
@@ -61,20 +73,20 @@ export const CHAT_TEXT = {
 
 // The proposal card's strings (TR-45). Plain language, no em-dashes.
 export const PROPOSAL_TEXT = {
-  heading: "Here's what I understood",
+  heading: APP_LABELS.changeCard,
   assumptionsHelp: "These are guesses. Remove any that are wrong.",
   remove: (label: string) => `Remove ${label}`,
   removed: (label: string) => `Removed ${label}.`,
-  confirm: "Confirm and rank",
+  confirm: APP_LABELS.confirm,
   needsCriterion: "Add at least one must-have or preference, or use the form.",
   keepChatting: "Keep chatting",
-  editInForm: "Edit in form",
+  editInForm: APP_LABELS.editInForm,
 } as const;
 
 // The strings of the chat on the Results step (TR-46). Plain language, no em-dashes.
 export const REVISE_TEXT = {
   /** The panel's heading, and the chat's first assistant message (sent, so the AI knows it was asked). */
-  opening: "Want to change something? Tell me.",
+  opening: APP_LABELS.revisionOpening,
   changed: "Changed:",
   several: "The AI changed more than one thing. Check each one before you confirm.",
   noChange: "Your criteria are the same, so nothing to update.",
@@ -94,7 +106,16 @@ export type ChatMode = "criteria" | "revise";
 /** The character counter shows from this many characters. */
 export const COUNTER_FROM = 800;
 
-export type ChatItem = { id: string; role: "user" | "assistant" | "note"; content: string };
+export type ChatItem = {
+  id: string;
+  role: "user" | "assistant" | "note";
+  content: string;
+  /**
+   * On a user item: the chips removed since the message before it. The AI gets them as a line of
+   * their own just before this message (`CHAT_TEXT.removedChips`); the screen shows only `content`.
+   */
+  removed?: readonly string[];
+};
 
 export type ChatState = {
   /**
@@ -129,6 +150,8 @@ export type ChatState = {
   requestId: number;
   /** What is in the message box. A failed message comes back here, so Send retries it. */
   draft: string;
+  /** Labels of the chips removed since the last message sent ("Title: Owner"), told to the AI with the next one. */
+  removedChips: string[];
 };
 
 export type ChatAction =
@@ -178,14 +201,22 @@ export function initialChatState(opening: string = GREETING): ChatState {
     lastValidBrief: null,
     requestId: 0,
     draft: "",
+    removedChips: [],
   };
 }
 
-/** The turns the AI sees: user and assistant items, as `{ role, content }`. Notes stay on screen only. */
+/**
+ * The turns the AI sees: user and assistant items, as `{ role, content }`, with the chips the
+ * user removed before a message as a user line of their own just before it. Notes stay on screen only.
+ */
 function chatMessages(items: readonly ChatItem[]): ChatMessage[] {
   const messages: ChatMessage[] = [];
-  for (const { role, content } of items) {
-    if (role !== "note") messages.push({ role, content });
+  for (const { role, content, removed } of items) {
+    if (role === "note") continue;
+    if (role === "user" && removed && removed.length > 0) {
+      messages.push({ role: "user", content: cutText(CHAT_TEXT.removedChips(removed), MAX_USER_MESSAGE_CHARS) });
+    }
+    messages.push({ role, content });
   }
   return messages;
 }
@@ -224,11 +255,20 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const requestId = state.requestId + 1;
       return {
         ...state,
-        items: [...state.items, { id: `user-${requestId}`, role: "user", content: action.text.trim() }],
+        items: [
+          ...state.items,
+          {
+            id: `user-${requestId}`,
+            role: "user",
+            content: action.text.trim(),
+            ...(state.removedChips.length > 0 && { removed: state.removedChips }),
+          },
+        ],
         status: "waiting",
         error: null,
         requestId,
         draft: "",
+        removedChips: [],
       };
     }
 
@@ -264,13 +304,18 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         aiOff: state.aiOff || action.kind === "unavailable",
         // The failed message goes back in the box. Anything typed while waiting is kept after it.
         draft: [failed?.content, state.draft].filter(Boolean).join("\n"),
+        // And the chips removed before it wait for the retry.
+        removedChips: [...(failed?.removed ?? []), ...state.removedChips],
       };
     }
 
     case "remove-chip": {
       if (!state.proposal) return state;
       const proposal = removeChip(state.proposal, action.chipId);
-      return proposal === state.proposal ? state : { ...state, proposal, lastValidBrief: proposal };
+      if (proposal === state.proposal) return state;
+      const label = briefChips(state.proposal).flatMap(({ chips }) => chips).find(({ id }) => id === action.chipId)?.label;
+      const removedChips = label === undefined ? state.removedChips : [...state.removedChips, label];
+      return { ...state, proposal, lastValidBrief: proposal, removedChips };
     }
 
     case "dismiss-proposal":

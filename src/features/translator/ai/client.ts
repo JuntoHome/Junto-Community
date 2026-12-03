@@ -11,11 +11,15 @@ import { AI_ATTEMPT_TIMEOUT_MS } from "./guardrails";
 import type { AiCall, AiFormat } from "./types";
 
 /**
- * gpt-4.1-mini since prompt 2.0: in side-by-side runs of the same conversations it followed the
- * conversation rules (one question, no stock openers, no yes/no confirm loops) far better than
- * gpt-4o-mini, for a few tenths of a cent more per chat. `OPENAI_MODEL` still overrides it.
+ * gpt-4.1 since prompt 2.1. In side-by-side runs of the same seven synthetic conversations (live,
+ * 2026-12-01) it followed the conversation rules far better than gpt-4.1-mini: one question per
+ * message, no recaps or extra questions, a clean "ready" ending, and the right answer when asked to
+ * put a city first. It was also faster (about 1 to 2 seconds a reply against 2 to 4), and it never
+ * put its reply in the "refusal" field, which gpt-4.1-mini did about once in 15 calls (the patron
+ * then saw "The AI didn't respond"). It costs about five times as much per token: a few cents per
+ * chat. Before that, gpt-4.1-mini (prompt 2.0) and gpt-4o-mini. `OPENAI_MODEL` still overrides it.
  */
-const DEFAULT_MODEL = "gpt-4.1-mini";
+const DEFAULT_MODEL = "gpt-4.1";
 
 /** True when Chat with AI may run: the key is set and `TRANSLATOR_AI` isn't "off". */
 export function aiEnabled(): boolean {
@@ -38,7 +42,7 @@ export function aiFailureSimulationAllowed(): boolean {
   return process.env.NODE_ENV !== "production";
 }
 
-/** The model to use: `OPENAI_MODEL`, or gpt-4.1-mini when it is empty. */
+/** The model to use: `OPENAI_MODEL`, or gpt-4.1 when it is empty. */
 export function aiModel(): string {
   return process.env.OPENAI_MODEL?.trim() || DEFAULT_MODEL;
 }

@@ -32,6 +32,7 @@ export {
   settleRevision,
 } from "./chat-session";
 export {
+  asksQuestion,
   chatSuggestions,
   isPicked,
   pickOption,
@@ -43,6 +44,7 @@ export {
   type TopicProgress,
   topicProgress,
 } from "./chat-topics";
+export { APP_LABELS } from "./app-labels";
 export { buildGreeting, GREETING_TEXT } from "./greeting";
 export { type BriefChange, chipMarks, type ChipMark, DIFF_TEXT, diffBriefs } from "./diff-brief";
 export { EXPLAIN_TEXT, explainChange, type ExplainInput } from "./explain-change";

@@ -38,6 +38,7 @@ import {
   TOPIC_TEXT,
   type TopicProgress,
   topicProgress,
+  asksQuestion,
 } from "../../ai";
 import type { GroupedRecord } from "../../normalize/duplicates";
 import { hasAnyCriterion } from "../../criteria/chips";
@@ -222,7 +223,6 @@ export function ChatPanel({
   // here, never sent or asked for.
   const summary = useMemo(() => (revise ? null : buildFileSummary(records, layout)), [revise, records, layout]);
   const sizes = useMemo(() => (summary ? sizeRanges(records, summary.employees.max) : []), [summary, records]);
-  const progress = summary && topicProgress(state.items, proposal ?? getCurrentBrief(), summary);
 
   // The newest assistant message types out once, as if someone were writing it (`TypedText`).
   // Ids already typed out are kept, so a message never types twice; Restart chat clears them.
@@ -238,14 +238,12 @@ export function ChatPanel({
     if (list) list.scrollTop = list.scrollHeight;
   };
 
-  const suggestions =
-    summary && progress && !waiting && !full && !atLimit && typingId === null ? chatSuggestions(progress, summary, sizes) : null;
-
   // The search is ready when the AI has a proposal and its newest message, fully typed out, asks
-  // nothing more (prompt 2.0: its recap points to Confirm and rank instead of asking a question).
-  // The search dock then opens by itself.
+  // nothing more, wherever a question would be (`asksQuestion()`: the AI sometimes adds a fact
+  // after its question). Its ready message points to Confirm and rank instead. The search dock
+  // then opens by itself.
   const searchReady =
-    proposal !== null && !waiting && typingId === null && lastAssistant !== undefined && !lastAssistant.content.trim().endsWith("?");
+    proposal !== null && !waiting && typingId === null && lastAssistant !== undefined && !asksQuestion(lastAssistant.content);
 
   // "Your search" (Chat first layout): the bar above the message box and the review card at the
   // end of the conversation. The card opens by itself once each time the search becomes ready
@@ -261,6 +259,9 @@ export function ChatPanel({
     matching,
     total: records.length,
   };
+  const progress = summary && topicProgress(state.items, proposal ?? getCurrentBrief(), summary, searchReady && canConfirm);
+  const suggestions =
+    summary && progress && !waiting && !full && !atLimit && typingId === null ? chatSuggestions(progress, summary, sizes) : null;
   const [reviewOpen, setReviewOpen] = useState(false);
   const [wasReady, setWasReady] = useState(false);
   const isReady = search?.ready ?? false;
@@ -624,15 +625,16 @@ function FailureMessage({
 }
 
 /**
- * Where the interview is: one line ("Location: Step 2 of 6") and a slim bar of six segments, done
- * ones green, the current one navy. The topic names are a list for screen readers.
+ * Where the interview is: one line ("Location · Step 2 of 4", "Company size · Optional", "Ready to
+ * confirm") and a slim bar of the four steps, done ones green, the current one navy, all gold once
+ * the search is ready. The step names are a list for screen readers.
  */
 function TopicProgressBar({ progress }: { progress: TopicProgress }) {
-  const active = progress.topics.find((topic) => topic.status === "active");
+  const active = progress.ready || progress.active === null ? null : TOPIC_TEXT.names[progress.active];
   return (
     <div className="flex items-center gap-4 py-2.5">
-      <p className="shrink-0 text-sm text-muted">
-        {active && <span className="font-semibold text-navy">{active.name} </span>}
+      <p className={cn("shrink-0 text-sm text-muted", progress.ready && "font-semibold text-navy")}>
+        {active && <span className="font-semibold text-navy">{active} </span>}
         <span className={active ? "text-subtle" : undefined}>
           {active ? "\u00b7 " : ""}
           {progress.label}
@@ -644,8 +646,8 @@ function TopicProgressBar({ progress }: { progress: TopicProgress }) {
             key={id}
             aria-current={status === "active" ? "step" : undefined}
             className={cn(
-              "h-1.5 flex-1 rounded-full",
-              status === "active" ? "bg-navy" : status === "done" ? "bg-sage-border" : "bg-sand",
+              "h-1.5 flex-1 rounded-full transition-colors motion-reduce:transition-none",
+              progress.ready ? "bg-gold" : status === "active" ? "bg-navy" : status === "done" ? "bg-sage-border" : "bg-sand",
             )}
           >
             <span className="sr-only">

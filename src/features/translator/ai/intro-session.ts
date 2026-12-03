@@ -11,6 +11,7 @@
  */
 import { z } from "zod";
 import type { BriefIntent } from "../criteria/schema";
+import { APP_LABELS } from "./app-labels";
 import { type IntroFields, MAX_INTRO_NOTE_CHARS } from "./intro";
 import { FALLBACK_TEXT } from "./fallback";
 import type { PostAiResult } from "./post-ai";
@@ -18,7 +19,7 @@ import type { AiRequest } from "./types";
 
 // Every string the intro panel shows. Plain language, no em-dashes.
 export const INTRO_PANEL_TEXT = {
-  draftIntro: "Draft intro",
+  draftIntro: APP_LABELS.draftIntro,
   noCompany: "No company name in the file",
   title: (company: string) => `Draft an intro for ${company}`,
   /** Verbatim, as agreed with the project lead. Never edit it; the note line goes below it. */
