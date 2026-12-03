@@ -15,7 +15,7 @@ Every setting the app depends on: environment variables, and the settings that e
 | `CRON_SECRET` | No | In Vercel, yes | Protects `/api/cron/keep-alive`. Any long random string; any string locally | Generate one |
 | `GOOGLE_SITE_VERIFICATION` | No | Optional | Google Search Console HTML-tag verification (the `content` value only) | Search Console |
 | `OPENAI_API_KEY` | **Never** | Optional | Translator Phase 2: the key for the AI calls made by `/api/translator/ai`. Without it, Chat with AI is not shown and the form works as before | OpenAI dashboard → API keys |
-| `OPENAI_MODEL` | No | Optional | Translator Phase 2: the model to use. Defaults to `gpt-4o-mini` when empty. Check the model is current before release (**Unverified**) | An OpenAI model name |
+| `OPENAI_MODEL` | No | Optional | Translator Phase 2: the model to use. Defaults to `gpt-4.1-mini` when empty (it was `gpt-4o-mini` before prompt 2.0). Check the model is current before release (**Unverified**) | An OpenAI model name |
 | `TRANSLATOR_AI` | No | Optional | Translator Phase 2: set to `off` to hide Chat with AI even when the key is set. Any other value, or empty, leaves it on | `off`, or leave empty |
 
 `BUILT_AT` is set by `next.config.ts` at build time; don't set it yourself.

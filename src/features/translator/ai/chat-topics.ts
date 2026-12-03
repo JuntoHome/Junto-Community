@@ -1,7 +1,8 @@
 /**
  * Capability: the chat's topic progress and the suggested answers under the AI's question.
  * Input: the chat items, the brief so far and the file summary, all already in the browser.
- * Output: the six topics with a status each, and the options to offer for the topic being asked.
+ * Output: the six topics with a status each, and the options to offer for the topic being asked
+ * (or, when the AI asks "only those, or those first?", the two answers to that).
  * Both only help the user type an answer. They never change the brief, the request or the ranking,
  * and no AI call is made: the topic is read from the words of the AI's last question, and every
  * option is a value (with its count) from the file summary, or a goal or list size the app allows.
@@ -41,6 +42,8 @@ export const TOPIC_TEXT = {
   listSizeDefault: (size: number) => `${size} businesses (default)`,
   showAll: { location: "Show all cities", industry: "Show all industries", title: "Show all titles" },
   showFewer: "Show fewer",
+  /** The answers to "only those, or those first?": a must-have, or a preference. */
+  scope: { only: "Only those", first: "Show those first, keep the rest" },
 } as const;
 
 /** Most values shown before "Show all". */
@@ -60,21 +63,35 @@ const TOPIC_WORDS: readonly (readonly [ChatTopic, RegExp])[] = [
   ["employees", /\b(company size|how (big|large|small)|employees|staff|size)\b/i],
   ["title", /\b(titles?|roles?|who (do|would|should)|decision makers?)\b/i],
   ["industry", /\b(industry|industries|sectors?|(type|types|kind|kinds) of (business|businesses|company|companies))\b/i],
-  ["location", /\b(where|city|cities|locations?|states?|areas?|regions?)\b/i],
+  ["location", /\b(where|somewhere|anywhere|city|cities|locations?|states?|areas?|regions?)\b/i],
   ["goal", /\b(useful|goals?|customers?|partners?|prospects?|employers?|jobs?|looking for)\b/i],
 ];
 
 /** The questions in `message`: each run of text that ends with a question mark. */
 const questions = (message: string) => message.match(/[^.!?\n]*\?/g) ?? [];
 
+/** Whether `question` names one of `values`, as written or with a plural "s" ("owners" names "Owner"). */
 const mentions = (question: string, values: readonly SummaryValue[]) => {
   const text = ` ${question.toLowerCase().replace(/[^\p{L}\p{N}&/-]+/gu, " ")} `;
-  return values.some(({ value }) => text.includes(` ${value.toLowerCase()} `));
+  return values.some(({ value }) => {
+    const name = value.toLowerCase();
+    return text.includes(` ${name} `) || text.includes(` ${name}s `);
+  });
 };
+
+/**
+ * A question that offers both goals ("customers or partners, or an employer?") is about the goal,
+ * even when it also says "kind of businesses" or "looking for work".
+ */
+const BOTH_GOALS = [
+  /\b(customers?|partners?|prospects?|clients?)\b.*\b(employers?|jobs?|work|career)\b/i,
+  /\b(employers?|jobs?|work|career)\b.*\b(customers?|partners?|prospects?|clients?)\b/i,
+];
 
 /** The topic of one question: by its words, else by a value of the file it names. */
 function questionTopic(question: string, summary: FileSummary): ChatTopic | null {
   if (NO_TOPIC.test(question)) return null;
+  if (BOTH_GOALS.some((pattern) => pattern.test(question))) return "goal";
   const byWord = TOPIC_WORDS.find(([, words]) => words.test(question));
   if (byWord) return byWord[0];
   if (mentions(question, summary.cities)) return "location";
@@ -83,10 +100,34 @@ function questionTopic(question: string, summary: FileSummary): ChatTopic | null
   return null;
 }
 
-/** The topic the AI's message asks about: its last question's, or null when there isn't one. */
+/**
+ * The topic the AI's message asks about: its last question's or, when the last one names no topic
+ * (a follow-up such as "Or is there another one you have in mind?"), the one before it in the same
+ * message. Null when there is no question, or when the last one with no topic is about confirming,
+ * leaving out or weighing (`NO_TOPIC`).
+ */
 export function askedTopic(message: string, summary: FileSummary): ChatTopic | null {
+  for (const question of questions(message).reverse()) {
+    if (NO_TOPIC.test(question)) return null;
+    const topic = questionTopic(question, summary);
+    if (topic) return topic;
+  }
+  return null;
+}
+
+const ONLY = String.raw`\b(only|just|strictly|solely)\b`;
+const FIRST = String.raw`\b(first|top|higher|lower|ahead|priority|the rest|others)\b`;
+
+/**
+ * "Only ... or ... first?" in either order: the AI asking whether a value should be a must-have
+ * (only those) or a preference (those first, the rest after).
+ */
+const ONLY_OR_FIRST = [new RegExp(`${ONLY}[^?]*\\bor\\b[^?]*${FIRST}`, "i"), new RegExp(`${FIRST}[^?]*\\bor\\b[^?]*${ONLY}`, "i")];
+
+/** Whether the AI's message ends by asking "only those, or those first?" (its last question). */
+export function asksOnlyOrFirst(message: string): boolean {
   const last = questions(message).at(-1);
-  return last === undefined ? null : questionTopic(last, summary);
+  return last !== undefined && ONLY_OR_FIRST.some((pattern) => pattern.test(last));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -108,6 +149,8 @@ export type TopicProgress = {
   active: ChatTopic | null;
   /** The topic the AI's newest message asks about, while it waits for an answer: the one to suggest answers for. */
   asked: ChatTopic | null;
+  /** The AI's newest message asks "only those, or those first?" and waits for an answer: offer `scopeSuggestions()`. */
+  askedOnlyOrFirst: boolean;
   /** "Step 3 of 6", or "5 of 6 covered" when no topic is active. */
   label: string;
 };
@@ -124,11 +167,16 @@ export function topicProgress(items: readonly ChatItem[], brief: SearchBrief | n
     for (const { field } of [...brief.mustHaves, ...brief.preferences, ...brief.exclusions]) done.add(FIELD_TOPIC[field]);
   }
   let asked: ChatTopic | null = null;
+  let askedOnlyOrFirst = false;
   for (const item of items) {
-    if (item.role === "assistant") asked = askedTopic(item.content, summary);
-    if (item.role === "user" && asked) {
-      done.add(asked);
+    if (item.role === "assistant") {
+      asked = askedTopic(item.content, summary);
+      askedOnlyOrFirst = asksOnlyOrFirst(item.content);
+    }
+    if (item.role === "user") {
+      if (asked) done.add(asked);
       asked = null;
+      askedOnlyOrFirst = false;
     }
   }
   const active = asked ?? (brief ? null : (CHAT_TOPICS.find((topic) => !done.has(topic)) ?? null));
@@ -140,6 +188,7 @@ export function topicProgress(items: readonly ChatItem[], brief: SearchBrief | n
     })),
     active,
     asked,
+    askedOnlyOrFirst,
     label: active ? TOPIC_TEXT.step(CHAT_TOPICS.indexOf(active) + 1) : TOPIC_TEXT.covered(done.size),
   };
 }
@@ -234,6 +283,20 @@ export function suggestionsFor(topic: ChatTopic, summary: FileSummary, sizes: re
         showAll: null,
       };
   }
+}
+
+/** The two answers to "only those, or those first?". Each stands alone: choosing one replaces the other. */
+export function scopeSuggestions(): Suggestions {
+  return { options: [single(TOPIC_TEXT.scope.only), single(TOPIC_TEXT.scope.first)], more: [], showAll: null };
+}
+
+/**
+ * The options to show under the AI's newest message, or null for none: the two scope answers when
+ * it asks "only those, or those first?", else the asked topic's options (`suggestionsFor()`).
+ */
+export function chatSuggestions(progress: TopicProgress, summary: FileSummary, sizes: readonly SizeRange[] = []): Suggestions | null {
+  if (progress.askedOnlyOrFirst) return scopeSuggestions();
+  return progress.asked ? suggestionsFor(progress.asked, summary, sizes) : null;
 }
 
 /** Whether the message box holds `text` as one of its comma-separated answers. */

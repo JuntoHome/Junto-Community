@@ -22,13 +22,18 @@ import { type SearchBrief, searchBriefSchema } from "../criteria/schema";
 import { briefForAi } from "./brief-for-ai";
 import { type BriefChange, diffBriefs } from "./diff-brief";
 import { failureMessage } from "./fallback";
+import { GREETING } from "./greeting";
 import { type AiFailureKind, countsAsAiFailure, type PostAiResult } from "./post-ai";
 import { MAX_MESSAGES, MAX_USER_MESSAGE_CHARS } from "./request-schema";
 import type { FileSummary } from "./summary";
 import type { AiRequest, ChatMessage } from "./types";
 
-/** The first AI message, shown at once with no network call, and sent so the AI knows it was asked. */
-export const GREETING = "What would make this list useful to you? For example, finding customers in Phoenix.";
+/**
+ * The first AI message when no other opening is given, shown at once with no network call, and
+ * sent so the AI knows it was said. The Criteria step's chat opens with `buildGreeting()`
+ * instead (`greeting.ts`): the time of day and a look at the file.
+ */
+export { GREETING };
 
 // The chat's strings. Plain language, no em-dashes.
 export const CHAT_TEXT = {
@@ -90,7 +95,10 @@ export const COUNTER_FROM = 800;
 export type ChatItem = { id: string; role: "user" | "assistant" | "note"; content: string };
 
 export type ChatState = {
-  /** The first assistant message: `GREETING`, or `REVISE_TEXT.opening` on the Results step. Reset keeps it. */
+  /**
+   * The first assistant message: `buildGreeting()` on the Criteria step (`GREETING` when none is
+   * given), or `REVISE_TEXT.opening` on the Results step. Reset keeps it.
+   */
   opening: string;
   items: ChatItem[];
   status: "idle" | "waiting" | "error";

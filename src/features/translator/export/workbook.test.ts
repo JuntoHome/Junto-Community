@@ -135,7 +135,7 @@ describe("export with AI criteria and intro drafts (TR-52)", () => {
     const { workbook } = await exportFile(result, origin);
     expect(detailsOf(workbook, "Criteria set by")).toEqual(["AI chat"]);
     expect(detailsOf(workbook, "What you asked for")).toEqual(["owners in Phoenix"]);
-    expect(detailsOf(workbook, "AI rules version")).toEqual(["1.0"]);
+    expect(detailsOf(workbook, "AI rules version")).toEqual(["2.0"]);
     // Right after the brief's lines, before the Scoring section (eachRow skips the blank row).
     const items = criteriaPairs(workbook).map(([item]) => item);
     expect(items.slice(items.indexOf("Criteria set by"), items.indexOf("Criteria set by") + 5)).toEqual([

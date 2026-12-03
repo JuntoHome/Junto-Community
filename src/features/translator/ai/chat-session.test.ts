@@ -56,7 +56,9 @@ describe("initialChatState", () => {
   it("starts with one assistant item, the exact greeting", () => {
     const state = initialChatState();
     expect(state.items).toEqual([{ id: "greeting", role: "assistant", content: GREETING }]);
-    expect(GREETING).toBe("What would make this list useful to you? For example, finding customers in Phoenix.");
+    expect(GREETING).toBe(
+      "Hello! I'm the JCA search assistant, here to help you find the right businesses in your file.\n\nTo get started, are you looking for customers or partners for your business, or for an employer to work for?",
+    );
     expect(state).toMatchObject({ status: "idle", error: null, proposal: null, lastValidBrief: null, draft: "" });
   });
 });
