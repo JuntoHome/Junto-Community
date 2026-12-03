@@ -52,7 +52,7 @@ Where: All.
 
 | # | Do | Expected |
 |---|---|---|
-| 3.1 | Upload: click "Load sample (500 fictional records)" | Preview: Layout Synthetic, sheet Contacts. Rows read 500, Duplicates grouped 1, Unique records 499, Rows left out 0, Rows with warnings 0. "SYN-0001 also appears as SYN-0500 (row 501)". Issues: "No problems found." |
+| 3.1 | Upload: click the "JCA sample" card (500 fictional records) | Preview: Layout Synthetic, sheet Contacts. Rows read 500, Duplicates grouped 1, Unique records 499, Rows left out 0, Rows with warnings 0. "SYN-0001 also appears as SYN-0500 (row 501)". Issues: "No problems found." |
 | 3.2 | Continue to criteria. Click Continue without choosing a goal | "Choose what you're trying to do." shown inline and in a summary at the top |
 | 3.3 | Goal "Find prospective customers or partners"; City Phoenix; State AZ. Preferences: Industry Prefer Fabrication, Title Prefer Owner, Company size Prefer 10 to 99. List size 40. Continue | Results step opens with "Your criteria": Must be in Phoenix, AZ. Prefer Fabrication, Owner, 10 to 99 employees. Show 40. |
 | 3.4 | Confirm and rank | Counts: 500 read, 1 duplicate, 499 unique, 399 didn't meet the must-haves, 100 match, 60 not shown, 40 in your shortlist and export |
@@ -125,7 +125,7 @@ Where: Chrome.
 
 | # | Do | Expected |
 |---|---|---|
-| 9.1 | Upload: "Load Reference Solutions sample (100 fictional rows)" | Layout Reference Solutions, sheet "Synthetic Detail Export". Rows read 100, Duplicates grouped 1 (900000100 under 900000001), Unique records 99, Rows with warnings 10 |
+| 9.1 | Upload: click the "Reference Solutions sample" card (100 fictional rows) | Layout Reference Solutions, sheet "Synthetic Detail Export". Rows read 100, Duplicates grouped 1 (900000100 under 900000001), Unique records 99, Rows with warnings 10 |
 | 9.2 | Read the Issues table | 10 lines "IUSA Number is blank, so this row was given the ID ROW-...", rows 8, 17, 26, 35, 44, 53, 62, 71, 80, 89 |
 | 9.3 | Run the business owner criteria from 3.3 | 25 match, 25 in the shortlist, 900000001 first at 100. Contact shows phone and website (this layout has no email) |
 | 9.4 | Export and open in Excel | Other executives are listed; Email is empty |

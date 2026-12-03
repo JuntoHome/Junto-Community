@@ -99,7 +99,7 @@ export function IntroPanel({
     >
       <div className="flex flex-col gap-5 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-4">
-          <h2 id={ids.title} className="font-serif text-2xl font-bold wrap-break-word text-navy">
+          <h2 id={ids.title} className="text-2xl font-semibold tracking-tight wrap-break-word text-navy">
             {TEXT.title(intro.company)}
           </h2>
           <button

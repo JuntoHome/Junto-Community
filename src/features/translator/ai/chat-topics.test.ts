@@ -30,7 +30,7 @@ const summary: FileSummary = {
   cities: [value("Phoenix", 100), value("Tempe", 99), value("Mesa", 98), value("Chandler", 97), value("Glendale", 96)],
   states: [value("AZ", 499)],
   industries: [value("Fabrication", 120), value("Logistics", 110)],
-  titles: [value("Owner", 90)],
+  titles: [value("Operations Manager", 126), value("General Manager", 124), value("Owner", 90)],
   employees: { min: 5, max: 400, withValue: 499, blank: 0 },
   truncated: { cities: false, states: false, industries: false, titles: false },
 };
@@ -61,6 +61,13 @@ describe("askedTopic", () => {
     ["Would you like to reach the owners, or someone else?", "title"],
     ["Should I keep it to Phoenix only, or show Phoenix businesses first and keep the rest?", "location"],
     ["Here is the plan. Does that sound right? Or should I change something?", null],
+    // Hand testing (2026-12-01): titles were asked, a city named in passing, and the cities were offered.
+    [
+      "Fabrication it is as your industry focus. To reach out effectively, would you prefer to contact Owners only, or also include Operations Managers and General Managers in those Phoenix fabrication businesses?",
+      "title",
+    ],
+    ["Owners in Phoenix, or in Tempe and Mesa?", "location"],
+    ["Fabrication or Logistics shops in Phoenix?", "industry"],
   ])("%s", (message, topic) => {
     expect(askedTopic(message, summary)).toBe(topic);
   });

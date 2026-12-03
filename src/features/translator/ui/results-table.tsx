@@ -289,7 +289,7 @@ export function ResultsTable({
               // One tbody per record, so a row and its Details stay together.
               <tbody key={view.id} className="border-b border-sand last:border-b-0">
                 <tr className="transition-colors hover:bg-panel">
-                  <td className={`${td} font-serif text-lg font-bold text-navy`}>{view.rank}</td>
+                  <td className={`${td} text-lg font-semibold tracking-tight text-navy`}>{view.rank}</td>
                   <th scope="row" className={`${td} font-normal wrap-anywhere`}>
                     <span className="block font-semibold text-navy">
                       <Value value={view.company} />
@@ -367,7 +367,7 @@ export function ResultsTable({
                   <span>{TEXT.rank(view.rank)}</span>
                   {view.pinned && <PinnedBadge />}
                 </div>
-                <h4 className="font-serif text-lg leading-snug font-bold wrap-anywhere text-navy">
+                <h4 className="text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-navy">
                   <Value value={view.company} />
                 </h4>
                 <p className="text-[15px] wrap-anywhere text-muted">
@@ -376,7 +376,7 @@ export function ResultsTable({
               </div>
               <p className="flex w-16 shrink-0 flex-col items-end text-sm text-muted">
                 {TEXT.columns.score}
-                <span className="font-serif text-2xl leading-tight font-bold text-navy">{view.score}</span>
+                <span className="text-2xl leading-tight font-semibold tracking-tight text-navy">{view.score}</span>
                 <ScoreBar score={view.score} className="mt-1 w-full" />
               </p>
             </div>

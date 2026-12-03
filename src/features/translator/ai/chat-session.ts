@@ -49,6 +49,8 @@ export const CHAT_TEXT = {
   privacy: "The AI only sees a summary of your file, never names or contact details",
   send: "Send",
   thinking: "Thinking...",
+  /** The steps the typing indicator shows while the AI answers, each with "..." after it. Only for show. */
+  thinkingSteps: ["Thinking", "Looking at the options in your file", "Writing a reply"],
   startOver: "Restart chat",
   useForm: "Use the form",
   limitReached: "This chat is getting long. Restart chat to keep going, or use the form.",

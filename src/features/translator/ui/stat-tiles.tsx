@@ -18,7 +18,7 @@ export function StatTiles({ stats }: { stats: readonly Stat[] }) {
           )}
         >
           <dt className={cn("text-sm leading-snug", main ? "text-fog" : "text-muted")}>{label}</dt>
-          <dd className={cn("font-serif text-[28px] leading-tight font-bold", main ? "text-white" : "text-navy")}>
+          <dd className={cn("text-[28px] leading-tight font-semibold tracking-tight", main ? "text-white" : "text-navy")}>
             {formatCount(value)}
           </dd>
         </div>

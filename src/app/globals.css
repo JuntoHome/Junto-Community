@@ -39,8 +39,34 @@
   --font-sans: var(--font-public-sans), system-ui, sans-serif;
   --font-serif: var(--font-fraunces), Georgia, serif;
 
+  /* The lighter end of the Translator's gold gradient (icons, the assistant's avatar) */
+  --color-gold-glow: #f4bf6f;
+
   --shadow-card: 0 16px 40px rgb(14 47 86 / 0.1);
   --shadow-card-strong: 0 20px 48px rgb(10 35 66 / 0.28);
+  /* The Translator's cards: a hairline lift plus a soft, low shadow */
+  --shadow-soft: 0 1px 2px rgb(20 43 79 / 0.05), 0 10px 28px -14px rgb(20 43 79 / 0.2);
+
+  /* The search assistant: its eyes blink now and then; the dots hop while it thinks; its new
+     message slides in. Used with `motion-safe:` so reduced motion turns them off. */
+  --animate-blink: blink 4.5s ease-in-out infinite;
+  --animate-hop: hop 1.1s ease-in-out infinite;
+  --animate-rise: rise 0.28s ease-out both;
+
+  @keyframes blink {
+    0%, 92%, 100% { transform: scaleY(1); }
+    95% { transform: scaleY(0.1); }
+  }
+
+  @keyframes hop {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+    30% { transform: translateY(-5px); opacity: 1; }
+  }
+
+  @keyframes rise {
+    from { transform: translateY(6px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
 }
 
 /* The admin area's palette. It overrides the tokens above inside the admin shell only, so the

@@ -3,6 +3,7 @@
 import { type KeyboardEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { buttonClasses } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 
 // Every string Start over shows. Plain language, no em-dashes.
 const TEXT = {
@@ -43,12 +44,14 @@ export function StartOver({ confirm, onStartOver }: { confirm: boolean; onStartO
 
   if (!confirming) {
     return (
+      // Quiet on purpose: it clears everything and is rarely needed, so it shouldn't compete with the step's own actions.
       <button
         ref={buttonRef}
         type="button"
         onClick={open}
-        className={buttonClasses("subtle", "xs", "cursor-pointer")}
+        className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[15px] font-semibold text-slate transition-colors hover:bg-white hover:text-navy max-sm:text-sm"
       >
+        <Icon name="refresh" size={15} />
         {TEXT.button}
       </button>
     );

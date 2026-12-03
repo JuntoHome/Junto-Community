@@ -476,7 +476,11 @@ describe("characterCount", () => {
 describe("CHAT_TEXT", () => {
   it("has the limit text and no em-dashes", () => {
     expect(CHAT_TEXT.limitReached).toBe("This chat is getting long. Restart chat to keep going, or use the form.");
-    const texts = Object.values(CHAT_TEXT).map((text) => (typeof text === "function" ? text(["Zuni", "Mesa"]) : text));
+    expect(CHAT_TEXT.thinkingSteps).toEqual(["Thinking", "Looking at the options in your file", "Writing a reply"]);
+    // A list (the thinking steps) is checked line by line.
+    const texts = Object.values(CHAT_TEXT).flatMap((text) =>
+      typeof text === "function" ? [text(["Zuni", "Mesa"])] : Array.isArray(text) ? text : [text],
+    );
     for (const text of texts) expect(text).not.toMatch(/[\u2013\u2014]/);
   });
 });

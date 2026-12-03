@@ -26,7 +26,7 @@ Do this the day before, and again 15 minutes before the call.
 
 1. **Open staging** in the browser you will share: `https://junto-community-git-translator-junto-community-alliance.vercel.app/admin/translator`. It is behind a Vercel login (only Vercel team members can open it) and then the JCA admin login. If you can't get past either, use the [fallback](#fallback-if-staging-is-down).
 2. **Run parts 2 to 6 once**, start to finish, and check the numbers match this script.
-3. **Click both sample buttons** on the Upload step: "Load sample (500 fictional records)" and "Load Reference Solutions sample (100 fictional rows)". If the second one fails, drop part 7.
+3. **Click both sample cards** on the Upload step: "JCA sample" (500 fictional records) and "Reference Solutions sample" (100 fictional rows). If the second one fails, drop part 7.
 4. **Make the refused file for part 8:** copy `JCA_Synthetic_Contacts.xlsx` (from `docs/translator/`) to your desktop as `Sample_resaved.xlsx`, open the copy in Excel, change nothing, save and close. Keep it on the desktop. It is still fictional data, just a different file now.
 5. **Prepare the fallback material:** download the business owner and role change exports, and take screenshots of the Preview step, the top of the Results step, SYN-0001's Details row, the Export step and both sheets of the download. Fictional data only: make sure nothing else is visible in the screenshots.
 6. **Tidy the screen you will share:** close email, chat and other tabs, and turn off notifications. Staging is logged in to the live admin area.
@@ -43,7 +43,7 @@ Mention these if they come up; none of them is a surprise.
 **Not yet checked on staging:**
 
 - Paul's own login. His admin account (CMS-08) is unconfirmed, and staging also needs a Vercel login he doesn't have. This demo assumes you drive; Paul trying it himself is a follow-up (question 21).
-- The "Load Reference Solutions sample" button (TR-35 was checked locally only).
+- The "Reference Solutions sample" card (TR-35 was checked locally only).
 
 **By design, worth saying out loud:**
 
@@ -75,7 +75,7 @@ The scenario: a business owner in Phoenix wants fabrication companies, ideally r
 1. **Click** "Data Axle Translator" in the admin sidebar.
    **Paul should see:** the banner "Synthetic demonstration. All companies and people are fictional." and five steps: Upload, Preview, Criteria, Results, Export.
    **Say:** "That banner stays on every step, and every download carries the same note."
-2. **Click** "Load sample (500 fictional records)".
+2. **Click** the "JCA sample" card (500 fictional records).
    **Paul should see** on the Preview step: File name `JCA_Synthetic_Contacts.xlsx`, Layout Synthetic, Sheet Contacts. Rows read **500**, Duplicates grouped **1**, Unique records **499**, Rows left out 0, Rows with warnings 0. Under Duplicate groups: "SYN-0001 also appears as SYN-0500 (row 501)". Under Issues: "No problems found."
    **Say:** "Before anything else it checks the file. 500 rows, and one business is listed twice, so it folds the two together: 499 unique businesses. It tells us which row was the copy, so nothing disappears silently."
 3. **Click** "Continue to criteria", then "Use the form instead" if the chat opens (it does when the AI is on). Choose the goal "Find prospective customers or partners". Under City tick **Phoenix (100)**; under State tick **AZ (499)**.
@@ -139,16 +139,16 @@ The scenario: a job seeker in Tempe looking for logistics employers, ideally rea
 1. Back in the browser, **click** "Start over".
    **Paul should see:** "Start over?" and "This clears your file, criteria and shortlist. Download your file first if you need it." **Click** "Clear everything". The Upload step is back, with nothing loaded.
    **Say:** "Start over throws everything away. Nothing was saved, so there's nothing left behind to clean up."
-2. **Click** "Load sample (500 fictional records)", then "Continue to criteria".
+2. **Click** the "JCA sample" card (500 fictional records), then "Continue to criteria".
 3. Goal: **"Find potential employers"**. City **Tempe**, State **AZ**. Industry, Prefer, **Logistics**. Title, Prefer, **Operations Manager**. Company size, Prefer, **10** to **99**. List size **30**. **Click** "Continue", then "Confirm and rank".
 4. **Paul should see:** "Goal: find potential employers.", "Must be in Tempe, AZ.", "Prefer Logistics, Operations Manager, 10 to 99 employees.", "Show 30." Counts: **100 match your criteria**, 70 more matches not shown (list size 30), **30 in your shortlist and export**. **SYN-0002** first at **100**, tied with six others (SYN-0007, 0027, 0127, 0227, 0327, 0427), then SYN-0012 at 64.
    **Say:** "Same tool, same rules, different person." Then: "In the spec, this is where the tool would also draft a short note asking for an informational conversation. That is planned for Phase 2, not built yet." (Question 19.)
 
 ## 7. Real export layout (optional, 2 min)
 
-Only if "Load Reference Solutions sample" worked when you checked it before the call.
+Only if the "Reference Solutions sample" card worked when you checked it before the call.
 
-1. **Click** "Upload" in the step row, then "Load Reference Solutions sample (100 fictional rows)". (This starts a fresh session, like Start over.)
+1. **Click** "Upload" in the step row, then the "Reference Solutions sample" card (100 fictional rows). (This starts a fresh session, like Start over.)
    **Paul should see:** Layout Reference Solutions, sheet "Synthetic Detail Export", Rows read 100, Duplicates grouped 1, Unique records 99, Rows with warnings 10.
    **Say:** "Real Data Axle exports from Reference Solutions have 396 columns. This is a fictional file built in exactly that shape, to prove the tool reads it. The 10 warnings are rows with no ID number, so the tool gave them a stand-in ID such as ROW-0007 and says so."
 2. Run the business owner criteria from part 2 (Phoenix, AZ; Fabrication, Owner, 10 to 99; 40).

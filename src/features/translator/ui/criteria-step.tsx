@@ -49,7 +49,7 @@ const MORE_FIELDS = ["industry", "title"] as const satisfies readonly MustHaveFi
 
 const CHAT_HEADING_ID = "criteria-chat-heading";
 
-const sectionHeading = "font-serif text-xl font-bold text-navy";
+const sectionHeading = "text-xl font-semibold tracking-tight text-navy";
 
 type CriteriaFormProps = {
   records: readonly GroupedRecord[];
@@ -239,20 +239,23 @@ function ChatSection({
   onEditProposal: (brief: SearchBrief) => void;
   onSwitchToForm: () => void;
 }) {
-  const describe = CHOOSER_TEXT.describe.chat;
   return (
     <section hidden={hidden} aria-labelledby={CHAT_HEADING_ID} className="text-base">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-6">
-        <p className="text-base text-muted lg:text-[15px] 2xl:text-base">
-          {describe.start} <span className="hidden lg:inline">{describe.wide}</span>
-          <span className="lg:hidden">{describe.narrow}</span> {describe.end}
-        </p>
-        <p className="flex flex-wrap items-center gap-x-2.5 text-muted lg:text-[15px] 2xl:text-base">
-          {CHOOSER_TEXT.preferClicking}
-          <SwitchLink onClick={onSwitchToForm}>{CHOOSER_TEXT.useForm}</SwitchLink>
-        </p>
-      </div>
+      {/* The greeting says the same to sighted users; the space goes to the chat, which fills the screen. */}
+      <p className="sr-only">{CHOOSER_TEXT.describe.chat}</p>
       <ChatPanel
+        composerNote={
+          <p className="flex flex-wrap items-center gap-x-1.5">
+            {CHOOSER_TEXT.preferClicking}
+            <button
+              type="button"
+              onClick={onSwitchToForm}
+              className="min-h-6 cursor-pointer font-semibold text-navy underline underline-offset-2 hover:text-navy-deep"
+            >
+              {CHOOSER_TEXT.useFormShort}
+            </button>
+          </p>
+        }
         headingId={CHAT_HEADING_ID}
         headingRef={headingRef}
         records={records}
@@ -354,7 +357,7 @@ function CriteriaFormPanel({ records, form, onFormChange, onContinue }: Criteria
               <MustHavePicker key={field} field={field} {...controls} />
             ))}
           </div>
-          <h4 className="mt-2 font-serif text-lg font-bold text-navy">{TEXT.moreMustHaves}</h4>
+          <h4 className="mt-2 text-lg font-semibold tracking-tight text-navy">{TEXT.moreMustHaves}</h4>
           <div className="grid gap-6 md:grid-cols-2">
             {MORE_FIELDS.map((field) => (
               <MustHavePicker key={field} field={field} {...controls} />

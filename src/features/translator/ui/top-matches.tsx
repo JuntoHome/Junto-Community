@@ -24,7 +24,7 @@ export function TopMatches({ rows, mapping }: { rows: readonly ShortlistRow[]; m
   return (
     <section aria-labelledby={HEADING_ID} className="hidden flex-col gap-3 lg:flex">
       <div>
-        <h3 id={HEADING_ID} className="font-serif text-xl font-bold text-navy">
+        <h3 id={HEADING_ID} className="text-xl font-semibold tracking-tight text-navy">
           {TEXT.heading}
         </h3>
         <p className="mt-0.5 text-[15px] text-muted">{TEXT.help}</p>
@@ -34,14 +34,14 @@ export function TopMatches({ rows, mapping }: { rows: readonly ShortlistRow[]; m
           const view = rowView(row, mapping);
           const person = [view.name, view.title].filter((part) => part !== null).join(", ");
           return (
-            <li key={view.id} className="flex min-w-0 flex-col gap-4 rounded-2xl border border-sand bg-white p-5">
+            <li key={view.id} className="flex min-w-0 flex-col gap-4 rounded-2xl border border-sand/80 bg-white p-5 shadow-soft">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-col items-start gap-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded-md bg-peach px-2 py-0.5 text-sm font-bold text-gold-text">{TEXT.rank(view.rank)}</span>
                     {view.pinned && <PinnedBadge />}
                   </div>
-                  <h4 className="mt-1 font-serif text-lg leading-snug font-bold wrap-anywhere text-navy">
+                  <h4 className="mt-1 text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-navy">
                     <Value value={view.company} />
                   </h4>
                   <p className="text-[15px] wrap-anywhere text-muted">
@@ -50,7 +50,7 @@ export function TopMatches({ rows, mapping }: { rows: readonly ShortlistRow[]; m
                 </div>
                 <p className="flex w-20 shrink-0 flex-col items-end">
                   <span className="text-[13px] text-muted">{TEXT.score}</span>
-                  <span className="font-serif text-3xl leading-none font-bold text-navy">{view.score}</span>
+                  <span className="text-3xl leading-none font-semibold tracking-tight text-navy">{view.score}</span>
                   <span className="sr-only">{TEXT.outOf}</span>
                   <ScoreBar score={view.score} className="mt-2 w-full" />
                 </p>

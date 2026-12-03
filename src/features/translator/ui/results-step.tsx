@@ -403,7 +403,7 @@ export function ResultsStep({
         {aiEnabled && results && (
           <Panel id={panelId("chat")} framed open={openPanel === "chat"}>
             <section aria-labelledby="translator-revise-heading" className="flex flex-col gap-3">
-              <h3 id="translator-revise-heading" className="font-serif text-xl font-bold text-navy">
+              <h3 id="translator-revise-heading" className="text-xl font-semibold tracking-tight text-navy">
                 {REVISE_TEXT.opening}
               </h3>
               <ChatPanel
@@ -511,7 +511,7 @@ export function ResultsStep({
               <TopMatches rows={shownRows} mapping={mapping} />
               <section aria-labelledby="translator-shortlist-heading" className="flex min-w-0 flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 id="translator-shortlist-heading" className="font-serif text-xl font-bold text-navy">
+                  <h3 id="translator-shortlist-heading" className="text-xl font-semibold tracking-tight text-navy">
                     {TEXT.shortlistHeading(shownRows.length)}
                   </h3>
                   {shownRows.length > 0 && <div className="max-md:hidden">{continueButton}</div>}
@@ -523,7 +523,7 @@ export function ResultsStep({
 
           {omittedRows.length > 0 && (
             <section aria-labelledby="translator-omitted-heading" className={stepCard}>
-              <h3 id="translator-omitted-heading" className="font-serif text-xl font-bold text-navy">
+              <h3 id="translator-omitted-heading" className="text-xl font-semibold tracking-tight text-navy">
                 {TEXT.omittedHeading(omittedRows.length)}
               </h3>
               <ul className="mt-3 flex flex-col gap-2 text-base text-muted">
