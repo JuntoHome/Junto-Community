@@ -16,7 +16,7 @@ export const CHOOSER_TEXT = {
   /** The step's description, by mode. */
   describe: {
     form: "Choose what you need with the form. Nothing is ranked until you confirm.",
-    chat: "Tell the assistant what you need. Your search builds up under the chat as you go, and nothing is ranked until you confirm.",
+    chat: "Tell the assistant what you need. When it has enough, your search shows under the chat for you to check, and nothing is ranked until you confirm.",
   },
 } as const;
 

@@ -240,15 +240,17 @@ export function ChatPanel({
 
   // The search is ready when the AI has a proposal and its newest message, fully typed out, asks
   // nothing more, wherever a question would be (`asksQuestion()`: the AI sometimes adds a fact
-  // after its question). Its ready message points to Confirm and rank instead. The search dock
-  // then opens by itself.
+  // after its question). Its ready message points to Confirm and rank instead, and "Your search"
+  // appears above the message box.
   const searchReady =
     proposal !== null && !waiting && typingId === null && lastAssistant !== undefined && !asksQuestion(lastAssistant.content);
 
   // "Your search" (Chat first layout): the bar above the message box and the review card at the
-  // end of the conversation. The card opens by itself once each time the search becomes ready
-  // (state adjusted while rendering), closes when a message is sent, and the bar's Review button
-  // opens and closes it. Before any proposal the wizard's pending brief shows, read-only.
+  // end of the conversation. The bar appears the first time the search is ready (state adjusted
+  // while rendering) and stays for the rest of the chat, so a later change updates it in place
+  // instead of making it come and go; Restart chat hides it again. Until then the chat is only the
+  // conversation and the progress bar. The bar's Review button opens and closes the card, which
+  // closes when a message is sent: it never opens by itself, so the search shows once, not twice.
   const searchBrief = proposal ?? (revise ? null : getCurrentBrief());
   const matching = useMatchCount(records, searchBrief);
   const canConfirm = proposal !== null && hasAnyCriterion(proposal);
@@ -263,12 +265,8 @@ export function ChatPanel({
   const suggestions =
     summary && progress && !waiting && !full && !atLimit && typingId === null ? chatSuggestions(progress, summary, sizes) : null;
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [wasReady, setWasReady] = useState(false);
-  const isReady = search?.ready ?? false;
-  if (isReady !== wasReady) {
-    setWasReady(isReady);
-    if (isReady) setReviewOpen(true);
-  }
+  const [barShown, setBarShown] = useState(false);
+  if (search?.ready && !barShown) setBarShown(true);
   const reviewId = useId();
   const reviewRef = useRef<HTMLElement>(null);
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -277,7 +275,7 @@ export function ChatPanel({
     const list = listRef.current;
     if (typingId === null && list) list.scrollTop = list.scrollHeight;
   }, [typingId]);
-  // When the card opens, scroll so the AI's newest message (its recap) and the card's top are in
+  // When the card opens (Review), scroll so the AI's newest message and the card's top are in
   // view. Runs after the effect above, so it wins when both happen at once.
   useEffect(() => {
     const list = listRef.current;
@@ -313,6 +311,8 @@ export function ChatPanel({
   function startOver() {
     resetChat();
     setTypedIds(new Set());
+    setBarShown(false);
+    setReviewOpen(false);
     inputRef.current?.focus();
   }
 
@@ -474,8 +474,8 @@ export function ChatPanel({
   }
 
   // The Criteria step's chat, "Chat first": one card, the conversation in a centred column, and
-  // "Your search" (the search dock) just above the message box, so the criteria and Confirm and
-  // rank are always in view.
+  // "Your search" (the search dock) just above the message box once the search is ready, so the
+  // criteria and Confirm and rank are always in view from then on.
   const column = "mx-auto w-full max-w-3xl";
   return (
     <div
@@ -555,7 +555,7 @@ export function ChatPanel({
 
       <div className="border-t border-sand bg-white px-4 py-3 md:px-6 md:py-4">
         <div className={cn(column, "flex flex-col gap-3")}>
-          {search && (
+          {search && barShown && (
             <SearchBar
               search={search}
               reviewOpen={reviewOpen}

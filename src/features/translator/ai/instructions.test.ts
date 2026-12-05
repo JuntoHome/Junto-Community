@@ -52,7 +52,7 @@ const INTERVIEW_RULES: readonly [rule: string, phrase: string][] = [
   ["output", "one JSON object with two keys"],
   ["output: message", '"message": what the patron sees. Two or three short sentences'],
   ["output: the brief so far, or null", '"proposal": the brief so far'],
-  ["output: it fills in Your search", 'the patron watches it fill in under the chat as "Your search"'],
+  ["output: Your search shows once ready", 'shows it under the chat as "Your search" once the search is ready'],
   ["persona: a JCA team voice", "Like a friendly, experienced person on the JCA team: warm, plain and short."],
   ["conversation: react first", "Start with a short, natural reaction to what the patron just said, then ask your question."],
   ["conversation: examples not copied", "to put in your own words, never copied"],
@@ -311,7 +311,7 @@ describe("buildIntroInstructions", () => {
 });
 
 describe("PROMPT_VERSION", () => {
-  it("is 2.1", () => {
-    expect(PROMPT_VERSION).toBe("2.1");
+  it("is 2.2", () => {
+    expect(PROMPT_VERSION).toBe("2.2");
   });
 });
