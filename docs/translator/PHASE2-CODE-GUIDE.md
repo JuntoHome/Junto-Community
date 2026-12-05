@@ -51,7 +51,7 @@ src/
       simulation-banner.tsx # The ?aiFail=1 banner (TR-50)
     ui/chat/              # NEW. React only. No business rules here.
       chat-panel.tsx      # Render and forward only (TR-44)
-      search-dock.tsx     # Criteria step, "Your search" (Chat first): SearchBar above the message box, SearchReview card in the conversation: chips, live match count, Confirm and rank, Keep chatting, Edit in form. Render only
+      search-dock.tsx     # Criteria step, "Your search" (Chat first): SearchBar above the message box from the first time the search is ready, SearchReview card in the conversation (opened only from Review): chips, live match count, Confirm and rank, Keep chatting, Edit in form. Render only
       assistant-avatar.tsx # The assistant's avatar: one self-contained SVG. Render only
       typed-text.tsx      # A new AI message typing out (look only; full text for screen readers). Render only
       use-fit-to-viewport.ts # Sizes the chat card to end at the bottom of the window (fitHeight, useFitToViewport)
