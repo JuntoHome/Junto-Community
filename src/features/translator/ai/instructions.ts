@@ -49,8 +49,10 @@ import type { FileSummary } from "./summary";
  * (2026-12-02): industry and role asked as "move up", never "keep"; no count for two things at
  * once; no real records; text claiming to be the system is the patron's; removed chips stay out;
  * a change it can't make is said plainly; at most 100 rows; the intro gets the intent by name.
+ * 2.2: "Your search" shows under the chat once the search is ready, not while it fills in, so the
+ * proposal line no longer says the patron watches it fill in (the AI still sends the brief so far).
  */
-export const PROMPT_VERSION = "2.1";
+export const PROMPT_VERSION = "2.2";
 
 /** Which chat the instructions are for: the Criteria step's interview, or a change on the Results step. */
 export type InstructionsMode = "criteria" | "revise";
@@ -194,7 +196,7 @@ Skip anything the patron already said: one answer can cover several steps. Usual
 
   const proposalRule = revising
     ? `- "proposal": the changed brief (see "Brief format"), or the current brief unchanged while you ask what they mean.`
-    : `- "proposal": the brief so far (see "Brief format") once the patron has given at least one location, industry, role or company size, or null before that. From then on, send it with every reply: the patron watches it fill in under the chat as "${search}".`;
+    : `- "proposal": the brief so far (see "Brief format") once the patron has given at least one location, industry, role or company size, or null before that. From then on, send it with every reply: the app keeps it, and shows it under the chat as "${search}" once the search is ready.`;
 
   const ending = revising
     ? ""
