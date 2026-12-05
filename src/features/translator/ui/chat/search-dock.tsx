@@ -55,10 +55,11 @@ export type SearchState = {
 
 /**
  * "Your search" bar, just above the message box (Chat first layout): the criteria the AI has
- * built so far, always in view. A title ("Your search so far", or "Your search is ready" with a
- * gold tick), how many businesses match, the criteria as small chips on one line (what doesn't fit
- * fades out), Review (opens the review card in the conversation) and Confirm and rank once there
- * is something to confirm. Render it only when there is a brief, so the chat starts clean.
+ * built. A title ("Your search is ready" with a gold tick, or "Your search so far" while a later
+ * change is being worked out), how many businesses match, the criteria as small chips on one line
+ * (what doesn't fit fades out), Review (opens the review card in the conversation) and Confirm and
+ * rank once there is something to confirm. The chat renders it from the first time the search is
+ * ready, so the conversation comes first; it rises into view once, then updates in place.
  */
 export function SearchBar({
   search,
@@ -85,7 +86,7 @@ export function SearchBar({
     <section
       aria-label={ready ? DOCK_TEXT.ready : DOCK_TEXT.soFar}
       className={cn(
-        "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border bg-white px-3.5 py-2.5 shadow-sm transition-colors",
+        "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border bg-white px-3.5 py-2.5 shadow-sm transition-colors motion-safe:animate-rise",
         ready ? "border-gold/60 ring-2 ring-gold/15" : "border-sand/80",
       )}
     >
@@ -141,8 +142,8 @@ export function SearchBar({
  * The review card at the end of the conversation (Chat first layout): the full criteria by group,
  * each chip removable with × (the wizard's pending brief, before any proposal, is read-only), the
  * assumptions, the list size, the live match count, Confirm and rank, Keep chatting and Edit in
- * form. In the conversation, so it scrolls with it and never squeezes the chat. The chat opens it
- * by itself when the search is ready, and the bar's Review button opens and closes it.
+ * form. In the conversation, so it scrolls with it and never squeezes the chat. Only the bar's
+ * Review button opens and closes it: it never opens by itself, so the search isn't shown twice.
  */
 export function SearchReview({
   ref,
