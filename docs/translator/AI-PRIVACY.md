@@ -16,9 +16,9 @@ We also send what you type, as typed, the AI's replies and your criteria once th
 
 For the one business you choose: its company name, industry, city, state, contact name and contact title, whether you want customers or partners, or employers, and your note if you write one. Nothing else from any row. Emails, phone numbers and websites in the draft become "[contact details]". You copy it; the tool never sends emails.
 
-## Finding contacts (draft until TR-69)
+## Finding contacts
 
-*This part describes contact discovery, which is being built. It is a draft until the real test on staging (TR-69) checks every sentence.*
+**Draft until TR-69.** This part describes contact discovery, which is being built. It stays a draft until the real test on staging (TR-69) checks every sentence.
 
 **When.** Only after you tick the businesses you want (at most 10 at a time) and confirm in a box that shows exactly what will be sent. Nothing is sent for the businesses you don't tick.
 
@@ -34,7 +34,7 @@ For the one business you choose: its company name, industry, city, state, contac
 
 **Nothing sent to the business.** The tool never emails or contacts anyone. You copy the contact and send from your own email.
 
-**Test data.** Besides the synthetic demo files, the only real people used are 3 to 4 test contacts who agreed to it, approved by Paul. Their file is never added to JCA's code.
+**Real people's names.** With the demo files, every name is made up. Once real data is used, the contact name is a real person's name, and it goes into the web searches. That is why the only real people used so far are 3 to 4 test contacts who agreed to it, approved by Paul. Their file is never added to JCA's code.
 
 ## Where it goes
 
@@ -52,14 +52,15 @@ OpenAI handles what it receives under its own terms; each request asks it not to
 
 Only JCA's two synthetic demo files can be loaded; real exports wait until the open items are closed.
 
+A test of finding contacts with 3 to 4 real people who agreed to it is planned on JCA's test site (TR-69), approved by Paul. It is a one-off test, not real exports.
+
 ## Open items
 
-- OpenAI: data use and retention terms (above); approval as a paid service (**Unverified**).
+- OpenAI: data use and retention terms (above), including what its web search keeps about the searches; approval as a paid service (**Unverified**). Must be closed before the real-contact test (TR-69).
+- Finding contacts: approval of the web search cost (**Unverified**).
 - Sending contact names, acceptable only while the data is synthetic.
 - What JCA's hosting service records about each request (**Unverified**).
 - Other languages, such as Spanish (written and tested in English only).
-- Finding contacts: what OpenAI's web search keeps about the searches, which include company and person names (**Unverified**, to check before TR-69).
-
 ## For developers
 
 The tests behind each promise: [Promise to test](README.md#promise-to-test) in the Translator developer guide.
