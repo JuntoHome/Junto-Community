@@ -16,6 +16,26 @@ We also send what you type, as typed, the AI's replies and your criteria once th
 
 For the one business you choose: its company name, industry, city, state, contact name and contact title, whether you want customers or partners, or employers, and your note if you write one. Nothing else from any row. Emails, phone numbers and websites in the draft become "[contact details]". You copy it; the tool never sends emails.
 
+## Finding contacts (draft until TR-69)
+
+*This part describes contact discovery, which is being built. It is a draft until the real test on staging (TR-69) checks every sentence.*
+
+**When.** Only after you tick the businesses you want (at most 10 at a time) and confirm in a box that shows exactly what will be sent. Nothing is sent for the businesses you don't tick.
+
+**What is sent.** For each business you tick: its company name, city, state, website, contact name and contact title. Nothing else from the row: no record IDs, phone numbers, emails or addresses.
+
+**The web search.** JCA's server asks OpenAI's web search to look for the business and its contact. **The searches include the company name and the person's name**, so OpenAI and the search services it uses see them.
+
+**Public pages only.** JCA's server opens public web pages to check that an email address really appears there. It never logs in, never gets past a paywall or a "prove you're human" check, never reads LinkedIn, and skips pages a website asks robots not to read. The website sees a visit from JCA's server, not from you.
+
+**No guessed emails.** An email is shown as found only when it appears, exactly, on the page it came from. The tool never builds addresses like first.last@ and never tests mailboxes.
+
+**Nothing stored.** The results stay on your screen and in your Excel download. JCA keeps no record of the businesses, searches, pages or results, and each request asks OpenAI not to store it. Start over or closing the page clears everything.
+
+**Nothing sent to the business.** The tool never emails or contacts anyone. You copy the contact and send from your own email.
+
+**Test data.** Besides the synthetic demo files, the only real people used are 3 to 4 test contacts who agreed to it, approved by Paul. Their file is never added to JCA's code.
+
 ## Where it goes
 
 Through JCA's own server to the AI provider, OpenAI. Only signed-in JCA admins can use it; JCA's key for OpenAI never reaches your browser.
@@ -38,6 +58,7 @@ Only JCA's two synthetic demo files can be loaded; real exports wait until the o
 - Sending contact names, acceptable only while the data is synthetic.
 - What JCA's hosting service records about each request (**Unverified**).
 - Other languages, such as Spanish (written and tested in English only).
+- Finding contacts: what OpenAI's web search keeps about the searches, which include company and person names (**Unverified**, to check before TR-69).
 
 ## For developers
 

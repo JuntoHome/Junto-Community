@@ -18,10 +18,11 @@ The developer guide for the Data Axle Translator. This file owns every Translato
 12. [Expected results](#expected-results)
 13. [How to add a new input format](#how-to-add-a-new-input-format)
 14. [Phase 2](#phase-2): [Overview](#overview), [Flow](#flow), [What is sent to the AI](#what-is-sent-to-the-ai), [Limits and failures](#limits-and-failures), [Run locally](#run-locally), [Simulate a failure](#simulate-a-failure), [Tests for the AI path](#tests-for-the-ai-path), [Promise to test](#promise-to-test), [QA run of the agent](#qa-run-of-the-agent), [Open items](#open-items)
-15. [How to change scoring](#how-to-change-scoring)
-16. [Troubleshooting](#troubleshooting)
-17. [Known limitations](#known-limitations)
-18. [Files in this folder](#files-in-this-folder): [The Reference Solutions sample](#the-reference-solutions-sample)
+15. [Phase 3](#phase-3): [Contact discovery overview](#contact-discovery-overview), [Journey](#journey), [What is sent for contact discovery](#what-is-sent-for-contact-discovery), [Research steps and stop rules](#research-steps-and-stop-rules), [Evidence check and labels](#evidence-check-and-labels), [Next Best Option and the result](#next-best-option-and-the-result), [The discovery route](#the-discovery-route), [Results screen](#results-screen), [Intro draft and export with contacts](#intro-draft-and-export-with-contacts), [Discovery limits and cost](#discovery-limits-and-cost), [Tests for contact discovery](#tests-for-contact-discovery), [Phase 3 open items](#phase-3-open-items)
+16. [How to change scoring](#how-to-change-scoring)
+17. [Troubleshooting](#troubleshooting)
+18. [Known limitations](#known-limitations)
+19. [Files in this folder](#files-in-this-folder): [The Reference Solutions sample](#the-reference-solutions-sample)
 
 ## What it is
 
@@ -1647,6 +1648,86 @@ Not decided or not checked yet. Don't treat any of these as settled. The plain-l
 - **Paul's answers** to questions 14 (AI calls through our server) and 19 (the intro draft) in [PHASE1-REVIEW.md](PHASE1-REVIEW.md) are not recorded yet.
 - **Real exports stay out of scope.** The file gate and the synthetic-only rule are unchanged in Phase 2.
 
+## Phase 3
+
+### Contact discovery overview
+
+Today the Translator turns a business spreadsheet into a ranked shortlist with reasons, and Phase 2's chat sets up the search and drafts an intro message. What is still missing is **who to contact and how to reach them**: real Reference Solutions exports have no email column at all. Phase 3 adds a **Find contacts** step. On the ranked list, the user ticks the few businesses they care about (for example 5), and for each one the Translator researches the public web. For each business it then shows either a **contact found** (a person and an email, with the page it came from), a **next best option** (another way in, such as a department inbox, clearly labeled), or **not found**, always with the reason. The intro draft can then use the contact found, and everything goes into the Excel download. **Nothing is ever sent to the businesses, and nothing is stored on our server.**
+
+- **Status: in progress.** TR-56 wrote the rules, the code guide, this section and the draft privacy section. No Phase 3 code exists yet; the headings below are filled in by the ticket named under each.
+- **The map:** the roadmap, issue #134. It has the research loop, the stop rules, the exact words for labels and statuses, and the order of the tickets (TR-56 to TR-69, milestone "Data Axle Translator Phase 3").
+- **How to write the code:** [PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md). Every Phase 3 change follows it, and it links to [PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md) for the shared patterns.
+- **What is sent, in plain language:** the draft "Finding contacts" section of [AI-PRIVACY.md](AI-PRIVACY.md#finding-contacts-draft-until-tr-69) (draft until TR-69).
+- **Rules:** [Rules](#rules) above, the hard rules in [../../CLAUDE.md](../../CLAUDE.md) and the roadmap's section 7. Phase 3 changes two of them: a third thing may leave the browser (the discovery fields below), and one test file of 3 to 4 real contacts who agreed may be used (approved by Paul, never committed, only its hash in `allowlist.ts`). Phase 1 and Phase 2 behave exactly as before.
+
+### Journey
+
+Steps A to C exist today and do not change. Phase 3 builds D to I.
+
+```mermaid
+flowchart LR
+  A[Upload file] --> B[Chat or form sets the search]
+  B --> C[Ranked shortlist]
+  C --> D[User ticks a few businesses]
+  D --> E[Confirm box shows exactly what will be sent]
+  E --> F[Research runs, one business at a time]
+  F --> G[One result card per business]
+  G --> H[Draft intro uses the contact]
+  G --> I[Excel download]
+```
+
+### What is sent for contact discovery
+
+A third kind of request may leave the browser, only after the user ticks businesses and confirms, and only to our own server route, `/api/translator/discover`. The exact request shape is set in TR-58 and the exact queries in TR-62; this table is the rule they must follow.
+
+| Who gets it | What | Never |
+|---|---|---|
+| Our route, `/api/translator/discover` | For **each business the user ticks** (at most 10 per run), one request with exactly six fields: **company, city, state, website, contact name, contact title** (`pickDiscoveryFields()`, `discovery/fields.ts`) | The record ID, phone, email, address, ZIP, industry, employees, NAICS, other executives or any other column. Anything about the businesses the user did not tick |
+| OpenAI's web search, through our route | The search queries our code writes for each research step. They include the **company name, the place, the website and the person's name and title**. The calls use `store: false` | Anything not in the six fields. The AI never writes the query |
+| Public web pages, fetched by our server | A plain request for a page's address, to check that an email really appears there. The site sees a visit from our server | Anything from the file. Pages behind a login, a paywall or a verification, LinkedIn, or pages `robots.txt` asks us not to read |
+| The browser, back from our route | Progress lines ("step n of 6") and one result per business: the statuses, the contact found or the next best option, the evidence labels, the source pages and the cost | |
+
+- **Nothing is stored** by our code: not the fields, the queries, the pages or the results. No Supabase, localStorage, sessionStorage, cookies or files. Results live in React state and the Excel download, like the rest of the Translator ([Session and Start over](#session-and-start-over)).
+- **Nothing is logged** but fixed codes, `translator_ai_discover_<code>` ([PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md#8-logging)).
+- **Nothing is sent to a business.** The user copies the contact and the draft and sends from their own email.
+- **The record ID stays in the browser.** The browser matches each result to its row itself.
+
+### Research steps and stop rules
+
+Filled in by TR-62 (the six steps, their queries and the research prompt) and TR-63 (the loop, the stop rules and the cost of each business).
+
+### Evidence check and labels
+
+Filled in by TR-60 (fetching a page and reading its visible text) and TR-61 (accepting or rejecting an email, and its evidence label).
+
+### Next Best Option and the result
+
+Filled in by TR-64.
+
+### The discovery route
+
+Filled in by TR-65.
+
+### Results screen
+
+Filled in by TR-66.
+
+### Intro draft and export with contacts
+
+Filled in by TR-67.
+
+### Discovery limits and cost
+
+Filled in by TR-58 (the limits and prices in `discovery/limits.ts`) and TR-63 (the cost per business).
+
+### Tests for contact discovery
+
+Filled in by TR-59 (the fake web) and TR-68 (the scenario tests T01 to T14 and the `__tests__/phase3-safety/` suite, with its promise to test table).
+
+### Phase 3 open items
+
+Filled in as Phase 3 goes. Known now: what OpenAI's web search keeps about the queries (to check with TR-57 and record in [AI-PRIVACY.md](AI-PRIVACY.md)), the real test on staging with the consented contacts (TR-69), and turning the draft privacy section into a reviewed one (TR-69).
+
 ## How to change scoring
 
 Scoring is the weights and the rules in [Scoring](#scoring). Any change to them changes the order users see, so do all of these:
@@ -1753,6 +1834,7 @@ The Translator's limitations and accepted risks are owned by [KNOWN-ISSUES.md](.
 | [Data_Axle_Translator_Phase2_Plan.pdf](Data_Axle_Translator_Phase2_Plan.pdf) | The Phase 2 plan (Nov 22, 2026): how the AI will help, the 10-step workflow, what the AI receives, its ten capabilities and what it will not do. Where it says the intro sends "one row", the six-field rule in [What is sent to the AI](#what-is-sent-to-the-ai) replaces it |
 | [AI-PRIVACY.md](AI-PRIVACY.md) | The one-page AI privacy note in plain language (TR-55): what the tool sends to the AI, what JCA keeps, the provider and the open items. Draft for review before it is shared |
 | [PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md) | How to write the Phase 2 code (TR-38): folder layout, layers, the capability and route patterns, and the "never do" list |
+| [PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md) | How to write the Phase 3 code, contact discovery (TR-56): folder layout, layers, the three privacy boundaries, dependency injection, results, logging, tests and the "never do" list |
 | [PHASE1-REVIEW.md](PHASE1-REVIEW.md) | Decisions for Paul from the Phase 1 walkthrough (TR-34) and the meeting notes. Answers stay empty until the meeting notes fill them |
 | [JCA_Data_Axle_Translator_Specification.docx](JCA_Data_Axle_Translator_Specification.docx) | Full spec: workflow, ranking rules, walkthroughs, edge cases, phases |
 | [JCA_Synthetic_Contacts.xlsx](JCA_Synthetic_Contacts.xlsx) | 500 fictional records, 9 columns, sheet `Contacts`. Used for the spec walkthroughs. SHA-256: `67a510867ed6c7273cfebabea5c6895e43bd2cae2c98395acd09146ba6ed580b` |
