@@ -35,7 +35,7 @@ The tree from the roadmap's section 6. Each line says what the file does and whi
 src/
   proxy.ts                    (existing) TR-65 adds /api/translator/discover to its matcher
   app/
-    api/translator/discover/
+    api/translator/discover/  planned (TR-65)
       route.ts                planned (TR-65). Thin route: builds the real dependencies,
                               calls handleDiscoverRequest()
   features/translator/
