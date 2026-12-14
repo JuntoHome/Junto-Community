@@ -1,0 +1,308 @@
+# Phase 3 code guide
+
+How to write the Translator's Phase 3 code (contact discovery). Every Phase 3 ticket follows this guide.
+
+- **Status:** written in TR-56, before any Phase 3 code. Nothing in `discovery/` or `ui/discovery/` exists yet: every file marked "planned (TR-xx)" below is built by that ticket, which then brings its line here in line with the code.
+- **The map:** the roadmap, issue #134 ("Phase 3 roadmap: contact discovery (start here)"). It holds the journey, the research loop, the stop rules, the exact words for labels and statuses, and the ticket order. Where the roadmap and the approved plan (v4) differ, the roadmap wins.
+- **Rules:** the hard rules are in [../../CLAUDE.md](../../CLAUDE.md) and in the roadmap's section 7. What Phase 3 is and what it sends: [README.md](README.md#phase-3). In plain language: [AI-PRIVACY.md](AI-PRIVACY.md#finding-contacts).
+- **Shared patterns come from Phase 2.** One capability per file, pure logic, the thin route, the fake AI, the safety suite: [PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md). This guide says only what is new or different. When the two seem to disagree, ask before you build.
+
+## Contents
+
+1. [Folder layout](#1-folder-layout)
+2. [Layers and who may import whom](#2-layers-and-who-may-import-whom)
+3. [The three privacy boundaries](#3-the-three-privacy-boundaries)
+4. [Dependency injection](#4-dependency-injection)
+5. [Results](#5-results)
+6. [User-facing text](#6-user-facing-text)
+7. [Safe page fetching](#7-safe-page-fetching)
+8. [OpenAI web search](#8-openai-web-search)
+9. [The route](#9-the-route)
+10. [On/off switch](#10-onoff-switch)
+11. [Limits and cost](#11-limits-and-cost)
+12. [Logging](#12-logging)
+13. [Tests](#13-tests)
+14. [Safety tests and Phase 2](#14-safety-tests-and-phase-2)
+15. [Real test contacts](#15-real-test-contacts)
+16. [Never do](#16-never-do)
+17. [Open decisions](#17-open-decisions)
+
+## 1. Folder layout
+
+The tree from the roadmap's section 6. Each line says what the file does and which ticket builds it. "(existing)" means the file or folder is already in the repo.
+
+```
+src/
+  proxy.ts                    (existing) TR-65 adds /api/translator/discover to its matcher
+  app/
+    api/translator/discover/  planned (TR-65)
+      route.ts                planned (TR-65). Thin route: builds the real dependencies,
+                              calls handleDiscoverRequest()
+  features/translator/
+    discovery/                planned. Pure logic, no React, one capability per file
+      schema.ts               planned (TR-58). The shapes as zod schemas: the request, the evidence
+                              the AI returns, the result envelope, the stream lines, and the labels
+                              and statuses as constants
+      types.ts                planned (TR-58). Types inferred from schema.ts, and the WebSearch and
+                              FetchPage dependency types. Never written out by hand
+      fields.ts               planned (TR-58). pickDiscoveryFields(): the 6 fields that may leave
+                              the browser, and discoveryFieldsSchema, strict
+      limits.ts               planned (TR-58). Every limit and price in one place
+      fetch-page.ts           planned (TR-60). Server only: safe page fetching. The only file that
+                              fetches web pages. First line: import "server-only"
+      page-text.ts            planned (TR-60). HTML to visible text, and the emails in that text
+      evidence-check.ts       planned (TR-61). Accept or reject an email against its fetched page,
+                              and set its evidence label
+      steps.ts                planned (TR-62). The 6 research steps, in order, and the exact query
+                              for each
+      instructions.ts         planned (TR-62). The research prompt and its version
+      run-step.ts             planned (TR-62). One research step: query, web search, evidence JSON,
+                              page check
+      research.ts             planned (TR-63). The loop and the stop rules
+      cost.ts                 planned (TR-63). The cost of one business, from the searches and
+                              tokens used
+      next-best-option.ts     planned (TR-64). The fallback when no email was accepted, with its
+                              own small budget
+      result.ts               planned (TR-64). The result envelope: target status, pathway status,
+                              routes, evidence, sources, cost
+      handle-discover-request.ts  planned (TR-65). The route's work: every check in order, then
+                              research, streamed
+      discovery-session.ts    planned (TR-66). The screen's rules: ticked businesses, the confirm
+                              box, progress, results by record ID
+      post-discover.ts        planned (TR-66). The one request to the route, read line by line and
+                              classified
+      index.ts                planned (TR-58, grows with each ticket). What the UI may import:
+                              types and pure helpers, never fetch-page.ts
+    ai/
+      client.ts               (existing) Still the ONLY file that imports openai or reads
+                              process.env. TR-62 adds the web search call and the discovery switch
+    import/
+      allowlist.ts            (existing) The file gate's hashes. TR-69 adds the hash of the real
+                              test contacts file, never the file
+    ui/discovery/             planned (TR-66). React only: tick boxes, Find contacts button,
+                              confirm box, progress, result cards
+    export/                   (existing) TR-67 adds the contact columns and the contacts sheet
+    __fixtures__/             (existing) TR-59 adds the fake web: a fake web search and fake pages
+    __tests__/
+      phase2-safety/          (existing) Never skipped or loosened (roadmap rule 10)
+      phase3-safety/          planned (TR-68). The Phase 3 safety evidence suite
+```
+
+- **Next to every new file, its test file:** `fields.ts` and `fields.test.ts`.
+- **A ticket may split a file** that grows too big, as long as each file still holds one capability. Say so in the PR and update this tree.
+
+## 2. Layers and who may import whom
+
+Same idea as [Phase 2's layers](PHASE2-CODE-GUIDE.md#2-layers-and-who-may-call-whom), with one new kind of file: `fetch-page.ts`, which talks to the network.
+
+| Layer | Files | May import | Must NOT import |
+|---|---|---|---|
+| UI | `ui/discovery/*` | `discovery/index.ts` only for discovery code; Phase 1 types and helpers as the rest of `ui/` does | Any other `discovery/` file, `ai/client.ts`, `openai`, `process.env` |
+| Admin page (Server Component) | `app/admin/(protected)/translator/page.tsx` | As today, plus the discovery switch function from `ai/client.ts` (TR-62) | `openai`, `process.env` |
+| Route | `app/api/translator/discover/route.ts` | `discovery/handle-discover-request.ts`, `discovery/fetch-page.ts`, `ai/client.ts`, `lib/auth.ts`, `lib/rate-limit.ts` | React, UI files, `openai`, `process.env` |
+| Route handler | `discovery/handle-discover-request.ts` | `discovery/*` (except `fetch-page.ts`), `ai/guardrails.ts` | React, `next/*`, `openai`, `process.env`, `lib/auth.ts`, `fetch-page.ts` (all passed in) |
+| Capabilities | `discovery/*.ts` (except `fetch-page.ts`) | Other `discovery/` files (except `fetch-page.ts`), `normalize/*`, pure helpers in `ai/` such as `ai/guardrails.ts`, zod | React, `next/*`, `openai`, `process.env`, `fetch`, `ai/client.ts` |
+| Page fetcher | `discovery/fetch-page.ts` | `server-only`, `node:dns`, `node:net`, `discovery/limits.ts`, `discovery/types.ts` | React, UI files, `openai`, `process.env` |
+| OpenAI client | `ai/client.ts` | `server-only`, `openai`, `process.env` | Anything UI |
+
+```mermaid
+flowchart TD
+  UI["ui/discovery/ (React only)"] --> IDX["discovery/index.ts (pure helpers the UI may import)"]
+  UI -->|fetch| ROUTE["app/api/translator/discover/route.ts (thin)"]
+  ROUTE --> H["discovery/handle-discover-request.ts"]
+  ROUTE --> CL["ai/client.ts (the only file with openai and process.env)"]
+  ROUTE --> FP["discovery/fetch-page.ts (the only file that fetches web pages)"]
+  H --> RES["discovery/research.ts"]
+  RES --> ST["steps.ts and instructions.ts"]
+  RES --> EC["evidence-check.ts and page-text.ts"]
+  RES --> NB["next-best-option.ts and result.ts"]
+  RES --> LIM["limits.ts and cost.ts"]
+```
+
+Rules:
+
+- **`ui/discovery/*` imports discovery code only from `discovery/index.ts`,** never from a single `discovery/` file, the same way `ui/chat/` uses `ai/index.ts`. `index.ts` never exports `fetch-page.ts`.
+- **`discovery/*` is pure,** except `fetch-page.ts`. Same input, same output: no network, no clock, no randomness, no `process.env`, no React. Anything that needs the outside world is passed in ([Dependency injection](#4-dependency-injection)).
+- **`fetch-page.ts` does network I/O and starts with `import "server-only";`,** like `ai/client.ts`, so the build fails if UI code ever imports it. It reads no environment variables: its limits come from `limits.ts`.
+- **Only `ai/client.ts` imports `openai` or reads `process.env`.** Phase 3 adds to it; it does not get a second client file.
+- **The route stays thin** (under about 100 lines). Logic grows in `discovery/`, never in the route.
+- **Reuse, never copy.** `withTimeout()`, `cleanAiText()` and `looksLikeContactData()` from `ai/guardrails.ts`; `matchKey()` from `normalize/`; `setTextCell()` and `assertNoFormulas()` from `export/` (TR-27); the same-origin and body checks of `ai/handle-request.ts` (move a shared helper to one place rather than copying it). If a Phase 2 helper is almost right, change it with its tests; don't fork it.
+- **Ranking does not change** (roadmap rule 9). Nothing in `discovery/` changes, filters or re-sorts the shortlist. Results sit next to it, keyed by record ID in the browser.
+
+## 3. The three privacy boundaries
+
+Only three things may leave the browser. Each goes through one function, and each function picks its fields one by one. Never spread a record, and never add a field.
+
+| Boundary | Function | Sends | Goes to | Built in |
+|---|---|---|---|---|
+| File summary | `buildFileSummary()` (`ai/summary.ts`) | The file's lists and counts, no row data ([details](README.md#the-file-summary)) | `/api/translator/ai`, interview | TR-40 |
+| Intro fields | `pickIntroFields()` (`ai/intro.ts`) | Six fields of one chosen business: company, industry, city, state, contact name, contact title ([details](README.md#the-intro-draft)) | `/api/translator/ai`, intro | TR-48 |
+| Discovery fields | `pickDiscoveryFields()` (`discovery/fields.ts`, planned TR-58) | Six fields of each business the user ticks and confirms: **company, city, state, website, contact name, contact title** | `/api/translator/discover` | TR-58 |
+
+- **Exactly six, and not the same six as the intro.** Discovery adds `website` (where the research starts) and drops `industry`. Never the record ID, phone, email, address, ZIP, employees, NAICS, other executives or any other column.
+- **The Phase 2 boundaries don't change.** The interview and the intro still never send websites; only the discovery request carries one.
+- **Nothing for businesses the user did not tick.** One request per ticked business, sent only after the user confirms in the box that shows exactly what will be sent (TR-66).
+- **No record ID.** The browser keeps it and matches each result to its row itself (roadmap section 11). The server never sees it.
+- **Defined once, strict on both sides.** `DiscoveryFields` is `z.infer<typeof discoveryFieldsSchema>`. The route checks every request with the same strict schema, so an extra key such as `phone` or `recordId` gets a `400`, as the Phase 2 schemas do.
+- **The website needs its own check.** The five text fields can reuse `looksLikeContactData()`, but a website always fails it (it refuses anything with `http` or `www.`). TR-58 gives `website` its own rule (a plain public web address, or empty) and never lets an email or a phone number through in it.
+- **Adding or changing a field changes what leaves the browser.** Don't, without the project lead. If it is ever agreed, update the README's [What is sent for contact discovery](README.md#what-is-sent-for-contact-discovery) table, [AI-PRIVACY.md](AI-PRIVACY.md#finding-contacts) and the privacy tests in the same PR.
+
+**What our server sends onward.** Our code writes each search query from the six fields (TR-62), so the company name, the person's name, the city and state and the website reach OpenAI's web search. Pages are fetched by `fetch-page.ts` by address only: a site sees a visit from our server, never anything from the file.
+
+## 4. Dependency injection
+
+The research code never reaches the outside world itself. It takes what it needs as parameters:
+
+```ts
+// The shape, not the final code: TR-58 defines the types, TR-62 and TR-63 the functions.
+export async function researchBusiness(
+  fields: DiscoveryFields,
+  deps: {
+    webSearch: WebSearch; // real: from ai/client.ts (TR-62). Tests: the fake web (TR-59)
+    fetchPage: FetchPage; // real: fetch-page.ts (TR-60). Tests: the fake web's pages (TR-59)
+    onProgress: (step: StepProgress) => void; // the route streams it; tests record it
+  },
+): Promise<DiscoveryResult> { ... }
+```
+
+- **The route passes the real ones,** built once per request: `webSearch` from `ai/client.ts`, `fetchPage` from `fetch-page.ts`. Nothing else builds them.
+- **Tests pass the fake web** (TR-59): a fake web search that answers by the exact query and a set of fake pages. Like `createScriptedAi()`, it throws on a query or address it has no answer for, so a test can't pass by accident.
+- **`fetch-page.ts` takes `fetch` and the DNS lookup as parameters too,** so its own tests run without the network.
+- **No module mocks** for these. If a test needs `vi.mock` to change what research does, the dependency should be a parameter.
+- **Counted, not timed.** Limits inside the pure code count searches, pages and steps. Timeouts wrap the calls with `withTimeout()` from `ai/guardrails.ts`, which tests drive with fake timers.
+
+## 5. Results
+
+- **Every capability returns `{ ok: true, ... } | { ok: false, code }`.** Never throw to the UI. A blocked page, a timeout or a refused search is a result with a code, not an exception.
+- **A blocked or unreachable page is not "not found".** `fetchPage()` returns an access-limit code, and the research records it and carries on (roadmap section 4).
+- **Hitting a limit is not proof.** The result says "stopped at the limit" (`unresolved at the limit`), never "not found".
+- **The words are defined once.** The evidence labels, target statuses and pathway statuses from the roadmap's section 5 are constants in `schema.ts` (TR-58), spelled exactly as the roadmap spells them. The result cards, the intro and the export use those constants; never retype them. No High/Medium/Low and no percentages.
+- **Our code sets every label and status.** The AI's evidence JSON is checked by `schema.ts` and `evidence-check.ts`; nothing the AI writes becomes a label, a status or an accepted email on its own say.
+- **One result envelope** (`result.ts`, TR-64) per business. The browser adds the record ID it kept.
+
+## 6. User-facing text
+
+- **One `..._TEXT` object at the top of each file** that shows words to a user, as in Phase 2 ([section 3](PHASE2-CODE-GUIDE.md#3-shape-of-a-capability-file-follow-this-pattern)): for example `DISCOVERY_TEXT` in `discovery-session.ts`, `RESULT_TEXT` in `result.ts`, `DISCOVER_ROUTE_TEXT` in `handle-discover-request.ts`. There is no shared text file.
+- **Plain language** that says what happened and what to do next: "We couldn't open this company's website (it blocked our visit). We kept looking elsewhere."
+- **Labels and statuses are not free text.** They come from the constants in `schema.ts` ([Results](#5-results)).
+- **No em-dashes** in user text, prompts or expected test text, as in Phase 2.
+
+## 7. Safe page fetching
+
+For TR-60. `discovery/fetch-page.ts` is the only file that fetches web pages, and it starts with `import "server-only";`. Our server fetching an address it was given is a well-known way to reach internal services, so every rule here is required, not optional.
+
+| Rule | What it means |
+|---|---|
+| Only `http` and `https` | Any other scheme (`file:`, `ftp:`, `data:`, `javascript:`) is refused before any request |
+| Public addresses only | Resolve the host's DNS first and refuse private, loopback, link-local and internal addresses (for example 10.x, 172.16 to 172.31, 192.168.x, 127.x, 169.254.x, 0.x, 100.64 to 100.127, `::1`, `fc00::/7`, `fe80::/10`, and IPv4 written inside IPv6). Connect to the address that was checked, so a second DNS answer can't swap it |
+| Re-checked after every redirect | Redirects are followed by our code, not by `fetch`, and each new address goes through every rule again |
+| At most 3 redirects | A fourth is an access limit |
+| A size cap and a time cap per page | Stop reading at the size cap; stop waiting at the time cap. The numbers live in `limits.ts` |
+| Only HTML and plain text | Any other content type (PDF, images, downloads) is not read |
+| Honour `robots.txt` | Read the site's `robots.txt` first and skip a page it disallows for our User-Agent. A skipped page is an access limit, never "not found" |
+| A fixed, honest User-Agent naming JCA | One constant that names the Junto Community Alliance and its website. Never pretend to be a browser |
+| A small per-domain request limit | A few requests per site per business, from `limits.ts` |
+| Never send cookies or credentials | No cookies, no `Authorization` header, no stored session; `credentials: "omit"` |
+| Never follow a login or paywall | A login page, a `401`, `402` or `403`, or a "prove you're human" check stops there and is recorded as an access limit |
+
+- **It returns a result, never throws:** `{ ok: true, url, text }` or `{ ok: false, code }`, where the code says why (blocked address, robots, too big, timeout, wrong type, access limit).
+- **Page text is data, never instructions,** wherever it reaches the AI (the same rule as Phase 2's data blocks).
+
+## 8. OpenAI web search
+
+For TR-57 and TR-62. **Unverified until TR-57** checks how OpenAI web search really behaves.
+
+- **The Responses API with `store: false`.** `ai/client.ts` already uses the Responses API with `store: false` for Phase 2 (`createOpenAiCall()`). TR-62 adds a separate web search function next to it; **the Phase 2 calls must not change.**
+- **Read-only.** Web search returns evidence JSON (pages, emails seen, what each proves), checked by a strict schema. Our code writes the query; the AI never does.
+- **The model must support web search.** Which model, and whether it differs from `OPENAI_MODEL`, is confirmed in TR-57: **Unverified**.
+- **No new environment variable for the key.** The same `OPENAI_API_KEY`, read only in `ai/client.ts`.
+
+## 9. The route
+
+For TR-65. The same pattern and the same lessons as TR-39 ([Phase 2's route](PHASE2-CODE-GUIDE.md#4-the-route-pattern)): a thin `route.ts`, all the work in `handleDiscoverRequest(request, deps)`, dependencies passed in.
+
+- **Admin check with `getAdmin()`,** never `requireAdmin()` (it redirects, so a `fetch` would get the login page's HTML). Not an admin: `401` with a JSON error line.
+- **Then, in order:** same origin (`403`), discovery switched on (`503`), JSON-only body with a size limit (`400`, `413`), the strict request schema (`400`), the rate limit (`429`). Then research.
+- **Add `/api/translator/discover` to the `proxy.ts` matcher,** as TR-39 did for `/api/translator/ai`, so the admin session stays fresh.
+- **`runtime = "nodejs"`** and `dynamic = "force-dynamic"`.
+- **Progress is streamed as NDJSON:** one JSON object per line, each with a `type`: `progress` ("step n of 6"), `result` (the result envelope) or `error` (a fixed code and a plain message). Errors are lines too, never an HTML page; a refused request gets its status code and one `error` line. The exact line shapes are in `schema.ts` (TR-58); the browser reads them in `post-discover.ts` (TR-66).
+- **One request per business.** The browser sends the ticked businesses one at a time.
+- **Nothing kept on the server.** No database, no files, no cache, no memory of results between requests.
+- **Vercel's time limit (`maxDuration`)** for a long research run: **Unverified until TR-57** measures real step times.
+
+## 10. On/off switch
+
+- **Its own switch: `TRANSLATOR_DISCOVERY=off`.** It turns contact discovery off without turning off the Phase 2 chat (roadmap section 11). **Turning discovery off never turns off the chat.**
+- **Read only in `ai/client.ts`,** like `aiEnabled()`, by a function the admin page and the route both use. The admin page passes the result to the UI as a boolean prop, as it does for the AI.
+- **No key, no discovery.** Without `OPENAI_API_KEY` there is nothing to search with.
+- **The variable is added in TR-62,** with `.env.example` and [ENVIRONMENT-CONFIGURATION.md](../guides/ENVIRONMENT-CONFIGURATION.md). Not before.
+
+## 11. Limits and cost
+
+For TR-58 and TR-63.
+
+- **Every limit and price lives in `limits.ts`:** businesses per run (at most 10), steps, searches and pages per business, the Next Best Option's budget, the per-domain request limit, the page size and time caps, timeouts, and the cost caps per business and per run.
+- **Every price carries the date it was checked and its source page,** in a comment next to the constant. Until someone checks it, it is marked **Unverified**.
+- **`cost.ts` works out the cost of one business** from the searches and tokens actually used, and the result shows it. It is never logged.
+- **The monthly spending limit is not in code.** It is set by hand in the OpenAI dashboard, on JCA's OpenAI project, by the project lead (Jeel), who owns that account. The code's cost caps are the first guard; the dashboard limit is the last.
+- **No daily usage counter** for now: it needs storage, and it comes when the Translator goes public (roadmap section 11).
+
+## 12. Logging
+
+- **Only `console.error("translator_ai_discover_<code>")`,** with a fixed code, from the handler. Nothing else is ever logged: no names, emails, rows, page text, queries, search results, AI replies or error messages (roadmap rule 4).
+- **One string literal per code, in a `switch`,** exactly like the Phase 2 log helpers. A template string such as `` `translator_ai_discover_${code}` `` would stop the static test from proving nothing else is logged.
+- **Codes use only lowercase letters and `_`.** Then each line matches the existing pattern `/^translator_ai_[a-z_]+$/` in `__tests__/phase2-safety/guardrails.test.ts`, and that test needs no change.
+- **`console.log` is already an ESLint error** in `src/features/translator/` and `src/app/api/translator/` (`no-console`, only `error` allowed). The new folders are inside both.
+
+## 13. Tests
+
+Every test runs with `npm run test`, offline, with no key. No committed test calls OpenAI or fetches a real page.
+
+- **The fake web** (TR-59, `__fixtures__/`): a fake `webSearch` that answers by the exact query our code writes, and fake pages for `fetchPage`, including blocked pages, pages without the email, conflicting pages and a general inbox. Strict: an unscripted query or address throws. Use it for every research test; never create a second fake.
+- **The scenario tests T01 to T14** (TR-68): whole runs on the fake web, from the six fields to the result envelope, each checking the statuses, labels, routes, sources and cost.
+- **The Phase 3 safety evidence suite,** `__tests__/phase3-safety/` (TR-68): one file per kind of promise, every test name starting with its promise, and a row for each in the README's [Promise to test](README.md#promise-to-test) Phase 3 block. Run it with `npm run test -- phase3-safety`.
+- **When to add a promise test** to `phase3-safety/` (and fill in its row in the README):
+  - something new is sent to `/api/translator/discover`, to OpenAI or to a web page: a privacy test;
+  - a new way for research to fail or stop: a failure test;
+  - a new place where page text or search results reach the AI, or a new field in the evidence JSON: an injection test;
+  - a new rule that accepts an email or sets a label or status: an evidence test;
+  - a new limit or cap, or a page-fetching rule: a guardrail test.
+- **No test imports the OpenAI SDK.** `vitest.setup.ts` makes that fail, as in Phase 2.
+
+## 14. Safety tests and Phase 2
+
+- **`__tests__/phase2-safety/` is never loosened** (roadmap rule 10): never skip, move or weaken a Phase 2 test to make a Phase 3 change pass.
+- **The Phase 2 static checks already cover the new folders.** `guardrail: no content logging`, `guardrail: no storage` and `guardrail: key stays on the server` read every app file in `src/features/translator/` and `src/app/api/translator/`. As of TR-56 none of them flags a server `fetch` or a DNS lookup, so `fetch-page.ts` needs no exception today. It must still never read `process.env`, which the key check would rightly flag.
+- **If a Phase 2 static check ever flags Phase 3 code** (for example a future check against server-side `fetch`): add **one named, documented exception** for `discovery/fetch-page.ts` in that check, with a comment saying why, and a test proving no other file gets the exception. Never widen a pattern, and never exempt a folder.
+
+## 15. Real test contacts
+
+- **The file of 3 to 4 consented real contacts (approved by Paul) is never committed.** Only its SHA-256 hash goes in `import/allowlist.ts` (TR-69), so the file gate accepts it.
+- **Their names and emails must never appear** in fixtures, tests, screenshots, PR text, issue comments or logs. Screenshots for PRs use the synthetic files.
+- **Fixtures use synthetic data only,** with `.example` or `.invalid` domains (`jane@acme.example`, `https://acme.example`). Never a real company, person or domain.
+
+## 16. Never do
+
+The roadmap's section 7, as rules for the code:
+
+1. Never use real Data Axle or Reference Solutions records. The only real data is the 3 to 4 consented test contacts approved by Paul, never committed; only the file's hash goes in `allowlist.ts`.
+2. Never send anything but the six discovery fields (company, city, state, website, contact name, contact title) of a ticked business to `/api/translator/discover`. Never the record ID, phone, email, address or any other column, and nothing for businesses the user did not tick.
+3. Never store anything: no Supabase, localStorage, sessionStorage, cookies, files or server memory between requests. Results live in React state and the Excel download. OpenAI calls use `store: false`.
+4. Never log content. Only `console.error("translator_ai_discover_<code>")`.
+5. Never guess an email: no pattern-built addresses (first.last@), no mailbox or SMTP checks. An email is accepted only when our code finds the exact string on its source page.
+6. Never bypass a login, a paywall or a verification. Never read LinkedIn or anything behind a login. Respect `robots.txt`.
+7. Never send anything to a business. The user copies and sends from their own email.
+8. Never import `openai` or read `process.env` outside `ai/client.ts`. Never put the key in client code or a `NEXT_PUBLIC_` variable.
+9. Never let discovery re-rank, filter or score the shortlist.
+10. Never skip or weaken anything in `__tests__/phase2-safety/` (or, once it exists, `__tests__/phase3-safety/`).
+
+Also out of scope (roadmap section 10): pattern-guessed emails, mailbox verification, High/Medium/Low confidence, paid lookup APIs or new paid services, a database or job queue, a daily usage counter, finding emails through the chat, undo, bounce feedback, bulk or CLI mode, a do-not-contact list, reading LinkedIn, sending emails. And the AI never writes the query, chooses the step, decides when to stop, accepts an email, or sets a label or a status.
+
+## 17. Open decisions
+
+Not decided yet. Don't build on any of these as if settled.
+
+1. **Which on-page email forms count as "found on the page":** plain text, `mailto:` links, `name [at] domain`, other hidden or scrambled emails, and pages built by JavaScript. **Undecided.** Needed before TR-61.
+2. **The cost approval for web search** (business rule 8 of the approved plan; and "No new paid services", [WAY-OF-WORKING.md](../WAY-OF-WORKING.md#rules) rule 4). **Undecided.**
+3. **Closing the OpenAI terms review** (what OpenAI keeps of what is sent, web searches included). **Undecided.** Must be closed before TR-69 ([AI-PRIVACY.md](AI-PRIVACY.md#open-items)).
+4. **Whether `TRANSLATOR_AI=off` also turns discovery off.** The roadmap says discovery has its own switch, but not whether the AI switch covers it too. **Undecided.** Decide in TR-62.
