@@ -1670,7 +1670,7 @@ Not decided or not checked yet. Don't treat any of these as settled. The plain-l
 
 Today the Translator turns a business spreadsheet into a ranked shortlist with reasons, and Phase 2's chat sets up the search and drafts an intro message. What is still missing is **who to contact and how to reach them**: real Reference Solutions exports have no email column at all. Phase 3 adds a **Find contacts** step. On the ranked list, the user ticks the few businesses they care about (for example 5), and for each one the Translator researches the public web. For each business it then shows either a **contact found** (a person and an email, with the page it came from), a **next best option** (another way in, such as a department inbox, clearly labeled), or **not found**, always with the reason. The intro draft can then use the contact found, and everything goes into the Excel download. **Nothing is ever sent to the businesses, and nothing is stored on our server.**
 
-- **Status: In progress.** TR-56 wrote the rules, the code guide, this section and the draft privacy section. No Phase 3 code exists yet; the headings below are filled in by the ticket named under each.
+- **Status: In progress.** TR-56 wrote the rules, the code guide, this section and the draft privacy section. TR-57 checked OpenAI web search. TR-58 added the shapes, the six discovery fields and the limits (`src/features/translator/discovery/`); nothing in the app uses them yet. The headings below are filled in by the ticket named under each.
 - **The map:** the roadmap, issue #134. It has the research loop, the stop rules, the exact words for labels and statuses, and the order of the tickets (TR-56 to TR-69, milestone "Data Axle Translator Phase 3").
 - **How to write the code:** [PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md). Every Phase 3 change follows it, and it links to [PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md) for the shared patterns.
 - **How OpenAI web search behaves:** [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md) (TR-57). Measured on 51 calls before any code: the exact query is kept on gpt-5.4-mini (with an instruction about quote marks), gpt-6.2-sol and gpt-6.3-astra, never on the gpt-4.1 models; one search per call with `max_tool_calls: 1`; the recommended model and tool settings; cost and time per call and per business; and the decisions for Jeel.
@@ -1695,7 +1695,7 @@ flowchart LR
 
 ### What is sent for contact discovery
 
-A third kind of request may leave the browser, only after the user ticks businesses and confirms, and only to our own server route, `/api/translator/discover`. The exact request shape is set in TR-58 and the exact queries in TR-62; this table is the rule they must follow. The Phase 2 requests ([What is sent to the AI](#what-is-sent-to-the-ai)) don't change.
+A third kind of request may leave the browser, only after the user ticks businesses and confirms, and only to our own server route, `/api/translator/discover`. The exact request shape is set below ([The six fields](#the-six-fields), TR-58) and the exact queries in TR-62; this table is the rule they must follow. The Phase 2 requests ([What is sent to the AI](#what-is-sent-to-the-ai)) don't change.
 
 | Sent | Never sent |
 |---|---|
@@ -1710,6 +1710,23 @@ A third kind of request may leave the browser, only after the user ticks busines
 - **Its own switch.** `TRANSLATOR_DISCOVERY=off` turns contact discovery off without turning off the chat (added in TR-62).
 - **Nothing is sent to a business.** The user copies the contact and the draft and sends from their own email.
 - **The record ID stays in the browser.** The browser matches each result to its row itself.
+
+#### The six fields
+
+Set in TR-58. `pickDiscoveryFields()` (`discovery/fields.ts`) builds them in the browser, field by field, from the row's normalized display values, never by spreading the row. The route checks every request again with `discoveryInputSchema` (`discovery/schema.ts`), which is strict: any other key, such as `recordId`, `phone` or `email`, is refused.
+
+| Field | From the row | Rule |
+|---|---|---|
+| `company` | Company | Required, 1 to 120 characters. Cleaned like the intro fields (`sanitizeSummaryValue()`): line breaks and control characters removed, spaces collapsed, cut to 120. With no company left, the business isn't researched: "This business has no company name in the file, so we can't look for its contacts." |
+| `city` | City | Cleaned the same way, or `null` |
+| `state` | State | Cleaned the same way, or `null` |
+| `website` | Website (Reference Solutions files; the synthetic layout has no website column) | Only the form `https://host` (`normalizeWebsite()`, below), or `null`. A website that can't be used becomes `null` and the business is still researched |
+| `contactName` | Name (the main contact) | Cleaned the same way, or `null` |
+| `contactTitle` | Title (the main contact's) | Cleaned the same way, or `null` |
+
+- **Contact data is dropped.** A text field that looks like contact data (an `@`, `http`, `www.`, or 7 or more digits) becomes `null`, with Phase 2's rule (`looksLikeContactData()`). So a title holding an email or a name holding a phone number is never sent.
+- **The website form.** Always `https://<host>`: the host lowercased, international names as punycode, no path, query, fragment or port. `HTTP://WWW.Example.com/about?x=1#y` is sent as `https://www.example.com`. It becomes `null` for: any scheme other than http or https; a user name or password in it; a port other than 80 or 443; any IP address, including number forms such as `http://2130706433` and IPv6; `localhost`; names ending in `.local`, `.internal` or `.localhost`; and names with no dot (`https://intranet`). The server refuses any website not already in this form.
+- **Never read:** the record ID, email, phone, address, ZIP, employees, size range, industry, NAICS, other executives or any source cell. A test records every key `pickDiscoveryFields()` reads and allows only the six.
 
 ### Research steps
 
@@ -1737,7 +1754,39 @@ Filled in by TR-67 (the contact columns and sheet, and the intro draft using the
 
 ### Limits and cost
 
-Filled in by TR-58 (the limits and prices in `discovery/limits.ts`) and TR-63 (the cost per business).
+Set in TR-58. Every limit and price lives in `DISCOVERY_LIMITS` (`discovery/limits.ts`), each with a one-line reason; nothing else in the code may write one of these numbers, and the schemas import their size caps from it. The starting values come from the web search check ([PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), TR-57, measured on gpt-5.4-mini) unless marked **Unverified**: those are first guesses, to check in TR-60 and TR-69. TR-63 adds the cost of each business.
+
+| Limit | Value | Why |
+|---|---|---|
+| Searches, named research | 10 | The plan's figure; about 30 s on gpt-5.4-mini |
+| Pages, named research | 15 | The plan's figure: about one and a half per search |
+| Extra searches, Next Best Option | 5 | 10 + 5 = 15, TR-57's figure per business |
+| Extra pages, Next Best Option | 15 | The plan's figure: a general inbox may need its site's contact pages read |
+| Searches per research step | 1 | One call runs exactly one search with `max_tool_calls: 1` (TR-57 question 2) |
+| Pages per research step | 3 | Most useful search results named 1 to 5 pages (TR-57) |
+| Businesses per run | 10 | Keeps a run's cost and the data sent small (roadmap section 11) |
+| Businesses researched at once | 3 | Faster than one by one, without bursts of searches |
+| Timeout per search call | 20 s | Slowest call seen: 5.4 s on gpt-5.4-mini, 12.1 s on gpt-6.3-astra (TR-57 question 10) |
+| Timeout per business | 120 s | 15 calls at the median take about 45 s; leaves room for pages, inside a 300 s route (TR-57 question 11) |
+| Timeout per page fetch | 10 s | **Unverified** first guess: TR-57 timed AI calls only. A page that takes longer is an access limit |
+| Redirects per page | 3 | A fourth is an access limit ([PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md#7-safe-page-fetching)) |
+| Bytes read per page | 1,000,000 | **Unverified** first guess: well above a normal contact page, far below a download |
+| Delay between requests to one site | 1 s | **Unverified** first guess: polite to small business sites |
+| Requests to one site, per business | 5 | **Unverified** first guess: "a few per site" |
+| Cost cap per business | $0.30 | 15 searches at the dearest call seen ($0.018) is $0.27 (TR-57 question 9) |
+| Cost cap per run | $3.00 | 10 businesses at the business cap |
+
+**Prices** (Standard tier), used to work out the cost:
+
+| Price | Value | Checked | Source |
+|---|---|---|---|
+| OpenAI web search | $10.00 per 1,000 search calls, plus the search content tokens at the model's input rate | 2026-12-14 (TR-57) | https://developers.openai.com/api/docs/pricing |
+| gpt-5.4-mini, per 1M tokens | $0.75 input, $0.075 cached input, $4.50 output | 2026-12-14 (TR-57) | https://developers.openai.com/api/docs/pricing |
+| gpt-6.2-sol, per 1M tokens | $2.00 input, $0.10 cached input, $10.00 output | 2026-12-14 (TR-57) | https://developers.openai.com/api/docs/pricing |
+
+- **Both candidate models are priced** because the model isn't decided yet (decision 1 in [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md#decisions-needed-from-jeel)). On gpt-6.2-sol a call costs about twice as much, so the $0.30 cap stops a business at about 9 to 11 searches, not 15.
+- **Size caps** (characters, or items in a list): each of the five text fields 120, the website 261 (`https://` plus the longest host name, 253), a URL 2,048, a source page title 200, a page excerpt 500, a query 400, a note 300, the explanation 1,000; per business at most 30 pieces of evidence (one per page read), 10 contact routes and 45 trace entries (one per search and one per page).
+- **The monthly spending limit is not in code.** The OpenAI project has none for now, by Jeel's decision (2026-12-14); the cost caps above are the guard.
 
 ### Tests for contact discovery
 
