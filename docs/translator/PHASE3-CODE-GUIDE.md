@@ -210,11 +210,11 @@ For TR-60. `discovery/fetch-page.ts` is the only file that fetches web pages, an
 
 ## 8. OpenAI web search
 
-For TR-57 and TR-62. **Unverified until TR-57** checks how OpenAI web search really behaves.
+For TR-57 and TR-62. Checked in TR-57: see [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md) (the exact query, the model, the tool settings, cost and time, measured on 51 calls).
 
 - **The Responses API with `store: false`.** `ai/client.ts` already uses the Responses API with `store: false` for Phase 2 (`createOpenAiCall()`). TR-62 adds a separate web search function next to it; **the Phase 2 calls must not change.**
 - **Read-only.** Web search returns evidence JSON (pages, emails seen, what each proves), checked by a strict schema. Our code writes the query; the AI never does.
-- **The model must support web search.** Which model, and whether it differs from `OPENAI_MODEL`, is confirmed in TR-57: **Unverified**.
+- **The model must support web search and keep the exact query.** The gpt-4.1 models don't keep it (they put a backslash before every quote mark). TR-57 recommends gpt-5.4-mini with an instruction about the quote marks, or gpt-6.2-sol, as its own setting, separate from `OPENAI_MODEL`: see [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md). Jeel decides (decision 1 there).
 - **No new environment variable for the key.** The same `OPENAI_API_KEY`, read only in `ai/client.ts`.
 
 ## 9. The route
@@ -228,7 +228,7 @@ For TR-65. The same pattern and the same lessons as TR-39 ([Phase 2's route](PHA
 - **Progress is streamed as NDJSON:** one JSON object per line, each with a `type`: `progress` ("step n of 6"), `result` (the result envelope) or `error` (a fixed code and a plain message). Errors are lines too, never an HTML page; a refused request gets its status code and one `error` line. The exact line shapes are in `schema.ts` (TR-58); the browser reads them in `post-discover.ts` (TR-66).
 - **One request per business.** The browser sends the ticked businesses one at a time.
 - **Nothing kept on the server.** No database, no files, no cache, no memory of results between requests.
-- **Vercel's time limit (`maxDuration`)** for a long research run: **Unverified until TR-57** measures real step times.
+- **Vercel's time limit (`maxDuration`)** for a long research run: see [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md) (question 11: about 3 s a call, about 45 s for 15 searches; Vercel's documented default is 300 s). This project's plan and Fluid Compute setting are still **Unverified**.
 
 ## 10. On/off switch
 
@@ -302,7 +302,7 @@ Also out of scope (roadmap section 10): pattern-guessed emails, mailbox verifica
 
 Not decided yet. Don't build on any of these as if settled.
 
-1. **Which on-page email forms count as "found on the page":** plain text, `mailto:` links, `name [at] domain`, other hidden or scrambled emails, and pages built by JavaScript. **Undecided.** Needed before TR-61.
+1. **Which on-page email forms count as "found on the page":** plain text, `mailto:` links, `name [at] domain`, other hidden or scrambled emails, and pages built by JavaScript. **Undecided.** Needed before TR-61. TR-57 saw only plain text and `mailto:`, and found that the exact string alone isn't enough: most matches were another organisation's email ([PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), question 8).
 2. **The cost approval for web search** (business rule 8 of the approved plan; and "No new paid services", [WAY-OF-WORKING.md](../WAY-OF-WORKING.md#rules) rule 4). **Undecided.**
 3. **Closing the OpenAI terms review** (what OpenAI keeps of what is sent, web searches included). **Undecided.** Must be closed before TR-69 ([AI-PRIVACY.md](AI-PRIVACY.md#open-items)).
 4. **Whether `TRANSLATOR_AI=off` also turns discovery off.** The roadmap says discovery has its own switch, but not whether the AI switch covers it too. **Undecided.** Decide in TR-62.
