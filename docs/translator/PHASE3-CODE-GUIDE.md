@@ -2,7 +2,7 @@
 
 How to write the Translator's Phase 3 code (contact discovery). Every Phase 3 ticket follows this guide.
 
-- **Status:** written in TR-56, before any Phase 3 code. Nothing in `discovery/` or `ui/discovery/` exists yet: every file marked "planned (TR-xx)" below is built by that ticket, which then brings its line here in line with the code.
+- **Status:** written in TR-56, before any Phase 3 code. TR-58 built the first files of `discovery/` (the shapes, the six fields, the limits and the index); nothing in the app uses them yet. Every file still marked "planned (TR-xx)" below is built by that ticket, which then brings its line here in line with the code.
 - **The map:** the roadmap, issue #134 ("Phase 3 roadmap: contact discovery (start here)"). It holds the journey, the research loop, the stop rules, the exact words for labels and statuses, and the ticket order. Where the roadmap and the approved plan (v4) differ, the roadmap wins.
 - **Rules:** the hard rules are in [../../CLAUDE.md](../../CLAUDE.md) and in the roadmap's section 7. What Phase 3 is and what it sends: [README.md](README.md#phase-3). In plain language: [AI-PRIVACY.md](AI-PRIVACY.md#finding-contacts).
 - **Shared patterns come from Phase 2.** One capability per file, pure logic, the thin route, the fake AI, the safety suite: [PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md). This guide says only what is new or different. When the two seem to disagree, ask before you build.
@@ -39,15 +39,14 @@ src/
       route.ts                planned (TR-65). Thin route: builds the real dependencies,
                               calls handleDiscoverRequest()
   features/translator/
-    discovery/                planned. Pure logic, no React, one capability per file
-      schema.ts               planned (TR-58). The shapes as zod schemas: the request, the evidence
-                              the AI returns, the result envelope, the stream lines, and the labels
-                              and statuses as constants
-      types.ts                planned (TR-58). Types inferred from schema.ts, and the WebSearch and
-                              FetchPage dependency types. Never written out by hand
-      fields.ts               planned (TR-58). pickDiscoveryFields(): the 6 fields that may leave
-                              the browser, and discoveryFieldsSchema, strict
-      limits.ts               planned (TR-58). Every limit and price in one place
+    discovery/                Pure logic, no React, one capability per file
+      schema.ts               (TR-58) The shapes as zod schemas (discoveryInputSchema, evidence,
+                              contact route, search trace entry, result envelope), the word lists
+                              with their words, and normalizeWebsite(). TR-65 adds the stream lines
+      types.ts                (TR-58) The types inferred from schema.ts, re-exported, and the
+                              WebSearchCall and PageFetcher dependency types
+      fields.ts               (TR-58) pickDiscoveryFields(): the 6 fields that may leave the browser
+      limits.ts               (TR-58) DISCOVERY_LIMITS: every limit, price and size cap in one place
       fetch-page.ts           planned (TR-60). Server only: safe page fetching. The only file that
                               fetches web pages. First line: import "server-only"
       page-text.ts            planned (TR-60). HTML to visible text, and the emails in that text
@@ -71,8 +70,8 @@ src/
                               box, progress, results by record ID
       post-discover.ts        planned (TR-66). The one request to the route, read line by line and
                               classified
-      index.ts                planned (TR-58, grows with each ticket). What the UI may import:
-                              types and pure helpers, never fetch-page.ts
+      index.ts                (TR-58, grows with each ticket) What the UI may import: types and
+                              pure helpers, never fetch-page.ts. index.test.ts checks its import graph
     ai/
       client.ts               (existing) Still the ONLY file that imports openai or reads
                               process.env. TR-62 adds the web search call and the discovery switch
@@ -137,14 +136,15 @@ Only three things may leave the browser. Each goes through one function, and eac
 |---|---|---|---|---|
 | File summary | `buildFileSummary()` (`ai/summary.ts`) | The file's lists and counts, no row data ([details](README.md#the-file-summary)) | `/api/translator/ai`, interview | TR-40 |
 | Intro fields | `pickIntroFields()` (`ai/intro.ts`) | Six fields of one chosen business: company, industry, city, state, contact name, contact title ([details](README.md#the-intro-draft)) | `/api/translator/ai`, intro | TR-48 |
-| Discovery fields | `pickDiscoveryFields()` (`discovery/fields.ts`, planned TR-58) | Six fields of each business the user ticks and confirms: **company, city, state, website, contact name, contact title** | `/api/translator/discover` | TR-58 |
+| Discovery fields | `pickDiscoveryFields()` (`discovery/fields.ts`) | Six fields of each business the user ticks and confirms: **company, city, state, website, contact name, contact title** | `/api/translator/discover` | TR-58 |
 
 - **Exactly six, and not the same six as the intro.** Discovery adds `website` (where the research starts) and drops `industry`. Never the record ID, phone, email, address, ZIP, employees, NAICS, other executives or any other column.
 - **The Phase 2 boundaries don't change.** The interview and the intro still never send websites; only the discovery request carries one.
 - **Nothing for businesses the user did not tick.** One request per ticked business, sent only after the user confirms in the box that shows exactly what will be sent (TR-66).
 - **No record ID.** The browser keeps it and matches each result to its row itself (roadmap section 11). The server never sees it.
-- **Defined once, strict on both sides.** `DiscoveryFields` is `z.infer<typeof discoveryFieldsSchema>`. The route checks every request with the same strict schema, so an extra key such as `phone` or `recordId` gets a `400`, as the Phase 2 schemas do.
-- **The website needs its own check.** The five text fields can reuse `looksLikeContactData()`, but a website always fails it (it refuses anything with `http` or `www.`). TR-58 gives `website` its own rule (a plain public web address, or empty) and never lets an email or a phone number through in it.
+- **Defined once, strict on both sides.** `DiscoveryInput` is `z.infer<typeof discoveryInputSchema>` (`schema.ts`). The route checks every request with the same strict schema, so an extra key such as `phone` or `recordId` gets a `400`, as the Phase 2 schemas do.
+- **How `pickDiscoveryFields()` builds them.** Field by field from `record.normalized`, like `pickIntroFields()`: `company`, `city`, `state`, `contactName` (from `name`) and `contactTitle` (from `title`) go through `sanitizeSummaryValue(value, 120)`, so a value that looks like contact data becomes `null`. The website goes through `normalizeWebsite()`; an unusable one becomes `null` and the row is still researched. With no company it returns `{ ok: false, reason }` (`FIELDS_TEXT`). It reads no other key of the record; `fields.test.ts` proves it with a proxy that records every key read.
+- **The website has its own rule, `normalizeWebsite()`** (`schema.ts`), because a website always fails `looksLikeContactData()`. It returns the canonical `https://<host>` or `null`. It accepts `http(s)://...` or a bare domain, lowercases the host, turns international names into punycode (both through `URL`) and drops the path, query, fragment and port 80 or 443. It returns `null` for credentials in the URL, any other port, any non-http scheme, any IP form (IPv4, IPv6, and number forms such as `2130706433` or `0x7f000001`, which `URL` turns into dotted IPv4 first), `localhost`, hosts ending in `.local`, `.internal` or `.localhost`, and single-label hosts. One trailing dot is dropped. `discoveryInputSchema` accepts a website only when it already equals `normalizeWebsite(website)`, so an email or a phone number can never pass in it.
 - **Adding or changing a field changes what leaves the browser.** Don't, without the project lead. If it is ever agreed, update the README's [What is sent for contact discovery](README.md#what-is-sent-for-contact-discovery) table, [AI-PRIVACY.md](AI-PRIVACY.md#finding-contacts) and the privacy tests in the same PR.
 
 **What our server sends onward.** Our code writes each search query from the six fields (TR-62), so the company name, the person's name, the city and state and the website reach OpenAI's web search. Pages are fetched by `fetch-page.ts` by address only: a site sees a visit from our server, never anything from the file.
@@ -154,12 +154,12 @@ Only three things may leave the browser. Each goes through one function, and eac
 The research code never reaches the outside world itself. It takes what it needs as parameters:
 
 ```ts
-// The shape, not the final code: TR-58 defines the types, TR-62 and TR-63 the functions.
+// The shape, not the final code: TR-58 defined the types (types.ts), TR-62 and TR-63 the functions.
 export async function researchBusiness(
-  fields: DiscoveryFields,
+  fields: DiscoveryInput,
   deps: {
-    webSearch: WebSearch; // real: from ai/client.ts (TR-62). Tests: the fake web (TR-59)
-    fetchPage: FetchPage; // real: fetch-page.ts (TR-60). Tests: the fake web's pages (TR-59)
+    webSearch: WebSearchCall; // real: from ai/client.ts (TR-62). Tests: the fake web (TR-59)
+    fetchPage: PageFetcher; // real: fetch-page.ts (TR-60). Tests: the fake web's pages (TR-59)
     onProgress: (step: StepProgress) => void; // the route streams it; tests record it
   },
 ): Promise<DiscoveryResult> { ... }
@@ -176,7 +176,14 @@ export async function researchBusiness(
 - **Every capability returns `{ ok: true, ... } | { ok: false, code }`.** Never throw to the UI. A blocked page, a timeout or a refused search is a result with a code, not an exception.
 - **A blocked or unreachable page is not "not found".** `fetchPage()` returns an access-limit code, and the research records it and carries on (roadmap section 4).
 - **Hitting a limit is not proof.** The result says "stopped at the limit" (`unresolved at the limit`), never "not found".
-- **The words are defined once.** The evidence labels, target statuses and pathway statuses from the roadmap's section 5 are constants in `schema.ts` (TR-58), spelled exactly as the roadmap spells them. The result cards, the intro and the export use those constants; never retype them. No High/Medium/Low and no percentages.
+- **The words are defined once.** The evidence labels, target statuses and pathway statuses from the roadmap's section 5 are constants in `schema.ts` (TR-58): short machine values (`EVIDENCE_LABELS`, `TARGET_STATUSES`, `PATHWAY_STATUSES`, and also `ROUTE_TYPES`, `ROUTE_SCOPES`, `RESEARCH_STAGES`), each with a `..._WORDS` map of the words shown to users, typed `Record<Value, string>`, so a new value without its words doesn't compile. The section 5 words are spelled exactly as the roadmap spells them; the words for route types, scopes and stages are ours. The result cards, the intro and the export use those maps; never retype them. No High/Medium/Low and no percentages.
+- **The shapes** (`schema.ts`, TR-58), each a strict zod schema with every string and list capped from `limits.ts`, and each type `z.infer`:
+  - `discoveryInputSchema`: the six fields of one business; `company` required, the rest nullable; no record ID.
+  - `evidenceSchema`: one source page: ID, title, `url` (public http or https), `publishedDate` (a date or `"unknown"`), `accessedAt`, `proves` (address, role, identity, purpose; at least one, each once), a capped page excerpt, `party` (first or third) and a conflict note.
+  - `contactRouteSchema`: one way in: route type, `value` (an email for the inbox types, an https address for `form` and `named_link`, a phone number for `phone`, by `ROUTE_VALUE_KINDS`), recipient, scope, evidence label, at least one evidence ID, date note and next action.
+  - `searchTraceEntrySchema`: one search or one page read: stage, the exact query or the page, outcome, access limit (only with the `access_limited` outcome), counts, reason, model and prompt version.
+  - `resultEnvelopeSchema`: everything for one business: target and pathway status, primary, other and lead route IDs, routes, evidence, trace, stop reason, limits hit, explanation, cost, model and prompt version. Every route ID it names and every evidence ID a route names must exist, IDs are never repeated, and the cost is finite and 0 or more.
+- **The dependencies** (`types.ts`, TR-58): `WebSearchCall` takes `{ stage, query, instructions, allowedDomains? }` and gives `{ ok: true, raw, searchesUsed, queriesRun, sources, usage }` or `{ ok: false, code }` with Phase 2's codes. It has no count of pages the AI opened: TR-57 found those can't be counted. `PageFetcher` takes a URL and gives `{ ok: true, finalUrl, status, html, fetchedAt }` or `{ ok: false, code }` with a code from `PAGE_FETCH_CODES`.
 - **Our code sets every label and status.** The AI's evidence JSON is checked by `schema.ts` and `evidence-check.ts`; nothing the AI writes becomes a label, a status or an accepted email on its own say.
 - **One result envelope** (`result.ts`, TR-64) per business. The browser adds the record ID it kept.
 
@@ -205,7 +212,7 @@ For TR-60. `discovery/fetch-page.ts` is the only file that fetches web pages, an
 | Never send cookies or credentials | No cookies, no `Authorization` header, no stored session; `credentials: "omit"` |
 | Never follow a login or paywall | A login page, a `401`, `402` or `403`, or a "prove you're human" check stops there and is recorded as an access limit |
 
-- **It returns a result, never throws:** `{ ok: true, url, text }` or `{ ok: false, code }`, where the code says why (blocked address, robots, too big, timeout, wrong type, access limit).
+- **It returns a result, never throws:** `PageFetcher` in `types.ts`, `{ ok: true, finalUrl, status, html, fetchedAt }` or `{ ok: false, code }`. The code says why, from `PAGE_FETCH_CODES` in `schema.ts`: `bad_url`, `blocked_address`, `robots`, `too_many_redirects`, `too_big`, `timeout`, `wrong_type`, `login_or_paywall`, `http_error`, `unreachable`. Every one is an access limit.
 - **Page text is data, never instructions,** wherever it reaches the AI (the same rule as Phase 2's data blocks).
 
 ## 8. OpenAI web search
@@ -225,7 +232,7 @@ For TR-65. The same pattern and the same lessons as TR-39 ([Phase 2's route](PHA
 - **Then, in order:** same origin (`403`), discovery switched on (`503`), JSON-only body with a size limit (`400`, `413`), the strict request schema (`400`), the rate limit (`429`). Then research.
 - **Add `/api/translator/discover` to the `proxy.ts` matcher,** as TR-39 did for `/api/translator/ai`, so the admin session stays fresh.
 - **`runtime = "nodejs"`** and `dynamic = "force-dynamic"`.
-- **Progress is streamed as NDJSON:** one JSON object per line, each with a `type`: `progress` ("step n of 6"), `result` (the result envelope) or `error` (a fixed code and a plain message). Errors are lines too, never an HTML page; a refused request gets its status code and one `error` line. The exact line shapes are in `schema.ts` (TR-58); the browser reads them in `post-discover.ts` (TR-66).
+- **Progress is streamed as NDJSON:** one JSON object per line, each with a `type`: `progress` ("step n of 6"), `result` (the result envelope) or `error` (a fixed code and a plain message). Errors are lines too, never an HTML page; a refused request gets its status code and one `error` line. TR-65 adds the exact line shapes to `schema.ts`; the browser reads them in `post-discover.ts` (TR-66).
 - **One request per business.** The browser sends the ticked businesses one at a time.
 - **Nothing kept on the server.** No database, no files, no cache, no memory of results between requests.
 - **Vercel's time limit (`maxDuration`)** for a long research run: see [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md) (question 11: about 3 s a call, about 45 s for 15 searches; Vercel's documented default is 300 s). This project's plan and Fluid Compute setting are still **Unverified**.
@@ -241,7 +248,8 @@ For TR-65. The same pattern and the same lessons as TR-39 ([Phase 2's route](PHA
 
 For TR-58 and TR-63.
 
-- **Every limit and price lives in `limits.ts`:** businesses per run (at most 10), steps, searches and pages per business, the Next Best Option's budget, the per-domain request limit, the page size and time caps, timeouts, and the cost caps per business and per run.
+- **Every limit and price lives in `limits.ts`** (TR-58), in one frozen object, `DISCOVERY_LIMITS`, grouped as `research` (searches and pages for named research and the Next Best Option, and per step), `run` (businesses per run, at once), `time` (per call, per business, per page), `fetching` (redirects, page bytes, the delay and request limit per site), `cost` (caps per business and per run), `prices` and `sizes` (every string and list cap the schemas use). Each number has a one-line reason; first guesses say **Unverified**. The values and reasons are in the README's [Limits and cost](README.md#limits-and-cost).
+- **Nothing else writes one of these numbers.** The schemas import their size caps from it; later tickets import the rest. The UI gets the per-run cap from `index.ts` (`MAX_BUSINESSES_PER_RUN`).
 - **Every price carries the date it was checked and its source page,** in a comment next to the constant. Until someone checks it, it is marked **Unverified**.
 - **`cost.ts` works out the cost of one business** from the searches and tokens actually used, and the result shows it. It is never logged.
 - **The monthly spending limit is not in code.** It is set by hand in the OpenAI dashboard, on JCA's OpenAI project, by the project lead (Jeel), who owns that account. The code's cost caps are the first guard; the dashboard limit is the last.
