@@ -6,7 +6,7 @@
  * Where the numbers come from: the plan (v4), the roadmap (#134) and the web search check
  * (TR-57, docs/translator/PHASE3-WEB-SEARCH-CHECK.md, measured on gpt-5.4-mini on 2026-12-14 and
  * 2026-12-15). Every number has a one-line reason; a number that is a first guess, not a
- * measurement, says so.
+ * measurement, says "Unverified first guess".
  * This module is pure (no React, no I/O).
  */
 
@@ -55,18 +55,18 @@ export const DISCOVERY_LIMITS = deepFreeze({
     callTimeoutMs: 20_000,
     /** One business, in ms. 15 calls at the median is about 45 s; leaves room for pages, inside a 300 s route (TR-57 Q11). */
     businessTimeoutMs: 120_000,
-    /** One page fetch, in ms. First guess (TR-57 timed AI calls only): a public page that takes longer is an access limit. */
+    /** One page fetch, in ms. Unverified first guess (TR-57 timed AI calls only): a public page that takes longer is an access limit. */
     pageFetchTimeoutMs: 10_000,
   },
 
   fetching: {
     /** Redirects followed for one page. A fourth is an access limit (code guide section 7). */
     maxRedirects: 3,
-    /** Bytes read from one page before we stop. First guess: well above a normal contact page, far below a download. */
+    /** Bytes read from one page before we stop. Unverified first guess: well above a normal contact page, far below a download. */
     maxPageBytes: 1_000_000,
-    /** Least time between two requests to the same site, in ms. First guess: polite to small business sites. */
+    /** Least time between two requests to the same site, in ms. Unverified first guess: polite to small business sites. */
     sameDomainDelayMs: 1_000,
-    /** Requests to one site for one business. First guess: "a few per site" (code guide sections 7 and 11). */
+    /** Requests to one site for one business. Unverified first guess: "a few per site" (code guide sections 7 and 11). */
     requestsPerDomain: 5,
   },
 
