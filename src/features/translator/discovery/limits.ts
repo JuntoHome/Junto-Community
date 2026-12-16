@@ -70,6 +70,17 @@ export const DISCOVERY_LIMITS = deepFreeze({
     requestsPerDomain: 5,
   },
 
+  evidence: {
+    /** Characters either side of an email in which the person's name or role must appear (TR-61). Unverified first guess: about one line or table row. */
+    nearbyChars: 150,
+    /** Words either side of an email two sources must share, all of them, to count as one copied listing (TR-61). Unverified first guess. */
+    copyBlockWords: 8,
+    /** Words right after the person's name read as their job on that page, to spot another role (TR-61, T13). Unverified first guess. */
+    roleAfterNameWords: 6,
+    /** Days after its published date that a source counts as historical (TR-61). Unverified first guess: two years. */
+    historicalAfterDays: 730,
+  },
+
   cost: {
     /** Most one business may cost, in USD. 15 searches at the dearest call seen ($0.018) is $0.27 (TR-57 Q9). */
     businessCapUsd: 0.3,

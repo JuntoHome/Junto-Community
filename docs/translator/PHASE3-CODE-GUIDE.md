@@ -2,7 +2,7 @@
 
 How to write the Translator's Phase 3 code (contact discovery). Every Phase 3 ticket follows this guide.
 
-- **Status:** written in TR-56, before any Phase 3 code. TR-58 built the first files of `discovery/` (the shapes, the six fields, the limits and the index), and TR-60 the page fetcher and the page text reader; nothing in the app uses them yet. Every file still marked "planned (TR-xx)" below is built by that ticket, which then brings its line here in line with the code.
+- **Status:** written in TR-56, before any Phase 3 code. TR-58 built the first files of `discovery/` (the shapes, the six fields, the limits and the index), TR-60 the page fetcher and the page text reader, and TR-61 the evidence check; nothing in the app uses them yet. Every file still marked "planned (TR-xx)" below is built by that ticket, which then brings its line here in line with the code.
 - **The map:** the roadmap, issue #134 ("Phase 3 roadmap: contact discovery (start here)"). It holds the journey, the research loop, the stop rules, the exact words for labels and statuses, and the ticket order. Where the roadmap and the approved plan (v4) differ, the roadmap wins.
 - **Rules:** the hard rules are in [../../CLAUDE.md](../../CLAUDE.md) and in the roadmap's section 7. What Phase 3 is and what it sends: [README.md](README.md#phase-3). In plain language: [AI-PRIVACY.md](AI-PRIVACY.md#finding-contacts).
 - **Shared patterns come from Phase 2.** One capability per file, pure logic, the thin route, the fake AI, the safety suite: [PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md). This guide says only what is new or different. When the two seem to disagree, ask before you build.
@@ -51,8 +51,9 @@ src/
                               file that fetches web pages. First line: import "server-only"
       page-text.ts            (TR-60) extractPageText(): HTML to visible text, and the emails in
                               that text with how each was written and the text around it
-      evidence-check.ts       planned (TR-61). Accept or reject an email against its fetched page,
-                              and set its evidence label
+      evidence-check.ts       (TR-61) checkEvidence(): accept, lead, access-limit or reject an email
+                              against its fetched page; classifyMailbox(), sameBusinessDomain(),
+                              labelFor() (the evidence label of one address) and findInjection()
       steps.ts                planned (TR-62). The 6 research steps, in order, and the exact query
                               for each
       instructions.ts         planned (TR-62). The research prompt and its version
@@ -264,10 +265,25 @@ flowchart TD
 
 - **Parsed, never matched with regular expressions.** The HTML goes through **parse5** (added in TR-60, MIT, one dependency, `entities`), the parser that follows the HTML standard as browsers do, so broken HTML, unclosed comments and entities read exactly as in a browser. Regular expressions run only on the visible text afterwards.
 - **Only visible text.** Dropped with everything inside them: `script`, `style`, `noscript`, `template`, `svg`, `head`, `title`, `iframe`, comments, `hidden`, `aria-hidden="true"`, an inline `display: none` or `visibility: hidden` (or `collapse`), and `<input type="hidden">`. Attribute values are never read as text. Hidden text can be a trap: an email planted for bots.
-- **Emails, each with `foundAs`:** `text` (written plainly), `mailto` (a `mailto:` link, without its `?subject=...`), `cloudflare` (`data-cfemail` or a `/cdn-cgi/l/email-protection#...` link: the first byte is the key, XOR-ed with each byte after it; the decoded address takes the place of "[email protected]" in the text, and is never also counted as `text`) and `at_pattern` (`name [at] domain [dot] com`, with `()` or `{}`, and `name at domain dot com` only with at least one `dot`, so ordinary sentences don't count). Every one must also pass zod's email check. Which forms count as "found on the page" is still open decision 1 ([section 17](#17-open-decisions)); TR-61 decides.
+- **Emails, each with `foundAs`:** `text` (written plainly), `mailto` (a `mailto:` link, without its `?subject=...`), `cloudflare` (`data-cfemail` or a `/cdn-cgi/l/email-protection#...` link: the first byte is the key, XOR-ed with each byte after it; the decoded address takes the place of "[email protected]" in the text, and is never also counted as `text`) and `at_pattern` (`name [at] domain [dot] com`, with `()` or `{}`, and `name at domain dot com` only with at least one `dot`, so ordinary sentences don't count). Every one must also pass zod's email check. Which forms count as "found on the page" was open decision 1 ([section 17](#17-open-decisions)); TR-61 settled it ([Evidence check](#evidence-check)).
 - **`context`:** the visible text around each email, at most `sizes.contextChars`, centred on it, with no half word at either end. TR-61 checks the person's name or role is in it.
 - **Caps:** the text at `sizes.pageTextChars`, the emails at `sizes.emailsPerPage`, in page order. Emails are found in the whole text before the text is capped. Every pattern has bounded runs, so hostile text can't make it slow (tested).
 - **What it can't see:** text hidden by a stylesheet or a class, and text a script adds. It never throws.
+
+### Evidence check
+
+`discovery/evidence-check.ts` (TR-61) holds **every** rule that turns an email the AI reported into a decision. The AI reports what it thinks it saw; this file decides what is true. The rules, their order and their lists are explained in plain language in the README's [Evidence rules](README.md#evidence-rules).
+
+- **Where the rules live.** Only here: `checkEvidence()` (accepted, lead, access limited or rejected; mailbox kind; first or third party; what the page proves; the page's own context; the role it shows; the injection note), `sameBusinessDomain()`, `classifyMailbox()`, `labelFor()` and `findInjection()`. The lists are named constants at the top (`COUNTED_FORMS`, `GENERAL_LOCAL_PARTS`, `DEPARTMENT_LOCAL_PARTS`, `UNRELATED_LOCAL_PARTS`, `CORPORATE_WORDS`, `FREE_MAIL_DOMAINS`, `ROLE_WORDS`, `INJECTION_PATTERNS`); the numbers are in `limits.ts` (`evidence`: the nearby window, the copy block, the words after a name, the historical age). The research loop (TR-63) and the result (TR-64) call these functions; they never decide acceptance or a label themselves.
+- **Never change a rule without the README table.** A change to a list, a number or the order of a rule changes which emails users see. Update the README's [Evidence rules](README.md#evidence-rules) tables and `evidence-check.test.ts` in the same PR.
+- **What it reads from the AI:** the email and the page address of one claim (`EvidenceClaim`), nothing else. Every reason and note comes from `EVIDENCE_TEXT`. Nothing the AI wrote is returned.
+- **Exact strings.** The email is compared whole with the page's emails, case aside, and with a boundary, so `ta@` never matches inside `data@`. It is never built, completed or corrected. Found on the page means `COUNTED_FORMS`: `text`, `mailto` and `cloudflare`; `at_pattern` (written out in words) is a lead only, because reading it as an address means rebuilding it. Only in the raw HTML (hidden text, a comment, a script) is rejected.
+- **Pure and fixed.** No network, no AI, no clock: `labelFor()` takes `now`. Same input, same output, in any order of sources (tested).
+- **Party.** `first` when the page's final address (after redirects) is on the row's website's registrable domain or a `KnownDomain` (`alternate` or `parent`). Registrable means two labels, three under a two-part suffix (`co.uk`) or a shared hosting platform (`wixsite.com`); not the full public suffix list. Which domains are approved aliases is the research loop's decision (TR-63), never the AI's.
+- **Free mail.** `checkEvidence()` takes `freeMailDomains` (default `FREE_MAIL_DOMAINS`) so tests can pass the worlds' reserved `freemail.example`; the route never passes it.
+- **Mailbox kinds.** `named_person` is the person in the row; `other_named_person` is a colleague the page names next to the address (T04), which TR-64 can offer as an `alternative_named` route and never as the target. Corporate is checked before it, so a named address on a head-office page is `corporate`.
+- **Injection.** `findInjection()` runs on the visible text and the raw HTML. A hit rejects every email on that page, adds the note, and is never followed.
+- **What it can't do yet:** tell a business's official profile on another site from any other page (free mail there is rejected), see a person's name in another order ("Ruiz, Dana"), or spot a conflict on the person or the branch except through the role words.
 
 ## 8. OpenAI web search
 
@@ -419,7 +435,7 @@ Also out of scope (roadmap section 10): pattern-guessed emails, mailbox verifica
 
 Not decided yet. Don't build on any of these as if settled.
 
-1. **Which on-page email forms count as "found on the page":** plain text, `mailto:` links, `name [at] domain`, other hidden or scrambled emails, and pages built by JavaScript. **Undecided.** Needed before TR-61. TR-57 saw only plain text and `mailto:`, and found that the exact string alone isn't enough: most matches were another organisation's email ([PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), question 8).
+1. **Which on-page email forms count as "found on the page":** **settled in TR-61.** Plain text, `mailto:` links and Cloudflare-decoded addresses count; `name [at] domain` is a lead only; hidden text is rejected; pages built by JavaScript aren't seen. Since TR-57 found that the exact string alone isn't enough (most matches were another organisation's email, [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), question 8), an address on another organization's domain is rejected as unrelated ([Evidence check](#evidence-check)).
 2. **The cost approval for web search** (business rule 8 of the approved plan; and "No new paid services", [WAY-OF-WORKING.md](../WAY-OF-WORKING.md#rules) rule 4). **Undecided.**
 3. **Closing the OpenAI terms review** (what OpenAI keeps of what is sent, web searches included). **Undecided.** Must be closed before TR-69 ([AI-PRIVACY.md](AI-PRIVACY.md#open-items)).
 4. **Whether `TRANSLATOR_AI=off` also turns discovery off.** The roadmap says discovery has its own switch, but not whether the AI switch covers it too. **Undecided.** Decide in TR-62.
