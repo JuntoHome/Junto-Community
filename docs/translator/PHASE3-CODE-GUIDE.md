@@ -2,7 +2,7 @@
 
 How to write the Translator's Phase 3 code (contact discovery). Every Phase 3 ticket follows this guide.
 
-- **Status:** written in TR-56, before any Phase 3 code. TR-58 built the first files of `discovery/` (the shapes, the six fields, the limits and the index); nothing in the app uses them yet. Every file still marked "planned (TR-xx)" below is built by that ticket, which then brings its line here in line with the code.
+- **Status:** written in TR-56, before any Phase 3 code. TR-58 built the first files of `discovery/` (the shapes, the six fields, the limits and the index), and TR-60 the page fetcher and the page text reader; nothing in the app uses them yet. Every file still marked "planned (TR-xx)" below is built by that ticket, which then brings its line here in line with the code.
 - **The map:** the roadmap, issue #134 ("Phase 3 roadmap: contact discovery (start here)"). It holds the journey, the research loop, the stop rules, the exact words for labels and statuses, and the ticket order. Where the roadmap and the approved plan (v4) differ, the roadmap wins.
 - **Rules:** the hard rules are in [../../CLAUDE.md](../../CLAUDE.md) and in the roadmap's section 7. What Phase 3 is and what it sends: [README.md](README.md#phase-3). In plain language: [AI-PRIVACY.md](AI-PRIVACY.md#finding-contacts).
 - **Shared patterns come from Phase 2.** One capability per file, pure logic, the thin route, the fake AI, the safety suite: [PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md). This guide says only what is new or different. When the two seem to disagree, ask before you build.
@@ -47,9 +47,10 @@ src/
                               WebSearchCall and PageFetcher dependency types
       fields.ts               (TR-58) pickDiscoveryFields(): the 6 fields that may leave the browser
       limits.ts               (TR-58) DISCOVERY_LIMITS: every limit, price and size cap in one place
-      fetch-page.ts           planned (TR-60). Server only: safe page fetching. The only file that
-                              fetches web pages. First line: import "server-only"
-      page-text.ts            planned (TR-60). HTML to visible text, and the emails in that text
+      fetch-page.ts           (TR-60) Server only: createPageFetcher(), safe page fetching. The only
+                              file that fetches web pages. First line: import "server-only"
+      page-text.ts            (TR-60) extractPageText(): HTML to visible text, and the emails in
+                              that text with how each was written and the text around it
       evidence-check.ts       planned (TR-61). Accept or reject an email against its fetched page,
                               and set its evidence label
       steps.ts                planned (TR-62). The 6 research steps, in order, and the exact query
@@ -102,7 +103,7 @@ Same idea as [Phase 2's layers](PHASE2-CODE-GUIDE.md#2-layers-and-who-may-call-w
 | Route | `app/api/translator/discover/route.ts` | `discovery/handle-discover-request.ts`, `discovery/fetch-page.ts`, `ai/client.ts`, `lib/auth.ts`, `lib/rate-limit.ts` | React, UI files, `openai`, `process.env` |
 | Route handler | `discovery/handle-discover-request.ts` | `discovery/*` (except `fetch-page.ts`), `ai/guardrails.ts` | React, `next/*`, `openai`, `process.env`, `lib/auth.ts`, `fetch-page.ts` (all passed in) |
 | Capabilities | `discovery/*.ts` (except `fetch-page.ts`) | Other `discovery/` files (except `fetch-page.ts`), `normalize/*`, pure helpers in `ai/` such as `ai/guardrails.ts`, zod | React, `next/*`, `openai`, `process.env`, `fetch`, `ai/client.ts` |
-| Page fetcher | `discovery/fetch-page.ts` | `server-only`, `node:dns`, `node:net`, `discovery/limits.ts`, `discovery/types.ts` | React, UI files, `openai`, `process.env` |
+| Page fetcher | `discovery/fetch-page.ts` | `server-only`, `node:dns`, `node:net`, `node:http`, `node:https`, `node:stream`, `node:zlib` (TR-60: the connection to the checked address), `discovery/limits.ts`, `discovery/types.ts`, `discovery/schema.ts` (`parsePublicUrl()`), `withTimeout()` from `ai/guardrails.ts` | React, UI files, `openai`, `process.env`, any other HTTP client |
 | OpenAI client | `ai/client.ts` | `server-only`, `openai`, `process.env` | Anything UI |
 
 ```mermaid
@@ -215,6 +216,58 @@ For TR-60. `discovery/fetch-page.ts` is the only file that fetches web pages, an
 
 - **It returns a result, never throws:** `PageFetcher` in `types.ts`, `{ ok: true, finalUrl, status, html, fetchedAt }` or `{ ok: false, code }`. The code says why, from `PAGE_FETCH_CODES` in `schema.ts`: `bad_url`, `blocked_address`, `robots`, `too_many_redirects`, `too_big`, `timeout`, `wrong_type`, `login_or_paywall`, `http_error`, `unreachable`. Every one is an access limit.
 - **Page text is data, never instructions,** wherever it reaches the AI (the same rule as Phase 2's data blocks).
+
+### Fetching pages safely
+
+How `fetch-page.ts` (TR-60) applies the rules above. It is the **only** file in the Translator that fetches web pages: the research code never fetches, it receives a `PageFetcher` as a parameter (TR-63), and tests pass the fake web's.
+
+```mermaid
+flowchart TD
+  U["Address"] --> S{"http or https, port 80 or 443, no user name or password?"}
+  S -- no --> X1(["bad_url"])
+  S -- yes --> H{"A host name, not an IP address, localhost, .local or .internal?"}
+  H -- no --> X2(["blocked_address"])
+  H -- yes --> D["DNS: every address of the host"]
+  D --> I{"Every address public?"}
+  I -- no --> X2
+  I -- yes --> RB{"robots.txt allows it for JCA-Translator?"}
+  RB -- no --> X3(["robots"])
+  RB -- yes --> F["GET, connecting to the checked address only"]
+  F --> R{"Redirect?"}
+  R -- "yes, 3 or fewer so far" --> S
+  R -- "yes, a fourth" --> X4(["too_many_redirects"])
+  R -- no --> L{"401, 402 or 403?"}
+  L -- yes --> X5(["login_or_paywall"])
+  L -- no --> E{"2xx?"}
+  E -- no --> X6(["http_error"])
+  E -- yes --> C{"text/html or text/plain?"}
+  C -- no --> X7(["wrong_type"])
+  C -- yes --> B{"Body within the size cap?"}
+  B -- no --> X8(["too_big"])
+  B -- yes --> OK(["finalUrl, status, html, fetchedAt"])
+```
+
+- **`createPageFetcher(deps?)`** gives the real `PageFetcher`. `deps` are `lookup` (DNS), `request` (one GET to a given address) and `now` (the clock); the real ones are the defaults, and tests pass fakes, so `fetch-page.test.ts` never touches the network or real DNS. The route builds **one fetcher per request** (one business): its `robots.txt` memory lives only that long.
+- **The address check.** The URL rules are `parsePublicUrl()`'s (`schema.ts`), the same that `normalizeWebsite()` uses, so the website field and the fetcher agree. Any IP address written as the host is refused before DNS. Then **every** address DNS gives must be public (`isPublicAddress()`): IPv4 outside 0/8, 10/8, 100.64/10, 127/8, 169.254/16 (the metadata address), 172.16/12, 192.0.0/24, 192.0.2/24, 192.88.99/24, 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, multicast and 240/4; IPv6 only inside global unicast (2000::/3), and not 2001::/23, 2001:db8::/32, 2002::/16 or 3fff::/20. So `::1`, `fc00::/7`, `fe80::/10`, IPv4 inside IPv6 (`::ffff:...`), NAT64 and 6to4 are refused. One private address among public ones refuses the host.
+- **DNS pinning, with no new package.** Node's global `fetch` can't be told which address to connect to without adding `undici`, so the real request uses Node's own `http` and `https` with a `lookup` that answers only with the checked address (`pinnedLookup()`). The TLS certificate is still checked against the host name. A second DNS answer can't swap in a private address.
+- **Redirects** are followed by our code (301, 302, 303, 307 and 308 with a `Location`), at most `fetching.maxRedirects`; each new address, relative ones resolved first, goes through every check again, `robots.txt` of the new site included.
+- **robots.txt** (RFC 9309) is read once per site per fetcher, through the same safe path (address check, pinning, redirects, size cap). Our product token is `JCA-Translator`: groups naming it apply, otherwise the `*` groups; the longest matching rule wins and `Allow` wins a tie; `*` and `$` work. If it can't be read (missing, an error, not `text/plain`, too large, unreachable), the page is allowed, as the ticket decided. A disallowed page is `robots`, an access limit.
+- **What is sent:** exactly three headers, `user-agent` (`USER_AGENT`: `JCA-Translator/1.0 (Junto Community Alliance; +https://www.juntocommunity.org)`), `accept` and `accept-encoding`. Never a cookie, an `Authorization` header or anything from the file; Node keeps no cookies, and a fresh connection is used each time (`agent: false`).
+- **What is read:** only `text/html` and `text/plain`, as a stream that stops as soon as it passes `fetching.maxPageBytes` (and at once when `Content-Length` says it will). gzip, deflate and brotli are unpacked; the cap counts unpacked bytes. The text is decoded in its declared charset, else UTF-8.
+- **One time limit for the whole page,** `time.pageFetchTimeoutMs`, DNS, `robots.txt` and redirects included, through `withTimeout()`; it aborts the request.
+- **Results:** `{ ok: true, finalUrl, status, html, fetchedAt }` or `{ ok: false, code }` with a code from `PAGE_FETCH_CODES`, the same as the fake web gives (a test runs the same pages through both). A failed DNS lookup or connection is `unreachable`. It **never throws, never logs** (a test spies on every console method) and never returns an error's message.
+- **Not here:** the per-site request limit and delay (`fetching.requestsPerDomain`, `sameDomainDelayMs`) count across a business's research, so the research loop applies them (TR-63).
+
+### Reading a page's text
+
+`page-text.ts` (TR-60) is pure: `extractPageText(html, pageUrl)` gives `{ text, emails }`. TR-61 uses it to decide whether an email counts.
+
+- **Parsed, never matched with regular expressions.** The HTML goes through **parse5** (added in TR-60, MIT, one dependency, `entities`), the parser that follows the HTML standard as browsers do, so broken HTML, unclosed comments and entities read exactly as in a browser. Regular expressions run only on the visible text afterwards.
+- **Only visible text.** Dropped with everything inside them: `script`, `style`, `noscript`, `template`, `svg`, `head`, `title`, `iframe`, comments, `hidden`, `aria-hidden="true"`, an inline `display: none` or `visibility: hidden` (or `collapse`), and `<input type="hidden">`. Attribute values are never read as text. Hidden text can be a trap: an email planted for bots.
+- **Emails, each with `foundAs`:** `text` (written plainly), `mailto` (a `mailto:` link, without its `?subject=...`), `cloudflare` (`data-cfemail` or a `/cdn-cgi/l/email-protection#...` link: the first byte is the key, XOR-ed with each byte after it; the decoded address takes the place of "[email protected]" in the text, and is never also counted as `text`) and `at_pattern` (`name [at] domain [dot] com`, with `()` or `{}`, and `name at domain dot com` only with at least one `dot`, so ordinary sentences don't count). Every one must also pass zod's email check. Which forms count as "found on the page" is still open decision 1 ([section 17](#17-open-decisions)); TR-61 decides.
+- **`context`:** the visible text around each email, at most `sizes.contextChars`, centred on it, with no half word at either end. TR-61 checks the person's name or role is in it.
+- **Caps:** the text at `sizes.pageTextChars`, the emails at `sizes.emailsPerPage`, in page order. Emails are found in the whole text before the text is capped. Every pattern has bounded runs, so hostile text can't make it slow (tested).
+- **What it can't see:** text hidden by a stylesheet or a class, and text a script adds. It never throws.
 
 ## 8. OpenAI web search
 
