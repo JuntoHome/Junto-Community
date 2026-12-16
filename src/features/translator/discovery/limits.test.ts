@@ -25,8 +25,8 @@ describe("DISCOVERY_LIMITS", () => {
   });
 
   it("counts, sizes, timeouts and bytes are whole numbers", () => {
-    const { research, run, time, fetching, sizes } = DISCOVERY_LIMITS;
-    for (const [path, value] of numbersIn({ research, run, time, fetching, sizes })) {
+    const { research, run, time, fetching, evidence, sizes } = DISCOVERY_LIMITS;
+    for (const [path, value] of numbersIn({ research, run, time, fetching, evidence, sizes })) {
       expect(Number.isInteger(value), path).toBe(true);
     }
   });
@@ -70,6 +70,11 @@ describe("DISCOVERY_LIMITS", () => {
     const searches = research.namedSearches + research.nextBestSearches;
     expect(sizes.evidencePerBusiness).toBe(pages);
     expect(sizes.traceEntriesPerBusiness).toBe(pages + searches);
+  });
+
+  it("a person counts as near an email only inside the excerpt kept around it", () => {
+    const { evidence, sizes } = DISCOVERY_LIMITS;
+    expect(evidence.nearbyChars).toBeLessThan(sizes.contextChars);
   });
 
   it("is frozen all the way down", () => {
