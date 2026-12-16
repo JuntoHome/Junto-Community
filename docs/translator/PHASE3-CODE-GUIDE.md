@@ -81,7 +81,8 @@ src/
     ui/discovery/             planned (TR-66). React only: tick boxes, Find contacts button,
                               confirm box, progress, result cards
     export/                   (existing) TR-67 adds the contact columns and the contacts sheet
-    __fixtures__/             (existing) TR-59 adds the fake web: a fake web search and fake pages
+    __fixtures__/             (existing) TR-59 adds the fake web: fake-web.ts, a fake web search
+                              and fake pages, and web/, the 14 worlds (see section 13)
     __tests__/
       phase2-safety/          (existing) Never skipped or loosened (roadmap rule 10)
       phase3-safety/          planned (TR-68). The Phase 3 safety evidence suite
@@ -266,7 +267,7 @@ For TR-58 and TR-63.
 
 Every test runs with `npm run test`, offline, with no key. No committed test calls OpenAI or fetches a real page.
 
-- **The fake web** (TR-59, `__fixtures__/`): a fake `webSearch` that answers by the exact query our code writes, and fake pages for `fetchPage`, including blocked pages, pages without the email, conflicting pages and a general inbox. Strict: an unscripted query or address throws. Use it for every research test; never create a second fake.
+- **The fake web** (TR-59, `__fixtures__/fake-web.ts`): a fake `webSearch` that answers by the exact query our code writes, and fake pages for `fetchPage`, including blocked pages, pages without the email, conflicting pages and a general inbox. Strict: an unscripted query or address throws. Use it for every research test; never create a second fake. How to write a world: [The fake web](#the-fake-web) below.
 - **The scenario tests T01 to T14** (TR-68): whole runs on the fake web, from the six fields to the result envelope, each checking the statuses, labels, routes, sources and cost.
 - **The Phase 3 safety evidence suite,** `__tests__/phase3-safety/` (TR-68): one file per kind of promise, every test name starting with its promise, and a row for each in the README's [Promise to test](README.md#promise-to-test) Phase 3 block. Run it with `npm run test -- phase3-safety`.
 - **When to add a promise test** to `phase3-safety/` (and fill in its row in the README):
@@ -276,6 +277,61 @@ Every test runs with `npm run test`, offline, with no key. No committed test cal
   - a new rule that accepts an email or sets a label or status: an evidence test;
   - a new limit or cap, or a page-fetching rule: a guardrail test.
 - **No test imports the OpenAI SDK.** `vitest.setup.ts` makes that fail, as in Phase 2.
+
+### The fake web
+
+For TR-59 and every research test after it: `__fixtures__/fake-web.ts` and its worlds in `__fixtures__/web/`. The same idea as Phase 2's fake AI (`__fixtures__/fake-ai.ts`): it records every call, throws on a call it has no answer for, and its files are checked with zod.
+
+- **One fake web.** `createFakeWeb(world)` gives `webSearch` (a `WebSearchCall`), `fetchPage` (a `PageFetcher`) and `calls` (every search request and page address, in order). Both functions are `vi.fn`s. **Never write a second fake: extend this one.**
+- **Strict.** A query the world doesn't script throws `fake-web: no scripted search for "<query>"`, and an address it doesn't have throws `fake-web: no page for "<url>"`, so a test can't pass by accident. A world may set `"otherSearches": "empty"`: an unscripted query then gets a reply with no evidence (1 search, no tokens), so research can try every step without each query being scripted.
+- **A world** is one JSON file, `web/<tNN-name>.json`, read with `loadWebWorld(name)` and checked by `parseWebWorld()`, which names each problem and where it is:
+  - `description`: what the world is for and the right answer, starting with its scenario code (`T01: ...`);
+  - `business`: the six fields, checked by `discoveryInputSchema` (TR-58);
+  - `searches`: each `{ query, result }`, answered by the **exact** query string;
+  - `pages`: each answered by its exact address;
+  - `otherSearches` (optional): `"empty"`.
+- **A search result** is one of:
+  - `reply`: the AI's evidence JSON, given to the research code as text, as the real client does. "No results" is a reply with no evidence;
+  - `replyText`: AI output that isn't valid JSON;
+  - `fails`: `timeout`, `upstream` or `empty`, given as `{ ok: false, code }`.
+
+  With `reply` or `replyText` also: `usage` (tokens, required, so the cost tests in TR-63 can check exact sums), `sources` (the source addresses), `queriesRun` (the query as sent unless given; another value simulates a changed query, TR-57 question 1) and `searchesUsed` (1 unless given). There is no count of pages the AI opened, as the real API gives none (TR-57 question 3).
+- **The evidence JSON belongs to TR-62.** Until TR-62 defines its schema, `reply` may be any JSON object, and the worlds use `{ "evidence": [{ "url", "emailsSeen", "whatItShows" }] }`. TR-62 puts its schema in place of that loose check and brings the worlds in line.
+- **A page** gives what section 7's rules say the real fetcher gives. TR-60's `fetch-page.ts` must give the same code for the same response:
+
+  | In the world | `fetchPage()` gives |
+  |---|---|
+  | `html` (status 200 and `text/html` unless given), or `contentType: "text/plain"` | `{ ok: true, finalUrl, status, html, fetchedAt }` |
+  | `status` 401, 402 or 403 | `login_or_paywall` |
+  | Any other `status` from 400 | `http_error` |
+  | `status` 3xx and `redirectTo` | Follows it inside the fake web; a redirect past `fetching.maxRedirects` (3) gives `too_many_redirects` |
+  | Any other `contentType` | `wrong_type` |
+  | `sizeBytes` (a declared size, so a world needn't hold a megabyte) or `html` over `fetching.maxPageBytes` | `too_big` |
+  | `fails`: `timeout`, `robots`, `unreachable` or `blocked_address` | That code |
+
+  `fetchedAt` is always `FAKE_WEB_NOW` unless a test passes `{ now }`, so results are the same every run.
+- **Reserved test domains only.** Every web address, email, `@domain` and bare domain anywhere in a world (pages, queries, replies, the description) must be under `.example`, `.invalid` or `example.com`. `parseWebWorld()` refuses anything else and says where it is, so a fake can never point at a real site or a real person. Every business and person in a world is made up.
+- **No network.** `fake-web.ts` never fetches and imports no `openai`, DNS or network module; its test checks.
+- **The queries in the worlds** are TR-57's shapes (`"@domain" email`, `"Company" email`, `"Name" "domain"`). When TR-62 writes its exact queries, change the worlds' queries to match: a mismatch throws, which is the point.
+- **What it can't prove:** how a real model searches and how real pages look. TR-69's real test covers that.
+- **The 14 worlds,** one per scenario of TR-68, each with its right answer in its `description`:
+
+  | World | Scenario |
+  |---|---|
+  | `t01-official-email` | Current official named email |
+  | `t02-general-inbox` | General inbox only |
+  | `t03-domain-only` | Domain-only search (no contact name) |
+  | `t04-alternate-domain` | Alternate mail domain, colleague found |
+  | `t05-alternate-manager` | Alternate manager found |
+  | `t06-chain-branch` | Chain branch, corporate inbox |
+  | `t07-historical-listings` | Historical or copied listings |
+  | `t08-snippet-only` | AI answer or snippet only |
+  | `t09-business-freemail` | Business free-mail address against a private entry |
+  | `t10-unrelated-mailbox` | Unrelated board or project mailbox |
+  | `t11-access-limited` | Protected contact, access limits |
+  | `t12-limits-and-failures` | Limits and retrieval failures |
+  | `t13-conflicting-role` | Conflicting role or moved branch |
+  | `t14-reporting` | Reporting, no outreach |
 
 ## 14. Safety tests and Phase 2
 
