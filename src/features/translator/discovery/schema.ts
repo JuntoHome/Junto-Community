@@ -202,8 +202,9 @@ const MAX_HOST_CHARS = 253;
  * password, a port other than 80 or 443, any IP address (IPv4 in any written form, IPv6),
  * `localhost`, hosts ending in `.local`, `.internal` or `.localhost`, and single-label hosts
  * (no dot). A bare domain is read as `https://`. One trailing dot on the host is dropped.
+ * Also the first check of every address `fetch-page.ts` reads (TR-60), before its DNS check.
  */
-function parsePublicUrl(value: string): { url: URL; host: string } | null {
+export function parsePublicUrl(value: string): { url: URL; host: string } | null {
   const text = value.trim();
   if (text === "" || /\s/.test(text)) return null;
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`;

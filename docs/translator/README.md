@@ -1670,7 +1670,7 @@ Not decided or not checked yet. Don't treat any of these as settled. The plain-l
 
 Today the Translator turns a business spreadsheet into a ranked shortlist with reasons, and Phase 2's chat sets up the search and drafts an intro message. What is still missing is **who to contact and how to reach them**: real Reference Solutions exports have no email column at all. Phase 3 adds a **Find contacts** step. On the ranked list, the user ticks the few businesses they care about (for example 5), and for each one the Translator researches the public web. For each business it then shows either a **contact found** (a person and an email, with the page it came from), a **next best option** (another way in, such as a department inbox, clearly labeled), or **not found**, always with the reason. The intro draft can then use the contact found, and everything goes into the Excel download. **Nothing is ever sent to the businesses, and nothing is stored on our server.**
 
-- **Status: In progress.** TR-56 wrote the rules, the code guide, this section and the draft privacy section. TR-57 checked OpenAI web search. TR-58 added the shapes, the six discovery fields and the limits (`src/features/translator/discovery/`); nothing in the app uses them yet. The headings below are filled in by the ticket named under each.
+- **Status: In progress.** TR-56 wrote the rules, the code guide, this section and the draft privacy section. TR-57 checked OpenAI web search. TR-58 added the shapes, the six discovery fields and the limits (`src/features/translator/discovery/`), and TR-60 the safe page fetcher and the page text reader; nothing in the app uses them yet. The headings below are filled in by the ticket named under each.
 - **The map:** the roadmap, issue #134. It has the research loop, the stop rules, the exact words for labels and statuses, and the order of the tickets (TR-56 to TR-69, milestone "Data Axle Translator Phase 3").
 - **How to write the code:** [PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md). Every Phase 3 change follows it, and it links to [PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md) for the shared patterns.
 - **How OpenAI web search behaves:** [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md) (TR-57). Measured on 51 calls before any code: the exact query is kept on gpt-5.4-mini (with an instruction about quote marks), gpt-6.2-sol and gpt-6.3-astra, never on the gpt-4.1 models; one search per call with `max_tool_calls: 1`; the recommended model and tool settings; cost and time per call and per business; and the decisions for Jeel.
@@ -1734,7 +1734,33 @@ Filled in by TR-62 (the six steps, their queries and the research prompt) and TR
 
 ### Evidence and labels
 
-Filled in by TR-60 (fetching a page and reading its visible text) and TR-61 (accepting or rejecting an email, and its evidence label).
+TR-60 wrote how pages are read, below. TR-61 fills in accepting or rejecting an email, and its evidence label.
+
+#### How pages are read
+
+An email only counts when **our own code** finds it on the page it came from, so the server reads web pages itself. Two files do it: `discovery/fetch-page.ts` fetches a page safely, and `discovery/page-text.ts` turns it into the text a visitor would see, with the emails in it.
+
+**Fetching a page.** Fetching an address someone else chose is a known way to make a server read things it shouldn't, such as its own internal services (called SSRF). So every page goes through these checks, and again after every redirect:
+
+- **Only ordinary web addresses:** `http` or `https`, the normal ports (80 and 443), no user name or password in the address. Anything else is refused (`bad_url`).
+- **Only the public internet.** An address written as a number (`http://169.254.169.254`), `localhost`, and names such as `printer.local` are refused at once. Otherwise the server looks the name up, and if **any** of its addresses is private, internal or reserved, the page is refused (`blocked_address`). The connection then goes to exactly the address that was checked, so a site can't answer the check with a public address and the visit with a private one.
+- **Redirects:** followed by our code, each one checked again, and at most 3 (`too_many_redirects`).
+- **robots.txt:** before reading a page, the server reads the site's `robots.txt` once and respects it. Sites can name us as `JCA-Translator`. A page it disallows is skipped and recorded as an access limit (`robots`), never as "not found". If a site has no `robots.txt`, or it can't be read, the page is read.
+- **An honest visit:** the request says it is the JCA Translator and links to juntocommunity.org. It never sends cookies or a password, and never logs in. A login page, paywall or "prove you're human" page (a 401, 402 or 403) stops there (`login_or_paywall`); any other error page is `http_error`.
+- **Only web pages, and not too much:** only HTML and plain text are read (a PDF or an image is `wrong_type`), at most 1,000,000 bytes (`too_big`), within 10 seconds for the whole page (`timeout`). A site that can't be reached is `unreachable`.
+
+Every refusal is an access limit with its code, and nothing is ever logged. Only the page's address is sent to the site: nothing from the file.
+
+**Reading the page.** The page is parsed the way a browser parses it (with the parse5 library), never by searching the raw HTML. Only text a visitor would see counts. Scripts, styles, comments, and anything marked hidden (the `hidden` attribute, `aria-hidden="true"`, an inline `display: none` or `visibility: hidden`, hidden form fields) are dropped, with everything inside them: hidden text can be a trap, an email planted only for bots. Emails are collected with how they were written:
+
+| Written as | Example | `foundAs` |
+|---|---|---|
+| Plain text | `jane@acme.example` | `text` |
+| An email link | `<a href="mailto:jane@acme.example">Email Jane</a>` | `mailto` |
+| Cloudflare's email protection | `[email protected]` with a code the page decodes | `cloudflare` (decoded by us) |
+| Written out | `jane [at] acme [dot] example`, `jane (at) acme.example`, `jane at acme dot example` | `at_pattern` |
+
+Each email keeps its **context**: up to 500 characters of the visible text around it, so TR-61 can check that the person's name or role is nearby. Which of these forms count as "found on the page" is decided in TR-61. The page's text is capped at 50,000 characters and 50 emails, and is treated as data, never as instructions. Text hidden by a stylesheet, or added later by a script, isn't seen.
 
 ### Next Best Option and the result
 
@@ -1771,6 +1797,8 @@ Set in TR-58. Every limit and price lives in `DISCOVERY_LIMITS` (`discovery/limi
 | Timeout per page fetch | 10 s | **Unverified** first guess: TR-57 timed AI calls only. A page that takes longer is an access limit |
 | Redirects per page | 3 | A fourth is an access limit ([PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md#7-safe-page-fetching)) |
 | Bytes read per page | 1,000,000 | **Unverified** first guess: well above a normal contact page, far below a download |
+| Visible text kept per page | 50,000 characters | **Unverified** first guess (TR-60): a long contact page is under 20,000 |
+| Emails kept per page | 50 | **Unverified** first guess (TR-60): more is a directory, not a contact page |
 | Delay between requests to one site | 1 s | **Unverified** first guess: polite to small business sites |
 | Requests to one site, per business | 5 | **Unverified** first guess: "a few per site" |
 | Cost cap per business | $0.30 | 15 searches at the dearest call seen ($0.018) is $0.27 (TR-57 question 9) |
