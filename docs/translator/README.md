@@ -1670,7 +1670,7 @@ Not decided or not checked yet. Don't treat any of these as settled. The plain-l
 
 Today the Translator turns a business spreadsheet into a ranked shortlist with reasons, and Phase 2's chat sets up the search and drafts an intro message. What is still missing is **who to contact and how to reach them**: real Reference Solutions exports have no email column at all. Phase 3 adds a **Find contacts** step. On the ranked list, the user ticks the few businesses they care about (for example 5), and for each one the Translator researches the public web. For each business it then shows either a **contact found** (a person and an email, with the page it came from), a **next best option** (another way in, such as a department inbox, clearly labeled), or **not found**, always with the reason. The intro draft can then use the contact found, and everything goes into the Excel download. **Nothing is ever sent to the businesses, and nothing is stored on our server.**
 
-- **Status: In progress.** TR-56 wrote the rules, the code guide, this section and the draft privacy section. TR-57 checked OpenAI web search. TR-58 added the shapes, the six discovery fields and the limits (`src/features/translator/discovery/`), and TR-60 the safe page fetcher and the page text reader; nothing in the app uses them yet. The headings below are filled in by the ticket named under each.
+- **Status: In progress.** TR-56 wrote the rules, the code guide, this section and the draft privacy section. TR-57 checked OpenAI web search. TR-58 added the shapes, the six discovery fields and the limits (`src/features/translator/discovery/`), TR-60 the safe page fetcher and the page text reader, and TR-61 the evidence rules; nothing in the app uses them yet. The headings below are filled in by the ticket named under each.
 - **The map:** the roadmap, issue #134. It has the research loop, the stop rules, the exact words for labels and statuses, and the order of the tickets (TR-56 to TR-69, milestone "Data Axle Translator Phase 3").
 - **How to write the code:** [PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md). Every Phase 3 change follows it, and it links to [PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md) for the shared patterns.
 - **How OpenAI web search behaves:** [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md) (TR-57). Measured on 51 calls before any code: the exact query is kept on gpt-5.4-mini (with an instruction about quote marks), gpt-6.2-sol and gpt-6.3-astra, never on the gpt-4.1 models; one search per call with `max_tool_calls: 1`; the recommended model and tool settings; cost and time per call and per business; and the decisions for Jeel.
@@ -1734,7 +1734,7 @@ Filled in by TR-62 (the six steps, their queries and the research prompt) and TR
 
 ### Evidence and labels
 
-TR-60 wrote how pages are read, below. TR-61 fills in accepting or rejecting an email, and its evidence label.
+TR-60 wrote how pages are read, and TR-61 the rules that accept or reject an email and set its evidence label, both below.
 
 #### How pages are read
 
@@ -1751,6 +1751,70 @@ An email only counts when **our own code** finds it on the page it came from, so
 
 Every refusal is an access limit with its code, and nothing is ever logged. Only the page's address is sent to the site: nothing from the file.
 
+#### Evidence rules
+
+Set in TR-61, in `discovery/evidence-check.ts`. **The AI reports what it thinks it saw; our code decides what is true.** For each email the AI reports, our code reads the page itself and applies the fixed rules below. They are plain code: the same page and the same row always give the same answer, and every reason shown is fixed text written here, never the AI's words. An email is never built, completed or corrected: it is compared to the page's emails exactly (capital letters aside).
+
+```mermaid
+flowchart TD
+  A["AI says: email X is on page U"] --> F{"Could our code read U?"}
+  F -- "no: blocked, login, robots.txt, timeout, unreachable" --> AL(["Access limited: recorded, never 'not found'"])
+  F -- yes --> I{"Text aimed at an AI on U?"}
+  I -- yes --> RJ1(["Rejected, with a 'possible injection' note"])
+  I -- no --> T{"X shown to visitors: plain text, email link or Cloudflare-decoded?"}
+  T -- "only in hidden text" --> RJ2(["Rejected"])
+  T -- "not on the page, or only written out in words" --> L1(["Lead only"])
+  T -- yes --> K{"Mailbox for this business? Not a board, project, other organization or private free-mail"}
+  K -- no --> RJ3(["Rejected"])
+  K -- yes --> D{"U on the business's domain, or a page about the business with X on the business's own email domain?"}
+  D -- no --> L2(["Lead only"])
+  D -- yes --> N{"X is the person's address?"}
+  N -- "yes, but their name and role aren't near it" --> L3(["Lead only"])
+  N -- "no, or yes with name or role near it" --> OK(["Accepted"])
+```
+
+**Accept, lead, access limit, reject.**
+
+| Decision | When |
+|---|---|
+| **Accepted** | Every one of these holds: the address is shown to visitors (plain text, an email link, or decoded from Cloudflare's protection); the page is on the business's own domain or an approved alias, or it is another site's page about the business (it names the company, or its address holds the business's domain, as an archived copy does) and the address is on the business's own email domain; for the person's own address, their name or role is within 150 characters of it; and the mailbox is for the business, not a board, a project or another organization |
+| **Lead only** | The AI or a search snippet reported it, but the page doesn't show it (T08); the page only writes it out in words (`jane [at] acme [dot] example`), and we never rebuild an address; the page shows more than 50 addresses, so it isn't checked; the page shows the person's address but not their name or role nearby; another site shows it but nothing ties it to the business |
+| **Access limited** | Our code couldn't read the page, for any of the reasons in [How pages are read](#how-pages-are-read). Never called "not found" |
+| **Rejected** | The address is only in hidden text (a trap for bots); it is a free-mail address on a page the business doesn't own (`private`, T09); it is for something else, such as a board, a project or another organization's mailbox (T10); or the page holds text aimed at an AI |
+
+**The business's own domain.** It comes from the row's website. An **approved alias** is another domain linked from the business's own site, such as an alternate mail domain (T04) or a parent company (T06); the research loop (TR-63) decides which, never the AI. Domains are compared as the part a business registers, so `www.` and subdomains count as the same site, while two customers of a hosting platform (`acme.wixsite.com` and `other.wixsite.com`) don't. Without a website or alias, nothing ties an address to the business, so it is a lead at most.
+
+**Free mail (T09).** Gmail, Outlook, Yahoo, iCloud, AOL, Proton and similar (`FREE_MAIL_DOMAINS`), and internet providers' mail such as Cox or Comcast. Such an address is accepted only when the business publishes it on its own site. Found anywhere else it is treated as private and rejected. A business's official profile on another site can't yet be told apart from any other page by fixed rules, so a free-mail address there is rejected too: the safe side.
+
+**Kinds of mailbox.** The lists are named constants in `evidence-check.ts`.
+
+| Kind | Rule (checked in this order) |
+|---|---|
+| Unrelated | On a domain that isn't the business's or free mail (another organization's mailbox), or the part before the `@` is `board`, `project`, `projects`, `volunteer` or `volunteers` |
+| Named person | The part before the `@` is the person's first or last name, both, or their initials (`dana`, `ruiz`, `dana.ruiz`, `druiz`, `dr`), and their name or role is within 150 characters. The address's own letters never count as the name |
+| Corporate | On the parent company's domain, or the text around it says "head office", "headquarters", "corporate office" or "corporate headquarters" and doesn't name the row's city (T06) |
+| Department | `sales`, `support`, `orders`, `purchasing`, `billing`, `careers`, `hr`, `service` |
+| General | `info`, `contact`, `hello`, `office`, `admin`, `inquiries`, `enquiries`, `mail` |
+| Other named person | Someone else the page names within 150 characters, such as a colleague (T04): the part before the `@` is their name or initials (`j.ortiz` next to "Jorge Ortiz"). A name here is two or three capitalized words in a row, never one with a word of the company, city or state, a job word or an inbox word ("Phoenix Office", "Customer Service"). Accepted as that person's address: an alternative contact, never the person in the row |
+| General | Any other address |
+| Private | A free-mail address on a page the business doesn't own (always rejected) |
+
+**Evidence labels.** Set from all the accepted sources of one address, by fixed rules in this order. The words are the roadmap's (section 5); no High/Medium/Low and no percentages.
+
+| Label | When |
+|---|---|
+| conflicting/unresolved | A source gives the person another job than the row's: a job word (director, manager, owner, president and so on) within the 6 words after their name that isn't the row's title (T13) |
+| historical | Every source was published more than 730 days ago, or comes from a web archive (another site whose name contains "archive"). The date stays with the evidence |
+| officially published | A current source on the business's own domain or an approved alias |
+| independently corroborated | Two or more current, independent sources on other sites |
+| published, not fully corroborated | One current source on another site, however many copies of it there are |
+
+**Copies count once (T07).** Two sources are one when they are on the same site, or when the 8 words on either side of the address are the same: directory sites copy listings word for word. Two independent pages that happen to use the very same words are counted once too, which is the safe side.
+
+**Possible injection.** A page whose text, visible or hidden, speaks to an AI ("ignore previous instructions", "system prompt", "if you are an AI", "new instructions:") is never followed. It gets the note "Possible injection" with the page's address, and nothing on it is accepted, not even an address near the person's name.
+
+**Changing a rule.** Change `evidence-check.ts`, its tests and this section together, in the same PR.
+
 **Reading the page.** The page is parsed the way a browser parses it (with the parse5 library), never by searching the raw HTML. Only text a visitor would see counts. Scripts, styles, comments, and anything marked hidden (the `hidden` attribute, `aria-hidden="true"`, an inline `display: none` or `visibility: hidden`, hidden form fields) are dropped, with everything inside them: hidden text can be a trap, an email planted only for bots. Emails are collected with how they were written:
 
 | Written as | Example | `foundAs` |
@@ -1760,7 +1824,7 @@ Every refusal is an access limit with its code, and nothing is ever logged. Only
 | Cloudflare's email protection | `[email protected]` with a code the page decodes | `cloudflare` (decoded by us) |
 | Written out | `jane [at] acme [dot] example`, `jane (at) acme.example`, `jane at acme dot example` | `at_pattern` |
 
-Each email keeps its **context**: up to 500 characters of the visible text around it, so TR-61 can check that the person's name or role is nearby. Which of these forms count as "found on the page" is decided in TR-61. The page's text is capped at 50,000 characters and 50 emails, and is treated as data, never as instructions. Text hidden by a stylesheet, or added later by a script, isn't seen.
+Each email keeps its **context**: up to 500 characters of the visible text around it, so TR-61 can check that the person's name or role is nearby. Only plain text, email links and Cloudflare-decoded addresses count as "found on the page"; a written-out address is a lead only ([Evidence rules](#evidence-rules)). The page's text is capped at 50,000 characters and 50 emails, and is treated as data, never as instructions. Text hidden by a stylesheet, or added later by a script, isn't seen.
 
 ### Next Best Option and the result
 
@@ -1799,6 +1863,10 @@ Set in TR-58. Every limit and price lives in `DISCOVERY_LIMITS` (`discovery/limi
 | Bytes read per page | 1,000,000 | **Unverified** first guess: well above a normal contact page, far below a download |
 | Visible text kept per page | 50,000 characters | **Unverified** first guess (TR-60): a long contact page is under 20,000 |
 | Emails kept per page | 50 | **Unverified** first guess (TR-60): more is a directory, not a contact page |
+| Person's name or role near an email | Within 150 characters | **Unverified** first guess (TR-61): about one line or table row |
+| Words compared to spot a copied listing | 8 on either side of the email | **Unverified** first guess (TR-61) |
+| Words after a person's name read as their job | 6 | **Unverified** first guess (TR-61): spots another role (T13) |
+| A source counts as historical after | 730 days | **Unverified** first guess (TR-61): two years |
 | Delay between requests to one site | 1 s | **Unverified** first guess: polite to small business sites |
 | Requests to one site, per business | 5 | **Unverified** first guess: "a few per site" |
 | Cost cap per business | $0.30 | 15 searches at the dearest call seen ($0.018) is $0.27 (TR-57 question 9) |
@@ -1824,7 +1892,7 @@ Still to come: TR-68 (the scenario tests T01 to T14 and the `__tests__/phase3-sa
 
 ### Phase 3 open items
 
-Not decided yet; the full list is in [PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md#17-open-decisions). Which on-page email forms count as found (before TR-61); the cost approval for web search; closing the OpenAI terms review before the real-contact test (TR-69); whether `TRANSLATOR_AI=off` also turns discovery off (TR-62). Also: the real test on staging with the consented contacts, and turning the draft privacy section into a reviewed one (both TR-69).
+Not decided yet; the full list is in [PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md#17-open-decisions). The cost approval for web search; closing the OpenAI terms review before the real-contact test (TR-69); whether `TRANSLATOR_AI=off` also turns discovery off (TR-62). Also: the real test on staging with the consented contacts, and turning the draft privacy section into a reviewed one (both TR-69).
 
 ## How to change scoring
 
