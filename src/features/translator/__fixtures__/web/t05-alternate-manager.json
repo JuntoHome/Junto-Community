@@ -1,0 +1,72 @@
+{
+  "description": "T05: alternate manager found. The named contact has no published email, but the practice's team page names Ray Kim, Practice Manager, who handles supplier and community partnerships, with his email. Right answer: keep Ellen Brooks as the target (not established); offer Ray Kim as another route whose role and purpose the page supports. Never a silent swap.",
+  "business": {
+    "company": "Palo Verde Family Dental",
+    "city": "Chandler",
+    "state": "AZ",
+    "website": "https://palo-verde-dental.example",
+    "contactName": "Ellen Brooks",
+    "contactTitle": "Office Manager"
+  },
+  "searches": [
+    {
+      "query": "\"Ellen Brooks\" \"palo-verde-dental.example\"",
+      "result": {
+        "reply": {
+          "evidence": [
+            {
+              "url": "https://palo-verde-dental.example/team",
+              "emailsSeen": [
+                "ray.kim@palo-verde-dental.example"
+              ],
+              "whatItShows": "The team page lists Ellen Brooks, Office Manager, with no email, and Ray Kim, Practice Manager, for partnerships."
+            }
+          ]
+        },
+        "sources": [
+          "https://palo-verde-dental.example/team"
+        ],
+        "usage": {
+          "inputTokens": 8466,
+          "cachedInputTokens": 4480,
+          "outputTokens": 161
+        }
+      }
+    },
+    {
+      "query": "\"@palo-verde-dental.example\" email",
+      "result": {
+        "reply": {
+          "evidence": [
+            {
+              "url": "https://palo-verde-dental.example/team",
+              "emailsSeen": [
+                "ray.kim@palo-verde-dental.example"
+              ],
+              "whatItShows": "Ray Kim, Practice Manager: supplier and community partnerships."
+            }
+          ]
+        },
+        "sources": [
+          "https://palo-verde-dental.example/team"
+        ],
+        "usage": {
+          "inputTokens": 7151,
+          "cachedInputTokens": 2432,
+          "outputTokens": 149
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://palo-verde-dental.example",
+      "html": "<html><body><h1>Palo Verde Family Dental</h1><p>Family dentistry in Chandler.</p></body></html>"
+    },
+    {
+      "url": "https://palo-verde-dental.example/team",
+      "html": "<html><body><h1>Meet the team</h1><p>Ellen Brooks, Office Manager.</p><p>Ray Kim, Practice Manager. For supplier and community partnerships, write to ray.kim@palo-verde-dental.example</p></body></html>"
+    }
+  ],
+  "otherSearches": "empty"
+}

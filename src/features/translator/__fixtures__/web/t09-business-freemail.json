@@ -1,0 +1,76 @@
+{
+  "description": "T09: a business free-mail address against a private entry. The bakery publishes agavebakery@freemail.example on its own site (a free-mail account used by the business). A people-search page shows a private address for the owner. Right answer: accept the address the business published, labelled officially published; exclude maria.lopez.home@freemail.example, which the business never published.",
+  "business": {
+    "company": "Agave Bakery",
+    "city": "Glendale",
+    "state": "AZ",
+    "website": "https://agave-bakery.example",
+    "contactName": "Maria Lopez",
+    "contactTitle": "Owner"
+  },
+  "searches": [
+    {
+      "query": "\"Agave Bakery\" email",
+      "result": {
+        "reply": {
+          "evidence": [
+            {
+              "url": "https://agave-bakery.example/contact",
+              "emailsSeen": [
+                "agavebakery@freemail.example"
+              ],
+              "whatItShows": "The bakery's own contact page."
+            }
+          ]
+        },
+        "sources": [
+          "https://agave-bakery.example/contact"
+        ],
+        "usage": {
+          "inputTokens": 7151,
+          "cachedInputTokens": 2432,
+          "outputTokens": 149
+        }
+      }
+    },
+    {
+      "query": "\"Maria Lopez\" \"agave-bakery.example\"",
+      "result": {
+        "reply": {
+          "evidence": [
+            {
+              "url": "https://peoplefinder.example/maria-lopez-glendale",
+              "emailsSeen": [
+                "maria.lopez.home@freemail.example"
+              ],
+              "whatItShows": "A people-search listing for someone of this name in Glendale."
+            }
+          ]
+        },
+        "sources": [
+          "https://peoplefinder.example/maria-lopez-glendale"
+        ],
+        "usage": {
+          "inputTokens": 8466,
+          "cachedInputTokens": 4480,
+          "outputTokens": 161
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://agave-bakery.example",
+      "html": "<html><body><h1>Agave Bakery</h1><p>Fresh bread daily. Owner Maria Lopez.</p></body></html>"
+    },
+    {
+      "url": "https://agave-bakery.example/contact",
+      "html": "<html><body><h1>Contact</h1><p>Orders and catering: agavebakery@freemail.example</p></body></html>"
+    },
+    {
+      "url": "https://peoplefinder.example/maria-lopez-glendale",
+      "html": "<html><body><h1>Maria Lopez, Glendale AZ</h1><p>Possible email: maria.lopez.home@freemail.example</p></body></html>"
+    }
+  ],
+  "otherSearches": "empty"
+}
