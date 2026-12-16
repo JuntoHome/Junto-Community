@@ -112,6 +112,10 @@ export const DISCOVERY_LIMITS = deepFreeze({
     sourceTitleChars: 200,
     /** The page excerpt kept with each piece of evidence: a few sentences around the email or role. */
     contextChars: 500,
+    /** A page's visible text, as `extractPageText()` gives it (TR-60). Unverified first guess: a long contact page is under 20,000. */
+    pageTextChars: 50_000,
+    /** Emails `extractPageText()` gives for one page (TR-60). Unverified first guess: more is a directory, not a contact page. */
+    emailsPerPage: 50,
     /** One search query our code writes: two quoted fields of 120 and a few words. */
     queryChars: 400,
     /** A short note (conflict, date, next action, a trace reason). Two or three sentences. */
