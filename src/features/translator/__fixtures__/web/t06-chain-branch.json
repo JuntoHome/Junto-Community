@@ -1,0 +1,84 @@
+{
+  "description": "T06: chain branch with a corporate inbox. The row is the Mesa store of a hardware chain. Right answer: partnerships@desertsun-hardware.example is labelled as a corporate route, and the Mesa store's own inbox mesa@desertsun-hardware.example from the store page as a local route. The store manager's own email is not published, so the target is not established.",
+  "business": {
+    "company": "Desert Sun Hardware",
+    "city": "Mesa",
+    "state": "AZ",
+    "website": "https://desertsun-hardware.example",
+    "contactName": "Luis Romero",
+    "contactTitle": "Store Manager"
+  },
+  "searches": [
+    {
+      "query": "\"@desertsun-hardware.example\" email",
+      "result": {
+        "reply": {
+          "evidence": [
+            {
+              "url": "https://desertsun-hardware.example/contact",
+              "emailsSeen": [
+                "partnerships@desertsun-hardware.example"
+              ],
+              "whatItShows": "The chain's head office: partnerships and vendors."
+            },
+            {
+              "url": "https://desertsun-hardware.example/stores/mesa",
+              "emailsSeen": [
+                "mesa@desertsun-hardware.example"
+              ],
+              "whatItShows": "The Mesa store page: store inbox, manager Luis Romero named without an email."
+            }
+          ]
+        },
+        "sources": [
+          "https://desertsun-hardware.example/contact",
+          "https://desertsun-hardware.example/stores/mesa"
+        ],
+        "usage": {
+          "inputTokens": 8795,
+          "cachedInputTokens": 0,
+          "outputTokens": 284
+        }
+      }
+    },
+    {
+      "query": "\"Luis Romero\" \"desertsun-hardware.example\"",
+      "result": {
+        "reply": {
+          "evidence": [
+            {
+              "url": "https://desertsun-hardware.example/stores/mesa",
+              "emailsSeen": [
+                "mesa@desertsun-hardware.example"
+              ],
+              "whatItShows": "Luis Romero is named as the Mesa store manager."
+            }
+          ]
+        },
+        "sources": [
+          "https://desertsun-hardware.example/stores/mesa"
+        ],
+        "usage": {
+          "inputTokens": 8466,
+          "cachedInputTokens": 4480,
+          "outputTokens": 161
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://desertsun-hardware.example",
+      "html": "<html><body><h1>Desert Sun Hardware</h1><p>24 stores across Arizona.</p></body></html>"
+    },
+    {
+      "url": "https://desertsun-hardware.example/contact",
+      "html": "<html><body><h1>Head office</h1><p>Vendor and partnership enquiries: partnerships@desertsun-hardware.example</p></body></html>"
+    },
+    {
+      "url": "https://desertsun-hardware.example/stores/mesa",
+      "html": "<html><body><h1>Mesa store</h1><p>Store manager: Luis Romero</p><p>Email the store: mesa@desertsun-hardware.example</p></body></html>"
+    }
+  ],
+  "otherSearches": "empty"
+}

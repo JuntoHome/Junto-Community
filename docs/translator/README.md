@@ -1790,7 +1790,9 @@ Set in TR-58. Every limit and price lives in `DISCOVERY_LIMITS` (`discovery/limi
 
 ### Tests for contact discovery
 
-Filled in by TR-59 (the fake web) and TR-68 (the scenario tests T01 to T14 and the `__tests__/phase3-safety/` suite). The promises are listed, as placeholders, in [Promise to test](#promise-to-test).
+- **The fake web** (TR-59): `__fixtures__/fake-web.ts` and 14 worlds in `__fixtures__/web/`, one per scenario T01 to T14. Every research test runs on it, offline and free: a fake web search answered by the exact query, fake pages answered by their address (including logins, timeouts, redirects, PDFs and too-large pages), and a record of every call. Only reserved test domains (`.example`, `.invalid`, `example.com`) are allowed in a world. How to write a world: [PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md#the-fake-web).
+
+Still to come: TR-68 (the scenario tests T01 to T14 and the `__tests__/phase3-safety/` suite). The promises are listed, as placeholders, in [Promise to test](#promise-to-test).
 
 ### Phase 3 open items
 

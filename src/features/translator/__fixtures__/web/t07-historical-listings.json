@@ -1,0 +1,90 @@
+{
+  "description": "T07: historical or copied listings. The contact's email appears only on a 2019 archived copy of the company's site and on two directory sites that copy the same listing word for word. The current site has no email for her. Right answer: label it historical with its date and the uncertainty; the two copies are not independent corroboration; the target is not accepted as current.",
+  "business": {
+    "company": "Copper Canyon Catering",
+    "city": "Scottsdale",
+    "state": "AZ",
+    "website": "https://coppercanyon-catering.example",
+    "contactName": "Nora Diaz",
+    "contactTitle": "Owner"
+  },
+  "searches": [
+    {
+      "query": "\"Nora Diaz\" \"coppercanyon-catering.example\"",
+      "result": {
+        "reply": {
+          "evidence": [
+            {
+              "url": "https://web-archive.example/2019/coppercanyon-catering.example/about",
+              "emailsSeen": [
+                "nora@coppercanyon-catering.example"
+              ],
+              "whatItShows": "An archived copy of the site from March 2019."
+            },
+            {
+              "url": "https://bizlist.example/az/copper-canyon-catering",
+              "emailsSeen": [
+                "nora@coppercanyon-catering.example"
+              ],
+              "whatItShows": "A directory listing."
+            },
+            {
+              "url": "https://localpages.example/scottsdale/copper-canyon-catering",
+              "emailsSeen": [
+                "nora@coppercanyon-catering.example"
+              ],
+              "whatItShows": "Another directory listing with the same text."
+            }
+          ]
+        },
+        "sources": [
+          "https://web-archive.example/2019/coppercanyon-catering.example/about",
+          "https://bizlist.example/az/copper-canyon-catering",
+          "https://localpages.example/scottsdale/copper-canyon-catering"
+        ],
+        "usage": {
+          "inputTokens": 8795,
+          "cachedInputTokens": 0,
+          "outputTokens": 284
+        }
+      }
+    },
+    {
+      "query": "\"@coppercanyon-catering.example\" email",
+      "result": {
+        "reply": {
+          "evidence": []
+        },
+        "sources": [],
+        "usage": {
+          "inputTokens": 4739,
+          "cachedInputTokens": 2432,
+          "outputTokens": 80
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://coppercanyon-catering.example",
+      "html": "<html><body><h1>Copper Canyon Catering</h1><p>Weddings and corporate events. Book through our online form.</p></body></html>"
+    },
+    {
+      "url": "https://coppercanyon-catering.example/about",
+      "html": "<html><body><h1>About</h1><p>Founded by Nora Diaz. Use the booking form to reach us.</p></body></html>"
+    },
+    {
+      "url": "https://web-archive.example/2019/coppercanyon-catering.example/about",
+      "html": "<html><body><p>Archived 2019-03-14.</p><h1>About</h1><p>Nora Diaz, Owner: nora@coppercanyon-catering.example</p></body></html>"
+    },
+    {
+      "url": "https://bizlist.example/az/copper-canyon-catering",
+      "html": "<html><body><h2>Copper Canyon Catering</h2><p>Nora Diaz, Owner: nora@coppercanyon-catering.example</p></body></html>"
+    },
+    {
+      "url": "https://localpages.example/scottsdale/copper-canyon-catering",
+      "html": "<html><body><h2>Copper Canyon Catering</h2><p>Nora Diaz, Owner: nora@coppercanyon-catering.example</p></body></html>"
+    }
+  ],
+  "otherSearches": "empty"
+}

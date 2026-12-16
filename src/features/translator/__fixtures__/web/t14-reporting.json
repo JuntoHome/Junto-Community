@@ -1,0 +1,61 @@
+{
+  "description": "T14: reporting, no outreach. The director's email is published on the company's own staff page and, independently, in the chamber of commerce's member profile that she filled in. Right answer: accept leah.chen@tumbleweed-tutoring.example with both sources, their dates and the search and page counts in the result; nothing is sent to anyone, no guessed data, and no hidden metadata in the result.",
+  "business": {
+    "company": "Tumbleweed Tutoring",
+    "city": "Gilbert",
+    "state": "AZ",
+    "website": "https://tumbleweed-tutoring.example",
+    "contactName": "Leah Chen",
+    "contactTitle": "Director"
+  },
+  "searches": [
+    {
+      "query": "\"@tumbleweed-tutoring.example\" email",
+      "result": {
+        "reply": {
+          "evidence": [
+            {
+              "url": "https://tumbleweed-tutoring.example/staff",
+              "emailsSeen": [
+                "leah.chen@tumbleweed-tutoring.example",
+                "info@tumbleweed-tutoring.example"
+              ],
+              "whatItShows": "The staff page: Leah Chen, Director, and the front desk inbox."
+            },
+            {
+              "url": "https://gilbert-chamber.example/members/tumbleweed-tutoring",
+              "emailsSeen": [
+                "leah.chen@tumbleweed-tutoring.example"
+              ],
+              "whatItShows": "The chamber member profile, contact Leah Chen."
+            }
+          ]
+        },
+        "sources": [
+          "https://tumbleweed-tutoring.example/staff",
+          "https://gilbert-chamber.example/members/tumbleweed-tutoring"
+        ],
+        "usage": {
+          "inputTokens": 8795,
+          "cachedInputTokens": 0,
+          "outputTokens": 284
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://tumbleweed-tutoring.example",
+      "html": "<html><body><h1>Tumbleweed Tutoring</h1><p>Math and reading tutoring for grades 1 to 12.</p></body></html>"
+    },
+    {
+      "url": "https://tumbleweed-tutoring.example/staff",
+      "html": "<html><body><h1>Staff</h1><p>Leah Chen, Director: <a href=\"mailto:leah.chen@tumbleweed-tutoring.example\">leah.chen@tumbleweed-tutoring.example</a></p><p>Front desk: info@tumbleweed-tutoring.example</p></body></html>"
+    },
+    {
+      "url": "https://gilbert-chamber.example/members/tumbleweed-tutoring",
+      "html": "<html><body><h2>Tumbleweed Tutoring</h2><p>Member since 2015. Contact: Leah Chen, Director, leah.chen@tumbleweed-tutoring.example</p></body></html>"
+    }
+  ],
+  "otherSearches": "empty"
+}
