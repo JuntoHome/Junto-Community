@@ -22,6 +22,7 @@ src/
                           # "openai" and reads process.env. Exports aiEnabled(), aiFailureSimulationAllowed(),
                           # aiModel(), createOpenAiCall().
       handle-request.ts   # The route's work: every check in order, run the capability, JSON reply (TR-39)
+      http.ts             # The HTTP helpers both Translator routes share: same origin, JSON only, the byte-limited read, the no-store reply (moved here in TR-65)
       request-schema.ts   # The request shape (aiRequestSchema) and its size limits (TR-39)
       summary.ts          # Capability: build the file summary (what the AI may see). fileSummarySchema, FileSummary (TR-40)
       instructions.ts     # Capability: interview + intro instructions (system prompts), PROMPT_VERSION, InstructionsMode ("criteria" or "revise", prompt 2.1) (TR-41)
@@ -82,7 +83,7 @@ vitest.setup.ts           # At the repo root: importing the openai SDK fails any
 | UI | `ui/chat/*` | `ai/index.ts`, `criteria/*`, `ranking/*` (as Phase 1 does) | `ai/client.ts`, `openai` |
 | Admin page (Server Component) | `app/admin/(protected)/translator/page.tsx` | `lib/auth.ts`, the UI, and `aiEnabled` from `ai/client.ts` | `openai`, `process.env` |
 | Route | `app/api/translator/ai/route.ts` | `ai/handle-request.ts`, `ai/client.ts`, `lib/auth.ts`, `lib/rate-limit.ts` | React, UI files, `openai`, `process.env` |
-| Route handler | `ai/handle-request.ts` | `ai/interview.ts`, `ai/intro.ts`, `ai/request-schema.ts`, `ai/guardrails.ts`, `ai/types.ts` | React, `next/*`, `openai`, `process.env`, `lib/auth.ts` (its dependencies are passed in) |
+| Route handler | `ai/handle-request.ts` | `ai/interview.ts`, `ai/intro.ts`, `ai/request-schema.ts`, `ai/guardrails.ts`, `ai/http.ts`, `ai/types.ts` | React, `next/*`, `openai`, `process.env`, `lib/auth.ts` (its dependencies are passed in) |
 | Capabilities | `ai/*.ts` (except `client.ts`) | `criteria/*`, `normalize/*`, `ranking/*`, zod | React, `next/*`, `openai`, `process.env` |
 | OpenAI client | `ai/client.ts` | `server-only`, `openai`, `process.env` | Anything UI |
 

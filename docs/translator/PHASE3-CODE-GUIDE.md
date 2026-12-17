@@ -35,14 +35,15 @@ The tree from the roadmap's section 6. Each line says what the file does and whi
 src/
   proxy.ts                    (existing) TR-65 adds /api/translator/discover to its matcher
   app/
-    api/translator/discover/  planned (TR-65)
-      route.ts                planned (TR-65). Thin route: builds the real dependencies,
+    api/translator/discover/  (TR-65)
+      route.ts                (TR-65) Thin route: builds the real dependencies,
                               calls handleDiscoverRequest()
   features/translator/
     discovery/                Pure logic, no React, one capability per file
       schema.ts               (TR-58) The shapes as zod schemas (discoveryInputSchema, evidence,
                               contact route, search trace entry, result envelope), the word lists
-                              with their words, and normalizeWebsite(). TR-65 adds the stream lines
+                              with their words, and normalizeWebsite(). TR-65 added the stream
+                              lines (discoverLineSchema, DISCOVER_ERROR_CODES)
       types.ts                (TR-58) The types inferred from schema.ts, re-exported, and the
                               WebSearchCall and PageFetcher dependency types
       fields.ts               (TR-58) pickDiscoveryFields(): the 6 fields that may leave the browser
@@ -76,8 +77,10 @@ src/
       result.ts               (TR-64) buildResultEnvelope() and RESULT_TEXT: the result envelope
                               (target and pathway status, routes, leads, evidence, trace, cost)
                               and its explanation, written by code
-      handle-discover-request.ts  planned (TR-65). The route's work: every check in order, then
-                              research, streamed
+      request-schema.ts       (TR-65) discoverRequestSchema (exactly { business }) and
+                              DISCOVER_MAX_BODY_BYTES
+      handle-discover-request.ts  (TR-65) The route's work: every check in order, then
+                              research, streamed as NDJSON; DISCOVER_ROUTE_TEXT and its log codes
       discovery-session.ts    planned (TR-66). The screen's rules: ticked businesses, the confirm
                               box, progress, results by record ID
       post-discover.ts        planned (TR-66). The one request to the route, read line by line and
@@ -88,6 +91,8 @@ src/
       client.ts               (existing) Still the ONLY file that imports openai or reads
                               process.env. TR-62 added discoveryEnabled(), discoveryModel() and
                               createWebSearchCall()
+      http.ts                 (TR-65, moved from handle-request.ts) The HTTP helpers both routes
+                              share: isCrossOrigin(), isJson(), readTextWithLimit(), noStoreJson()
     import/
       allowlist.ts            (existing) The file gate's hashes. TR-69 adds the hash of the real
                               test contacts file, never the file
@@ -112,8 +117,8 @@ Same idea as [Phase 2's layers](PHASE2-CODE-GUIDE.md#2-layers-and-who-may-call-w
 |---|---|---|---|
 | UI | `ui/discovery/*` | `discovery/index.ts` only for discovery code; Phase 1 types and helpers as the rest of `ui/` does | Any other `discovery/` file, `ai/client.ts`, `openai`, `process.env` |
 | Admin page (Server Component) | `app/admin/(protected)/translator/page.tsx` | As today, plus the discovery switch function from `ai/client.ts` (TR-62) | `openai`, `process.env` |
-| Route | `app/api/translator/discover/route.ts` | `discovery/handle-discover-request.ts`, `discovery/fetch-page.ts`, `ai/client.ts`, `lib/auth.ts`, `lib/rate-limit.ts` | React, UI files, `openai`, `process.env` |
-| Route handler | `discovery/handle-discover-request.ts` | `discovery/*` (except `fetch-page.ts`), `ai/guardrails.ts` | React, `next/*`, `openai`, `process.env`, `lib/auth.ts`, `fetch-page.ts` (all passed in) |
+| Route | `app/api/translator/discover/route.ts` | `discovery/handle-discover-request.ts`, `discovery/fetch-page.ts`, `ai/client.ts` (`discoveryEnabled`, `discoveryModel`, `createWebSearchCall`), `lib/auth.ts`, `lib/rate-limit.ts` | React, UI files, `openai`, `process.env` |
+| Route handler | `discovery/handle-discover-request.ts` | `discovery/*` (except `fetch-page.ts`), `ai/guardrails.ts`, `ai/http.ts` (the shared HTTP helpers) | React, `next/*`, `openai`, `process.env`, `lib/auth.ts`, `fetch-page.ts` (all passed in) |
 | Capabilities | `discovery/*.ts` (except `fetch-page.ts`) | Other `discovery/` files (except `fetch-page.ts`), `normalize/*`, pure helpers in `ai/` such as `ai/guardrails.ts`, zod | React, `next/*`, `openai`, `process.env`, `fetch`, `ai/client.ts` |
 | Page fetcher | `discovery/fetch-page.ts` | `server-only`, `node:dns`, `node:net`, `node:http`, `node:https`, `node:stream`, `node:zlib` (TR-60: the connection to the checked address), `discovery/limits.ts`, `discovery/types.ts`, `discovery/schema.ts` (`parsePublicUrl()`), `withTimeout()` from `ai/guardrails.ts` | React, UI files, `openai`, `process.env`, any other HTTP client |
 | OpenAI client | `ai/client.ts` | `server-only`, `openai`, `process.env`, `ai/guardrails.ts`; for discovery (TR-62) `discovery/limits.ts`, `discovery/reply-schema.ts` and `discovery/types.ts` (pure, no I/O) | Anything UI, any other `discovery/` file |
@@ -356,16 +361,33 @@ In `ai/client.ts`, next to the Phase 2 call, which doesn't change:
 
 ## 9. The route
 
-For TR-65. The same pattern and the same lessons as TR-39 ([Phase 2's route](PHASE2-CODE-GUIDE.md#4-the-route-pattern)): a thin `route.ts`, all the work in `handleDiscoverRequest(request, deps)`, dependencies passed in.
+Built in TR-65. The same pattern and the same lessons as TR-39 ([Phase 2's route](PHASE2-CODE-GUIDE.md#4-the-route-pattern)): a thin `route.ts` (about 30 lines), all the work in `handleDiscoverRequest(request, deps)`, dependencies passed in. The statuses, messages and lines are in [API-DOCUMENTATION.md](../API-DOCUMENTATION.md#post-apitranslatordiscover).
 
-- **Admin check with `getAdmin()`,** never `requireAdmin()` (it redirects, so a `fetch` would get the login page's HTML). Not an admin: `401` with a JSON error line.
-- **Then, in order:** same origin (`403`), discovery switched on (`503`), JSON-only body with a size limit (`400`, `413`), the strict request schema (`400`), the rate limit (`429`). Then research.
-- **Add `/api/translator/discover` to the `proxy.ts` matcher,** as TR-39 did for `/api/translator/ai`, so the admin session stays fresh.
-- **`runtime = "nodejs"`** and `dynamic = "force-dynamic"`.
-- **Progress is streamed as NDJSON:** one JSON object per line, each with a `type`: `progress` ("step n of 6"), `result` (the result envelope) or `error` (a fixed code and a plain message). Errors are lines too, never an HTML page; a refused request gets its status code and one `error` line. TR-65 adds the exact line shapes to `schema.ts`; the browser reads them in `post-discover.ts` (TR-66).
-- **One request per business.** The browser sends the ticked businesses one at a time.
-- **Nothing kept on the server.** No database, no files, no cache, no memory of results between requests.
-- **Vercel's time limit (`maxDuration`)** for a long research run: see [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md) (question 11: about 3 s a call, about 45 s for 15 searches; Vercel's documented default is 300 s). This project's plan and Fluid Compute setting are still **Unverified**.
+```ts
+// discovery/handle-discover-request.ts (TR-65)
+export type DiscoverRouteDeps = {
+  getAdmin: () => Promise<{ userId: string } | null>; // lib/auth.ts
+  discoveryEnabled: () => boolean; // ai/client.ts
+  webSearch: WebSearchCall; // createWebSearchCall() in ai/client.ts
+  fetchPage: PageFetcher; // createPageFetcher() in fetch-page.ts
+  rateLimit: (userId: string) => boolean; // isRateLimited() with DISCOVER_REQUESTS_PER_WINDOW
+  now: () => string; // the time, ISO
+  model: string; // discoveryModel(): research needs it for the trace and the prices
+  wait?: ...; freeMailDomains?: ...; // tests only, as for researchBusiness()
+};
+```
+
+- **Admin check with `getAdmin()`,** never `requireAdmin()` (it redirects, so a `fetch` would get the login page's HTML). Not an admin: `401`.
+- **Then, in order:** same origin (`403`), discovery switched on (`503`), JSON-only body (`400`) with a size limit (`413`, `DISCOVER_MAX_BODY_BYTES`), the strict request schema (`400`, `discoverRequestSchema`: exactly `{ business }`), the rate limit (`429`, `DISCOVER_REQUESTS_PER_WINDOW`). Then research.
+- **A refused request** gets its status and one error line as JSON, `{ type: "error", code, message }`, so the browser reads one error shape whatever the status. A dependency that throws before the stream gives `500` with `server_error`, as in Phase 2.
+- **The shared HTTP helpers live in `ai/http.ts`:** `isCrossOrigin()`, `isJson()`, `readTextWithLimit()` and `noStoreJson()`, moved from `handle-request.ts` (TR-65). Both handlers use them; never copy them into a third.
+- **`proxy.ts` lists `/api/translator/discover`** (in `TRANSLATOR_API_PATHS` and the `matcher`), as TR-39 did for `/api/translator/ai`, so the admin session stays fresh.
+- **`runtime = "nodejs"`**, `dynamic = "force-dynamic"`, **`maxDuration = 150`**: the business's 120 s plus time to build, check and send the result. Vercel's documented maximum is 300 s or more with Fluid Compute; this project's plan and setting are still **Unverified** ([PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), question 11).
+- **Progress is streamed as NDJSON** (`application/x-ndjson`, `no-store`): one JSON object per line, checked by `discoverLineSchema` in `schema.ts`: `progress` ("step n of 6", from research's `onProgress`), then one `result` (the envelope, checked again before it is sent) or one `error` (`server_error` and a fixed message). The browser reads them in `post-discover.ts` (TR-66).
+- **One time limit per business.** The handler measures what named research used with `deps.now()` and gives the Next Best Option the rest, as `limits.timeMs`.
+- **One request per business.** The browser sends the ticked businesses one at a time, and keeps the run's limits (10 businesses, $3.00).
+- **Nothing kept on the server.** No database, no files, no cache, no memory of results between requests. A browser that goes away stops getting lines; research ends within its own limits.
+- **The harness:** `__fixtures__/discover-harness.ts` gives a `fetch` that sends each request to the real handler, with `Origin` set, on a fake-web world, and records every body and every streamed line. TR-66 and TR-68 test through it.
 
 ## 10. On/off switch
 

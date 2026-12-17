@@ -142,6 +142,101 @@ await (await fetch("/api/translator/ai", {
 })).json();
 ```
 
+## `POST /api/translator/discover`
+
+Contact discovery's one server route (Phase 3, TR-65). The browser sends the six fields of **one** business the admin ticked and confirmed; the route researches it on the web (named research, then the Next Best Option when needed) and streams progress, then the result. It keeps nothing between requests, stores nothing and logs no content. Files: [src/app/api/translator/discover/route.ts](../src/app/api/translator/discover/route.ts) (thin) and [src/features/translator/discovery/handle-discover-request.ts](../src/features/translator/discovery/handle-discover-request.ts) (the checks and the stream). Background: [translator/README.md](translator/README.md#the-discovery-route).
+
+**Status:** the route works end to end on the fake web in tests. The screen that calls it comes in TR-66.
+
+**Access:** the same as `POST /api/translator/ai`: a logged-in JCA admin (`getAdmin()`), the session refreshed by `proxy.ts` (this path is in its `matcher`), same origin only, `Content-Type: application/json` only, `POST` only.
+
+**Request** (JSON, checked by `discoverRequestSchema` in [discovery/request-schema.ts](../src/features/translator/discovery/request-schema.ts); strict at every level):
+
+```ts
+type DiscoverRequest = { business: DiscoveryInput };   // exactly one business, nothing else
+type DiscoveryInput = {                                // discoveryInputSchema in discovery/schema.ts (TR-58)
+  company: string;                                     // required
+  city: string | null;
+  state: string | null;
+  website: string | null;                              // the plain form only: "https://host"
+  contactName: string | null;
+  contactTitle: string | null;
+};                                                     // each text value 1 to 120 characters, not contact-looking
+```
+
+- Any other key gives `400`: a record ID (the browser keeps it and matches the result itself), `rows`, a second business, `phone`.
+- `website` must already be in `normalizeWebsite()`'s form (`https://` and the host, nothing after it), so an email or a phone can't pass in it.
+
+**Limits:**
+
+| Limit | Value | Constant |
+|---|---|---|
+| Body | 8 KB (8,192 bytes), by `Content-Length` and by the bytes actually read. The largest valid body is under 4 KB | `DISCOVER_MAX_BODY_BYTES` (`discovery/request-schema.ts`) |
+| Businesses per request | 1 | `discoverRequestSchema` |
+| Requests per admin | 20 per 10 minutes (two full runs of 10 businesses), per server instance (best effort); only requests that went through count | `DISCOVER_REQUESTS_PER_WINDOW` (`discovery/handle-discover-request.ts`) |
+| Searches and pages per business | 12 searches and 15 pages for named research, then 5 and 15 for the Next Best Option | `DISCOVERY_LIMITS.research` (`discovery/limits.ts`) |
+| Cost per business | $0.30, shared by both parts | `DISCOVERY_LIMITS.cost.businessCapUsd` |
+| Time per business | 120 seconds, both parts together | `DISCOVERY_LIMITS.time.businessTimeoutMs` |
+| Vercel function duration | 150 seconds: the 120 s plus time to build, check and send the result | `export const maxDuration = 150` in `route.ts` |
+
+The run cap ($3.00) and the 10 businesses per run are kept by the browser (TR-66): the route sees one business at a time and keeps nothing between requests.
+
+**Refused requests.** The checks run in this order; the first that fails answers with its status and **one error line as JSON** (`Content-Type: application/json`, `Cache-Control: no-store`), the same shape as the stream's error line:
+
+```json
+{ "type": "error", "code": "unauthorized", "message": "Please log in as a JCA admin to find contacts." }
+```
+
+| # | Status | `code` | `message` | When | Logged |
+|---|---|---|---|---|---|
+| 1 | 401 | `unauthorized` | Please log in as a JCA admin to find contacts. | Logged out, or not on the admins list | |
+| 2 | 403 | `forbidden` | This request isn't allowed. | `Origin` header present and not this site | |
+| 3 | 503 | `unavailable` | Finding contacts is not available right now. | `OPENAI_API_KEY` not set, `TRANSLATOR_AI` is `off`, or `TRANSLATOR_DISCOVERY` is `off` | |
+| 4 | 400 | `bad_request` | The request couldn't be read. Refresh the page and try again. | `Content-Type` isn't `application/json` | `translator_ai_discover_bad_request` |
+| 5 | 413 | `too_large` | This request is too large. Refresh the page and try again. | Body over 8 KB | |
+| 6 | 400 | `bad_request` | The request couldn't be read. Refresh the page and try again. | Not JSON, or not the shape above | `translator_ai_discover_bad_request` |
+| 7 | 429 | `rate_limited` | You've started a lot of contact searches. Wait a few minutes and try again. | Over 20 requests in 10 minutes | `translator_ai_discover_rate_limited` |
+| any | 500 | `server_error` | Something went wrong on our side. Try again in a moment. | A dependency threw before the stream started (the admin check, the switch or the rate limit) | `translator_ai_discover_server_error` |
+
+**The stream.** After the checks: `200`, `Content-Type: application/x-ndjson`, `Cache-Control: no-store`, one JSON object per line (`discoverLineSchema` in `discovery/schema.ts`):
+
+```ts
+type DiscoverLine =
+  | { type: "progress"; step: number; of: 6; stage: ResearchStage }   // as each research step starts
+  | { type: "result"; result: ResultEnvelope }                         // once, last
+  | { type: "error"; code: "server_error"; message: string };         // once, last, instead of the result
+```
+
+- **Progress lines** come in step order, one as each step starts. Named research stops early when the person's email is accepted, so a business can end at step 2. The Next Best Option has no progress line of its own.
+- **The result line** holds the result envelope (`resultEnvelopeSchema`, [translator/README.md](translator/README.md#the-result-for-each-business)), checked before it is sent.
+- **An error line** ends the stream when something fails after it started (a bug, or a result that fails its check): `server_error`, "Something went wrong on our side. Try again in a moment.", logged as `translator_ai_discover_server_error`.
+- **A limit is not an error.** A business stopped at its time or cost limit still gets its result line, which says so; the route logs `translator_ai_discover_timeout` or `translator_ai_discover_cost_cap`. When every search call failed, the result line is still sent, and `translator_ai_discover_upstream` is logged.
+- **A browser that goes away** stops getting lines; research ends within its own limits.
+
+**Logging:** only `console.error("translator_ai_discover_<code>")` with one of the fixed codes above. Never the body, the business, a query, a page, a URL or the result.
+
+Example stream (T02's synthetic business):
+
+```
+{"type":"progress","step":1,"of":6,"stage":"website"}
+{"type":"progress","step":2,"of":6,"stage":"email_trail"}
+...
+{"type":"progress","step":6,"of":6,"stage":"historical"}
+{"type":"result","result":{"targetStatus":"not_established","pathwayStatus":"accepted_email","primaryRouteId":"route-1", ...}}
+```
+
+```js
+// In the browser console on the site, logged in as an admin (this runs real web searches and costs money):
+const response = await fetch("/api/translator/discover", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    business: { company: "Example Co", city: "Phoenix", state: "AZ", website: "https://example.com", contactName: null, contactTitle: null },
+  }),
+});
+console.log((await response.text()).split("\n").filter(Boolean).map((line) => JSON.parse(line)));
+```
+
 ## Server Actions
 
 | Action | File | Access | Input | Success | Failure |

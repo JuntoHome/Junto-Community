@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DISCOVERY_LIMITS } from "./limits";
 import {
   contactRouteSchema,
+  DISCOVER_ERROR_CODES,
+  discoverLineSchema,
   discoveryInputSchema,
   EVIDENCE_LABEL_WORDS,
   EVIDENCE_LABELS,
@@ -430,3 +432,32 @@ describe("the word lists", () => {
 // @ts-expect-error A status with no words is not covered by TARGET_STATUS_WORDS.
 const _missingWords: Record<TargetStatus | "new_status", string> = TARGET_STATUS_WORDS;
 void _missingWords;
+
+describe("discoverLineSchema (TR-65)", () => {
+  const parses = (line: unknown) => discoverLineSchema.safeParse(line).success;
+
+  it("takes a progress line for each step, out of 6", () => {
+    RESEARCH_STAGES.forEach((stage, index) => expect(parses({ type: "progress", step: index + 1, of: 6, stage })).toBe(true));
+    expect(parses({ type: "progress", step: 0, of: 6, stage: "website" })).toBe(false);
+    expect(parses({ type: "progress", step: 7, of: 6, stage: "website" })).toBe(false);
+    expect(parses({ type: "progress", step: 1, of: 5, stage: "website" })).toBe(false);
+    expect(parses({ type: "progress", step: 1, of: 6, stage: "next_best" })).toBe(false);
+  });
+
+  it("takes a result line only with a valid envelope", () => {
+    expect(parses({ type: "result", result: RESULT })).toBe(true);
+    expect(parses({ type: "result", result: { ...RESULT, primaryRouteId: "rt-9" } })).toBe(false);
+  });
+
+  it("takes an error line only with a known code and a message", () => {
+    for (const code of DISCOVER_ERROR_CODES) expect(parses({ type: "error", code, message: "Try again." })).toBe(true);
+    expect(parses({ type: "error", code: "boom", message: "Try again." })).toBe(false);
+    expect(parses({ type: "error", code: "server_error", message: "" })).toBe(false);
+  });
+
+  it("refuses an unknown type and an extra key", () => {
+    expect(parses({ type: "done" })).toBe(false);
+    expect(parses({ type: "progress", step: 1, of: 6, stage: "website", query: "x" })).toBe(false);
+    expect(parses({ type: "result", result: RESULT, recordId: "r-1" })).toBe(false);
+  });
+});
