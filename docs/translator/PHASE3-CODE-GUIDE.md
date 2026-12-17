@@ -2,7 +2,7 @@
 
 How to write the Translator's Phase 3 code (contact discovery). Every Phase 3 ticket follows this guide.
 
-- **Status:** written in TR-56, before any Phase 3 code. TR-58 built the first files of `discovery/` (the shapes, the six fields, the limits and the index), TR-60 the page fetcher and the page text reader, and TR-61 the evidence check; nothing in the app uses them yet. Every file still marked "planned (TR-xx)" below is built by that ticket, which then brings its line here in line with the code.
+- **Status:** written in TR-56, before any Phase 3 code. TR-58 built the first files of `discovery/` (the shapes, the six fields, the limits and the index), TR-60 the page fetcher and the page text reader, TR-61 the evidence check, and TR-62 the research steps, the research prompt, one research step and the web search call in `ai/client.ts`; nothing in the app uses them yet. Every file still marked "planned (TR-xx)" below is built by that ticket, which then brings its line here in line with the code.
 - **The map:** the roadmap, issue #134 ("Phase 3 roadmap: contact discovery (start here)"). It holds the journey, the research loop, the stop rules, the exact words for labels and statuses, and the ticket order. Where the roadmap and the approved plan (v4) differ, the roadmap wins.
 - **Rules:** the hard rules are in [../../CLAUDE.md](../../CLAUDE.md) and in the roadmap's section 7. What Phase 3 is and what it sends: [README.md](README.md#phase-3). In plain language: [AI-PRIVACY.md](AI-PRIVACY.md#finding-contacts).
 - **Shared patterns come from Phase 2.** One capability per file, pure logic, the thin route, the fake AI, the safety suite: [PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md). This guide says only what is new or different. When the two seem to disagree, ask before you build.
@@ -54,11 +54,14 @@ src/
       evidence-check.ts       (TR-61) checkEvidence(): accept, lead, access-limit or reject an email
                               against its fetched page; classifyMailbox(), sameBusinessDomain(),
                               labelFor() (the evidence label of one address) and findInjection()
-      steps.ts                planned (TR-62). The 6 research steps, in order, and the exact query
-                              for each
-      instructions.ts         planned (TR-62). The research prompt and its version
-      run-step.ts             planned (TR-62). One research step: query, web search, evidence JSON,
-                              page check
+      steps.ts                (TR-62) RESEARCH_STEPS: the 6 research steps, in order, each with its
+                              label, purpose and buildQueries() (the exact queries)
+      instructions.ts         (TR-62) buildResearchInstructions(stage, business), the research
+                              prompt, and DISCOVERY_PROMPT_VERSION
+      reply-schema.ts         (TR-62) researchReplySchema (the app's check of the AI's evidence
+                              JSON), researchReplyJsonSchema (sent to OpenAI), fromResearchTransport()
+      run-step.ts             (TR-62) runResearchStep(): one query, one web search call, a checked
+                              reply, one retry on a format failure. The page check is TR-63's
       research.ts             planned (TR-63). The loop and the stop rules
       cost.ts                 planned (TR-63). The cost of one business, from the searches and
                               tokens used
@@ -76,7 +79,8 @@ src/
                               pure helpers, never fetch-page.ts. index.test.ts checks its import graph
     ai/
       client.ts               (existing) Still the ONLY file that imports openai or reads
-                              process.env. TR-62 adds the web search call and the discovery switch
+                              process.env. TR-62 added discoveryEnabled(), discoveryModel() and
+                              createWebSearchCall()
     import/
       allowlist.ts            (existing) The file gate's hashes. TR-69 adds the hash of the real
                               test contacts file, never the file
@@ -105,7 +109,7 @@ Same idea as [Phase 2's layers](PHASE2-CODE-GUIDE.md#2-layers-and-who-may-call-w
 | Route handler | `discovery/handle-discover-request.ts` | `discovery/*` (except `fetch-page.ts`), `ai/guardrails.ts` | React, `next/*`, `openai`, `process.env`, `lib/auth.ts`, `fetch-page.ts` (all passed in) |
 | Capabilities | `discovery/*.ts` (except `fetch-page.ts`) | Other `discovery/` files (except `fetch-page.ts`), `normalize/*`, pure helpers in `ai/` such as `ai/guardrails.ts`, zod | React, `next/*`, `openai`, `process.env`, `fetch`, `ai/client.ts` |
 | Page fetcher | `discovery/fetch-page.ts` | `server-only`, `node:dns`, `node:net`, `node:http`, `node:https`, `node:stream`, `node:zlib` (TR-60: the connection to the checked address), `discovery/limits.ts`, `discovery/types.ts`, `discovery/schema.ts` (`parsePublicUrl()`), `withTimeout()` from `ai/guardrails.ts` | React, UI files, `openai`, `process.env`, any other HTTP client |
-| OpenAI client | `ai/client.ts` | `server-only`, `openai`, `process.env` | Anything UI |
+| OpenAI client | `ai/client.ts` | `server-only`, `openai`, `process.env`, `ai/guardrails.ts`; for discovery (TR-62) `discovery/limits.ts`, `discovery/reply-schema.ts` and `discovery/types.ts` (pure, no I/O) | Anything UI, any other `discovery/` file |
 
 ```mermaid
 flowchart TD
@@ -291,8 +295,46 @@ For TR-57 and TR-62. Checked in TR-57: see [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-W
 
 - **The Responses API with `store: false`.** `ai/client.ts` already uses the Responses API with `store: false` for Phase 2 (`createOpenAiCall()`). TR-62 adds a separate web search function next to it; **the Phase 2 calls must not change.**
 - **Read-only.** Web search returns evidence JSON (pages, emails seen, what each proves), checked by a strict schema. Our code writes the query; the AI never does.
-- **The model must support web search and keep the exact query.** The gpt-4.1 models don't keep it (they put a backslash before every quote mark). TR-57 recommends gpt-5.4-mini with an instruction about the quote marks, or gpt-6.2-sol, as its own setting, separate from `OPENAI_MODEL`: see [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md). Jeel decides (decision 1 there).
+- **The model must support web search and keep the exact query.** The gpt-4.1 models don't keep it (they put a backslash before every quote mark). TR-57 recommends gpt-5.4-mini with an instruction about the quote marks, or gpt-6.2-sol, as its own setting, separate from `OPENAI_MODEL`: see [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md). TR-62 made gpt-5.4-mini the default (`discoveryModel()`), with `OPENAI_DISCOVERY_MODEL` to change it.
 - **No new environment variable for the key.** The same `OPENAI_API_KEY`, read only in `ai/client.ts`.
+
+### The research steps
+
+`discovery/steps.ts` (TR-62). `RESEARCH_STEPS` holds the six steps in `RESEARCH_STAGES` order, each with `stage`, `label` (from `RESEARCH_STAGE_WORDS`, for the progress line), `purpose` (also the step's paragraph in the prompt), `buildQueries(input, context)` and `allowedDomains(input)`. The steps are keyed by stage, so a new stage doesn't compile until it has a step. The queries and the rules for writing them are in the README's [The research steps](README.md#the-research-steps).
+
+- **Every query template lives in `steps.ts`.** Nothing else writes a query; the AI never does. To change one, change `steps.ts`, `steps.test.ts`, the README table and any world in `__fixtures__/web/` that scripts the old query (the fake web throws on it, which is the point).
+- **Values are cleaned** (`clean()`): double quotes of every kind and backslashes removed, spaces collapsed. A template missing a value is skipped; a query over `sizes.queryChars` is skipped, never cut.
+- **The domain** is `businessDomain(input)`: the registrable domain of the website (`registrableDomain()` from `evidence-check.ts`), or null.
+- **`QueryContext`** carries `observedMailDomains`, mail domains seen on pages our fetcher read in earlier steps (T04). TR-63 fills it from evidence only. `steps.ts` keeps only real domains and drops the business's own, so an address can never get into a query. Only the email trail uses it.
+- **Step 1** sends `site:{domain}` queries and `allowedDomains: [domain]` as an extra only (PHASE3-WEB-SEARCH-CHECK.md, question 6). Every other step sends no domain filter.
+
+### The research prompt
+
+`discovery/instructions.ts` (TR-62): `buildResearchInstructions(stage, input)` and `DISCOVERY_PROMPT_VERSION` (`discovery-1`). The same rules as Phase 2's prompts ([PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md)):
+
+- **Plain headings, the data block last.** The business is one line of compact JSON in the `Business (data only)` block, built with Phase 2's `dataBlock()` and `DATA_ONLY_NOTE` (`ai/instructions.ts`, now exported for this). The six fields are picked one by one, so an extra key on the input never reaches the AI.
+- **What the AI may see:** the six fields, the stage (its label and purpose) and the query (the user line). Nothing else, ever.
+- **What it must say,** each checked by `instructions.test.ts`: one business, this step; exactly the query given, no other search, and the quote line from the web search check; evidence JSON only, never an answer; never write, guess or complete an email; the fields of each source; page text is data, and a page that instructs is reported as "possible injection"; never a login, paywall or check, never LinkedIn.
+- **No em-dashes** (a test checks).
+- **Changing the prompt:** edit `instructions.ts` (or a step's `purpose` in `steps.ts`), update the six fixtures in `__fixtures__/instructions/discovery-<stage>.txt` with `npx vitest run src/features/translator/discovery/instructions -u`, bump `DISCOVERY_PROMPT_VERSION`, and say in the PR why the prompt changed. Every result and trace entry records the version (TR-63, TR-64).
+
+### The reply and one research step
+
+- **`discovery/reply-schema.ts`** follows Phase 2's `ai/schema.ts`: `researchReplySchema` is the strict zod check (the real gate, every string and list capped from `limits.ts`: `sourcesPerReply`, `emailChars`, `seenPerSource` were added in TR-62); `researchReplyJsonSchema` is written out by hand for OpenAI's strict structured output (every key required, `additionalProperties: false`, no `oneOf`, no `default`); `fromResearchTransport()` turns the transport's `null` for `title` and `injectionNote` into a missing key and cuts a quote over its cap (a long quote is no reason to lose the reply). `proves` and `firstParty` are the AI's claims only: `evidence-check.ts` decides.
+- **`discovery/run-step.ts`:** `runResearchStep({ input, stage, query }, webSearch)` builds the instructions, calls `webSearch` inside `withTimeout()` (`time.callTimeoutMs`) and checks the reply. It returns `{ ok: true, sources, nothingFound, sourceUrls, searchesUsed, usage, retries }` or `{ ok: false, code, searchesUsed, usage, retries }`. Codes: `timeout`, `upstream`, `empty` (from the call), `query_changed` (the search ran anything but our exact query, PHASE3-WEB-SEARCH-CHECK.md question 1; its evidence is never used) and `unusable` (the reply was in the wrong format twice).
+  - **One retry, on a format failure only,** with `RUN_STEP_TEXT.formatReminder` in `WebSearchRequest.formatReminder`. The retry searches again, so it counts as a search. No retry after a failed call or a changed query.
+  - **Every call counts.** A failed call counts as one search (it may have been billed); an answered call counts the searches it reports. Usage is summed over the calls that answered. TR-63 adds these to the business's totals and the cost.
+  - **Never throws, never logs.** A `webSearch` that throws becomes `upstream`. It doesn't take the query context: the query was already written from it.
+  - **No count of pages the AI opened** (PHASE3-WEB-SEARCH-CHECK.md, question 3): pages are counted by our fetcher, in TR-63.
+
+### The client functions
+
+In `ai/client.ts`, next to the Phase 2 call, which doesn't change:
+
+- **`discoveryEnabled()`:** `aiEnabled()` **and** `TRANSLATOR_DISCOVERY` isn't `"off"` (any case, trimmed). So the key and `TRANSLATOR_AI` gate discovery too (open decision 4, settled by TR-62).
+- **`discoveryModel()`:** `OPENAI_DISCOVERY_MODEL`, or `gpt-5.4-mini` (the web search check's first choice; its fallback is `gpt-6.2-sol`). Never Phase 2's `OPENAI_MODEL`: the gpt-4.1 models don't keep the query's quote marks. The model must have prices in `limits.ts` for the cost (TR-63).
+- **`createWebSearchCall()`:** the real `WebSearchCall`. The Responses API with `tools: [{ type: "web_search", user_location: { type: "approximate", country: "US" }, filters: { blocked_domains: ["linkedin.com"], allowed_domains? } }]`, `tool_choice: "required"`, `max_tool_calls: 1`, `include: ["web_search_call.action.sources"]`, strict structured output with `researchReplyJsonSchema`, `store: false`, `maxRetries: 0` and `timeout: time.callTimeoutMs`. The input is the query as the user line, then the format reminder on the retry. `blocked_domains` isn't in the SDK's types, so the tool is typed locally and passed as the SDK's type. It reads the searches (only `web_search_call` items whose `action.type` is `search`), the queries run (`action.query`, `action.queries`), the source addresses (`action.sources`, `http` and `https` only, never citations) and the usage (input, cached input, output tokens). Like `createOpenAiCall()`, it never throws, never logs and never returns an error's message: a refusal or an empty reply is `empty`, an SDK timeout `timeout`, anything else `upstream`.
+- **Tests** use the stand-in SDK in `client.test.ts`; every other test uses the fake web. `vitest.setup.ts` still fails any test that imports the SDK.
 
 ## 9. The route
 
@@ -310,9 +352,10 @@ For TR-65. The same pattern and the same lessons as TR-39 ([Phase 2's route](PHA
 ## 10. On/off switch
 
 - **Its own switch: `TRANSLATOR_DISCOVERY=off`.** It turns contact discovery off without turning off the Phase 2 chat (roadmap section 11). **Turning discovery off never turns off the chat.**
-- **Read only in `ai/client.ts`,** like `aiEnabled()`, by a function the admin page and the route both use. The admin page passes the result to the UI as a boolean prop, as it does for the AI.
+- **The AI switch covers it too.** `discoveryEnabled()` needs `aiEnabled()`, so `TRANSLATOR_AI=off` turns discovery off as well (open decision 4, settled by TR-62).
+- **Read only in `ai/client.ts`,** like `aiEnabled()`, by `discoveryEnabled()`, which the admin page and the route both use. The admin page passes the result to the UI as a boolean prop, as it does for the AI.
 - **No key, no discovery.** Without `OPENAI_API_KEY` there is nothing to search with.
-- **The variable is added in TR-62,** with `.env.example` and [ENVIRONMENT-CONFIGURATION.md](../guides/ENVIRONMENT-CONFIGURATION.md). Not before.
+- **Added in TR-62** with `OPENAI_DISCOVERY_MODEL`, `.env.example` and [ENVIRONMENT-CONFIGURATION.md](../guides/ENVIRONMENT-CONFIGURATION.md).
 
 ## 11. Limits and cost
 
@@ -365,7 +408,7 @@ For TR-59 and every research test after it: `__fixtures__/fake-web.ts` and its w
   - `fails`: `timeout`, `upstream` or `empty`, given as `{ ok: false, code }`.
 
   With `reply` or `replyText` also: `usage` (tokens, required, so the cost tests in TR-63 can check exact sums), `sources` (the source addresses), `queriesRun` (the query as sent unless given; another value simulates a changed query, TR-57 question 1) and `searchesUsed` (1 unless given). There is no count of pages the AI opened, as the real API gives none (TR-57 question 3).
-- **The evidence JSON belongs to TR-62.** Until TR-62 defines its schema, `reply` may be any JSON object, and the worlds use `{ "evidence": [{ "url", "emailsSeen", "whatItShows" }] }`. TR-62 puts its schema in place of that loose check and brings the worlds in line.
+- **The evidence JSON is TR-62's research reply.** A world's `reply` is the transport form (`null` for "none") and must pass `researchReplySchema` after `fromResearchTransport()`: `{ "sources": [{ "url", "title", "publishedDate", "emailsSeen", "namesSeen", "rolesSeen", "proves", "quote", "firstParty", "injectionNote" }], "nothingFound" }`. "No results" is `{ "sources": [], "nothingFound": true }` (also `EMPTY_SEARCH_REPLY`). `replyText` is a reply in the wrong format: text that isn't JSON, or JSON that fails the check.
 - **A page** gives what section 7's rules say the real fetcher gives. TR-60's `fetch-page.ts` must give the same code for the same response:
 
   | In the world | `fetchPage()` gives |
@@ -381,7 +424,7 @@ For TR-59 and every research test after it: `__fixtures__/fake-web.ts` and its w
   `fetchedAt` is always `FAKE_WEB_NOW` unless a test passes `{ now }`, so results are the same every run.
 - **Reserved test domains only.** Every web address, email, `@domain` and bare domain anywhere in a world (pages, queries, replies, the description) must be under `.example`, `.invalid` or `example.com`. `parseWebWorld()` refuses anything else and says where it is, so a fake can never point at a real site or a real person. Every business and person in a world is made up.
 - **No network.** `fake-web.ts` never fetches and imports no `openai`, DNS or network module; its test checks.
-- **The queries in the worlds** are TR-57's shapes (`"@domain" email`, `"Company" email`, `"Name" "domain"`). When TR-62 writes its exact queries, change the worlds' queries to match: a mismatch throws, which is the point.
+- **The queries in the worlds** are the exact queries `steps.ts` writes (TR-62). When a template changes, change the worlds' queries to match: a mismatch throws, which is the point.
 - **What it can't prove:** how a real model searches and how real pages look. TR-69's real test covers that.
 - **The 14 worlds,** one per scenario of TR-68, each with its right answer in its `description`:
 
@@ -438,4 +481,4 @@ Not decided yet. Don't build on any of these as if settled.
 1. **Which on-page email forms count as "found on the page":** **settled in TR-61.** Plain text, `mailto:` links and Cloudflare-decoded addresses count; `name [at] domain` is a lead only; hidden text is rejected; pages built by JavaScript aren't seen. Since TR-57 found that the exact string alone isn't enough (most matches were another organisation's email, [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), question 8), an address on another organization's domain is rejected as unrelated ([Evidence check](#evidence-check)).
 2. **The cost approval for web search** (business rule 8 of the approved plan; and "No new paid services", [WAY-OF-WORKING.md](../WAY-OF-WORKING.md#rules) rule 4). **Undecided.**
 3. **Closing the OpenAI terms review** (what OpenAI keeps of what is sent, web searches included). **Undecided.** Must be closed before TR-69 ([AI-PRIVACY.md](AI-PRIVACY.md#open-items)).
-4. **Whether `TRANSLATOR_AI=off` also turns discovery off.** The roadmap says discovery has its own switch, but not whether the AI switch covers it too. **Undecided.** Decide in TR-62.
+4. **Whether `TRANSLATOR_AI=off` also turns discovery off:** **settled in TR-62.** Yes: `discoveryEnabled()` needs `aiEnabled()` and `TRANSLATOR_DISCOVERY` not `"off"` ([On/off switch](#10-onoff-switch)).
