@@ -18,6 +18,13 @@
  *   Emails are found in the whole text before the cap; at most `sizes.emailsPerPage`, in page order.
  * What it can't see: text hidden by a stylesheet or a script, and text a script adds later. A
  * page's text is data, never instructions.
+ *
+ * Capability (TR-64): `extractContactChannels(html, pageUrl)` gives the other ways in a page
+ * offers, by the same visibility rules: a contact form (a visible `<form>` with a text box), phone
+ * numbers (`tel:` links and US numbers written in the text), and links to contact pages (link
+ * text or path with a word such as contact, about, team, staff, location, store or office). Each
+ * form and phone keeps the visible text around it, for the evidence. The research decides which
+ * pages count (only the business's own, TR-64).
  * This module is pure (no React, no I/O).
  */
 import { type DefaultTreeAdapterMap, parse } from "parse5";
@@ -304,4 +311,152 @@ export function extractPageText(html: string, pageUrl: string): PageText {
     if (emails.length === sizes.emailsPerPage) break;
   }
   return { text: fullText.slice(0, sizes.pageTextChars).trimEnd(), emails };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Contact channels (TR-64)
+// ---------------------------------------------------------------------------------------------
+
+/** A phone number on a page: as written (or as its `tel:` link gives it), with the text around it. */
+export type PagePhone = { value: string; context: string };
+
+export type ContactChannels = {
+  /** The page's first contact form, with the text around it, or null. */
+  form: { context: string } | null;
+  /** Phone numbers, once each (by their digits), in page order, at most `sizes.phonesPerPage`. */
+  phones: PagePhone[];
+  /** Absolute http(s) addresses of links to contact pages, without a fragment, once each, at most `sizes.contactLinksPerPage`. */
+  links: string[];
+};
+
+/** Inputs a visitor can type a message or their details into. A missing type is a text box. */
+const TEXT_BOX_TYPES = new Set(["", "text", "email", "tel"]);
+
+/**
+ * A US phone number as written: `(602) 555-0142`, `602-555-0142`, `602.555.0142`, `+1 602 555 0142`.
+ * The last two groups need a separator, so a run of digits (an order number, a date) isn't one.
+ */
+const PHONE_IN_TEXT = /(?<![\d+])(?:\+1[\s.-]?|1[\s.-])?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}(?!\d)/g;
+
+/** What a `tel:` link may hold: digits, `+`, spaces, dots, dashes and round brackets. */
+const TEL_VALUE = /^\+?[\d\s().-]+$/;
+
+/** Words that mark a link to a contact page, in its visible text or its path. */
+const CONTACT_LINK_WORDS = new Set(["contact", "about", "team", "staff", "people", "location", "locations", "store", "stores", "office", "offices"]);
+
+/** A phone's digits, without the US country code: the key that makes two forms of one number equal. */
+function phoneKey(value: string): string {
+  const digits = value.replace(/\D/g, "");
+  return digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+}
+
+/** The number of a `tel:` link, or null when it isn't a phone number. */
+function telNumber(href: string): string | null {
+  const trimmed = href.trim();
+  if (!/^tel:/i.test(trimmed)) return null;
+  let value = trimmed.slice("tel:".length);
+  try {
+    value = decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+  value = value.trim();
+  const digits = value.replace(/\D/g, "").length;
+  return TEL_VALUE.test(value) && digits >= 7 && digits <= 15 ? value : null;
+}
+
+/** True when a link's text or path holds a contact word. */
+function isContactLink(text: string, url: URL): boolean {
+  const words = `${text} ${url.pathname}`.toLowerCase().split(/[^a-z]+/);
+  return words.some((word) => CONTACT_LINK_WORDS.has(word));
+}
+
+/**
+ * The contact form, phone numbers and contact-page links a visitor sees on `html`. `pageUrl` is the
+ * page's address, to resolve links. Never throws.
+ */
+export function extractContactChannels(html: string, pageUrl: string): ContactChannels {
+  const builder = new TextBuilder();
+  type OpenForm = { start: number; textBox: boolean };
+  const forms: { start: number; end: number }[] = [];
+  const openForms: OpenForm[] = [];
+  const tels: { value: string; start: number; end: number }[] = [];
+  const anchors: { href: string; start: number; end: number }[] = [];
+
+  type Step =
+    | { node: ChildNode; exit: false }
+    | { node: Element; exit: true; start: number; form: OpenForm | null; tel: string | null; href: string | null };
+  const stack: Step[] = [];
+  const pushChildren = (parent: ParentNode) => {
+    for (let index = parent.childNodes.length - 1; index >= 0; index--) stack.push({ node: parent.childNodes[index], exit: false });
+  };
+  pushChildren(parse(typeof html === "string" ? html : ""));
+
+  while (stack.length > 0) {
+    const step = stack.pop() as Step;
+    if (step.exit) {
+      const { node, start, form, tel, href } = step;
+      if (form !== null) {
+        openForms.pop();
+        if (form.textBox) forms.push({ start: form.start, end: builder.length });
+      }
+      if (tel !== null) tels.push({ value: tel, start, end: builder.length });
+      if (href !== null) anchors.push({ href, start, end: builder.length });
+      if (BLOCKS.has(node.tagName)) builder.space();
+      continue;
+    }
+    const { node } = step;
+    if (node.nodeName === "#text") {
+      builder.add((node as DefaultTreeAdapterMap["textNode"]).value);
+      continue;
+    }
+    if (!("tagName" in node)) continue;
+    const element = node as Element;
+    if (isHidden(element)) continue;
+    if (BLOCKS.has(element.tagName)) builder.space();
+
+    const type = (attribute(element, "type") ?? "").trim().toLowerCase();
+    if (openForms.length > 0 && (element.tagName === "textarea" || (element.tagName === "input" && TEXT_BOX_TYPES.has(type)))) {
+      openForms[openForms.length - 1].textBox = true;
+    }
+    const form = element.tagName === "form" ? { start: builder.length, textBox: false } : null;
+    if (form !== null) openForms.push(form);
+    const href = element.tagName === "a" ? attribute(element, "href") : null;
+    const tel = href !== null ? telNumber(href) : null;
+    stack.push({ node: element, exit: true, start: builder.length, form, tel, href: href !== null && tel === null ? href : null });
+    pushChildren(element);
+  }
+
+  const fullText = builder.toString().trimEnd();
+  const around = (start: number, end: number) => contextAround(fullText, Math.min(start, fullText.length), Math.min(end, fullText.length));
+
+  const firstForm = forms.sort((a, b) => a.start - b.start)[0];
+  const formContext = firstForm === undefined ? "" : around(firstForm.start, firstForm.end);
+
+  const found: { value: string; start: number; end: number }[] = [...tels];
+  for (const match of fullText.matchAll(PHONE_IN_TEXT)) found.push({ value: match[0].trim(), start: match.index, end: match.index + match[0].length });
+  const phones: PagePhone[] = [];
+  const seenPhones = new Set<string>();
+  for (const phone of found.sort((a, b) => a.start - b.start)) {
+    const key = phoneKey(phone.value);
+    if (seenPhones.has(key)) continue;
+    const context = around(phone.start, phone.end);
+    if (context === "") continue;
+    seenPhones.add(key);
+    phones.push({ value: phone.value, context });
+    if (phones.length === sizes.phonesPerPage) break;
+  }
+
+  const links: string[] = [];
+  const base = URL.canParse(pageUrl) ? pageUrl : undefined;
+  for (const anchor of anchors) {
+    if (!URL.canParse(anchor.href.trim(), base)) continue;
+    const url = new URL(anchor.href.trim(), base);
+    if ((url.protocol !== "http:" && url.protocol !== "https:") || !isContactLink(fullText.slice(anchor.start, anchor.end), url)) continue;
+    url.hash = "";
+    if (!links.includes(url.href)) links.push(url.href);
+    if (links.length === sizes.contactLinksPerPage) break;
+  }
+
+  return { form: formContext === "" ? null : { context: formContext }, phones, links };
 }

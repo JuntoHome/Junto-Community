@@ -131,6 +131,10 @@ export const DISCOVERY_LIMITS = deepFreeze({
     pageTextChars: 50_000,
     /** Emails `extractPageText()` gives for one page (TR-60). Unverified first guess: more is a directory, not a contact page. */
     emailsPerPage: 50,
+    /** Phone numbers `extractContactChannels()` gives for one page (TR-64). Unverified first guess: a contact page lists a few. */
+    phonesPerPage: 10,
+    /** Contact-page links `extractContactChannels()` gives for one page (TR-64). Unverified first guess: a site menu has a few. */
+    contactLinksPerPage: 10,
     /** One search query our code writes: two quoted fields of 120 and a few words. */
     queryChars: 400,
     /** Sources in one research reply (TR-62). TR-57 saw 0 to 17 source pages per search. */

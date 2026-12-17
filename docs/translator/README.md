@@ -1782,7 +1782,7 @@ The business comes last, in a `Business (data only)` block with Phase 2's data-o
 
 #### The research loop
 
-`researchBusiness(input, deps)` in `discovery/research.ts` (TR-63) researches one business: the person in the row first (named research). The Next Best Option and the result envelope come in TR-64.
+`researchBusiness(input, deps)` in `discovery/research.ts` (TR-63) researches one business: the person in the row first (named research). The Next Best Option and the result envelope follow it ([Next Best Option and the result](#next-best-option-and-the-result), TR-64).
 
 ```
 For each of the six steps, in order:            progress: "step n of 6"
@@ -1829,7 +1829,9 @@ The whole business has 120 s       -> on the time limit, what was found so far
 
 **The trace.** One entry per search (the exact query, its outcome, retries) and one per page read (the address, its outcome, the access limit), each with the searches and pages so far, the model and `DISCOVERY_PROMPT_VERSION`. Outcomes: `email_found` (the page, or a page the search led to, shows an email), `no_email`, `access_limited`, `query_changed`, `failed`.
 
-**What it returns** (`NamedResearch`, for TR-64): the target status, the stop reason and the limit hit, the accepted address, a conflict flag, every address checked with its sources, verdicts and label (inboxes, colleagues and leads included), the access-limited pages, the approved domains, the trace, the searches, pages, tokens and cost.
+**What it returns** (`NamedResearch`): the target status, the stop reason and the limit hit, the accepted address, a conflict flag, every address checked with its sources, verdicts and label (inboxes, colleagues and leads included), the contact forms and phone numbers on the business's own pages, the contact-page links on its site not read yet (TR-64), the access-limited pages, the approved domains, the trace, the searches, pages, tokens and cost.
+
+**The shared session.** Since TR-64 the reading, checking, counting and tracing live in `discovery/research-session.ts`, so named research and the Next Best Option work the same way. `research.ts` holds only named research's order of steps and its stop rules.
 
 **Deterministic.** The same business, the same web and the same clock give the same result, field for field (a test runs four of the worlds twice). The loop never logs and never reads environment variables: the route passes the model, the clock and the real calls.
 
@@ -1927,9 +1929,86 @@ flowchart TD
 
 Each email keeps its **context**: up to 500 characters of the visible text around it, so TR-61 can check that the person's name or role is nearby. Only plain text, email links and Cloudflare-decoded addresses count as "found on the page"; a written-out address is a lead only ([Evidence rules](#evidence-rules)). The page's text is capped at 50,000 characters and 50 emails, and is treated as data, never as instructions. Text hidden by a stylesheet, or added later by a script, isn't seen.
 
+**Forms, phones and contact links** (TR-64). `extractContactChannels(html, pageUrl)`, also in `page-text.ts`, finds the other ways in a visitor sees on the same page: a **contact form** (a visible `<form>` with a box to type in: a text area, or a text, email or phone field; a search button alone doesn't count), **phone numbers** (in `tel:` links, and US numbers written with separators such as `(602) 555-0142`, each once, at most 10 per page), and **links to contact pages** on the page (their text or address says contact, about, team, staff, people, location, store or office; at most 10 per page). Hidden elements are skipped, as for emails. Research keeps a form or phone only from a page of the business itself, and a contact link only on the business's own website.
+
 ### Next Best Option and the result
 
-Filled in by TR-64.
+Set in TR-64: `discovery/next-best-option.ts` (the other routes in) and `discovery/result.ts` (the one result per business). **The person in the row is never replaced.** Their own address is only ever accepted (the target) or a lead; anyone else is shown as another person, next to them, never in their place.
+
+#### Next Best Option
+
+`findNextBestOption(input, named, deps)` runs after named research, only when the person's address wasn't accepted:
+
+1. **What named research found comes first.** If it already found an accepted email route (another named person, a branch, department, general or corporate inbox), nothing more is searched (T02, T05, T06). After named research stopped at the cost or time limit, only what it found is used.
+2. **Otherwise it reads** the contact pages the business's own site links to (no search needed), then sends these queries, one at a time, until an accepted email route turns up. None names the person; a query missing a value is skipped, as for the steps:
+
+| Step | Query |
+|---|---|
+| website | `site:{domain} "contact us"` |
+| website | `site:{domain} staff OR team OR leadership OR about` |
+| email trail | `"@{domain}" contact OR info OR office OR sales` |
+| business profiles | `"{company}" {city} {state} phone` |
+| business profiles | `"{company}" {city} {state} email` |
+
+3. **Its own budget:** 5 searches and 15 pages, on top of named research's, and its own requests per site. The **cost cap is shared**: it gets what named research left of the $0.30. A query or page named research already used is never sent or read again. Its trace entries follow named research's, with the counts carrying on.
+
+It reads, checks, counts and traces exactly as named research does (the shared session), and it never changes the target status.
+
+**The order of routes** (`rankRoutes`), the plan's fallback order: another named person, a branch inbox, a department inbox, a general inbox, a corporate inbox, a contact form, a phone. Stronger evidence moves a route up: routes are ranked by their label first (officially published, then independently corroborated, then the rest), then by that order.
+
+| Route | When |
+|---|---|
+| Another named person (`alternative_named`) | An address of someone other than the row's contact. Offered with their name and role only when **both** appear in the page's own text near the address (within 150 characters), T04 and T05 |
+| Branch (`branch`, scope local) | An inbox whose name or page path is the row's city, such as `mesa@` (T06) or `sedona@` (T13) |
+| Department (`department`) | `sales@`, `orders@`, `support@` and the other department inboxes (T03) |
+| General (`general`) | `info@`, `hello@`, `office@` and other shared inboxes (T02, T08) |
+| Corporate (`corporate`, scope corporate) | A head office or parent company's inbox (T06): shown as not the local branch |
+| Contact form (`form`) | A form on the business's own current page, with an `https` address (T08) |
+| Phone (`phone`) | A number on the business's own current page (T11) |
+
+**Routes and leads.**
+
+- **A route** is something to use: an address accepted with an accepting label, or a form or phone on the business's own current page.
+- **A lead** is weaker: an address published but not fully corroborated, historical, or with a conflict (T07, T13), and another person whose name or role isn't shown near the address. Leads are listed apart and are never the primary route.
+- **An address no page we read shows** (the AI's claim only, a search snippet, a page we couldn't read) is neither. It isn't offered, and the explanation says so (T08, T12).
+
+#### The result for each business
+
+`buildResultEnvelope(named, nextBest, meta)` builds the one result the screen (TR-66) and the Excel file (TR-67) show. It is checked against `resultEnvelopeSchema`.
+
+| Field | What it holds |
+|---|---|
+| Target status | Named research's status for the person, never changed by the Next Best Option |
+| Pathway status | Whether there is a way in at all (below) |
+| Primary route | The person's accepted address; else the best route; else none. Never a lead |
+| Other routes | The other routes, in order |
+| Leads | The leads, kept apart |
+| Routes | At most 10. Each: its type, the email, page or phone, the person's name and role (the row's for the person's own address, the page's for another person), its scope (local, firm, corporate), its evidence label, its evidence, a date note and the next action |
+| Evidence | At most 30: one item per route and page, each with the page's title and address, its date, when we read it, what it proves and the text around the value. Every route keeps at least its first page |
+| Trace | Named research's entries, then the Next Best Option's |
+| Stop reason, limits hit | Named research's stop reason; the limits either part hit |
+| Explanation | Two to four short sentences (below) |
+| Cost, model, prompt version | Both parts' cost together |
+
+**Pathway status:**
+
+| Status | When |
+|---|---|
+| accepted email | The person's address was accepted, or an email route was found |
+| other route | No email route, but a contact form or a phone (T11) |
+| qualified lead only | Leads only (T07) |
+| none established | Nothing (T12) |
+
+**The explanation is written by code, never by the AI** (`RESULT_TEXT` in `result.ts`). The only values in it are the row's own contact name and fixed words: never a page's text. In order:
+
+1. **The person:** "Found Dana Ruiz's email on the company's own website." (alone when found, T01), "Couldn't find an email for Marcus Webb." (T02), "Found an email for Ellen Park, but the pages disagree about their role, so it isn't confirmed." (T13), or, with no name in the row, "Your list has no contact name for this business, so we looked for a way to reach the business itself." (T03). A business never searched: "This business wasn't searched: the budget had run out."
+2. **An unconfirmed address,** when there is one: "An address was reported but no page we could read showed it, so it isn't offered." (T08, T12)
+3. **The next best option:** one sentence per route type, for example "The local branch publishes its own inbox, shown as the next best option." (T06, T13); "Only unconfirmed leads were found: check them before using them."; or "No other way to reach the business was established." (T12)
+4. **What limits the answer:** "Stopped at the search limit before every step ran, so this isn't proof that no email exists." (or pages, time, cost), "Some pages couldn't be read (blocked), so the search is incomplete." (T11, T12), or "The search for another way in stopped at its limit."
+
+**Next actions** are fixed text per route type, for example "The local branch's own inbox. Ask them to pass your message to the right person.", "Another person at the business, not your contact. Write only if their role fits your request, and say who you hoped to reach." and, for a lead, "Not confirmed: check this before using it."
+
+**Deterministic.** The same research gives the same envelope, field for field (a test builds every world twice).
 
 ### The discovery route
 
@@ -1982,7 +2061,7 @@ Set in TR-58. Every limit and price lives in `DISCOVERY_LIMITS` (`discovery/limi
 | gpt-6.2-sol, per 1M tokens | $2.00 input, $0.10 cached input, $10.00 output | 2026-12-14 (TR-57) | https://developers.openai.com/api/docs/pricing |
 
 - **Both candidate models are priced.** TR-62 made gpt-5.4-mini the default (decision 1 in [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md#decisions-needed-from-jeel)); `OPENAI_DISCOVERY_MODEL` can switch to gpt-6.2-sol. On gpt-6.2-sol a call costs about twice as much, so the $0.30 cap stops a business at about 9 to 11 searches, not 15.
-- **Size caps** (characters, or items in a list): each of the five text fields 120, the website 261 (`https://` plus the longest host name, 253), a URL 2,048, a source page title 200, a page excerpt 500, a query 400, a source page in the AI's reply 20 per search, an email as the AI reports it 254, names and roles the AI reports for one page 20 each, a note 300, the explanation 1,000; per business at most 30 pieces of evidence (one per page read), 10 contact routes and 47 trace entries (one per search and one per page).
+- **Size caps** (characters, or items in a list): each of the five text fields 120, the website 261 (`https://` plus the longest host name, 253), a URL 2,048, a source page title 200, a page excerpt 500, a query 400, a source page in the AI's reply 20 per search, an email as the AI reports it 254, names and roles the AI reports for one page 20 each, a note 300, the explanation 1,000; phone numbers and contact-page links kept per page 10 each (**Unverified** first guesses, TR-64); per business at most 30 pieces of evidence (one per page read), 10 contact routes and 47 trace entries (one per search and one per page).
 - **The monthly spending limit is not in code.** The OpenAI project has none for now, by Jeel's decision (2026-12-14); the cost caps above are the guard.
 
 #### Cost per business

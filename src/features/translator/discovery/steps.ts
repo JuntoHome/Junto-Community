@@ -20,6 +20,9 @@
  *   (T04), so a later query can follow observed evidence. It holds domains only: a value with an
  *   `@`, or anything else that isn't a domain, is dropped, so a guessed address can never reach
  *   a query.
+ * - The Next Best Option (TR-64) has its own few queries, `nextBestQueries(input)`, for other ways
+ *   into the business: contact and staff pages, other inboxes on the domain, the local phone and
+ *   email. Each belongs to a stage, so it goes with that stage's prompt and domain filter.
  * Privacy: uses only the six fields. This module is pure (no React, no I/O).
  */
 import { registrableDomain } from "./evidence-check";
@@ -185,3 +188,27 @@ export const RESEARCH_STEPS: readonly ResearchStep[] = Object.freeze(
 
 /** The step for `stage`. */
 export const stepFor = (stage: ResearchStage): ResearchStep => ({ stage, label: labelOf(stage), ...STEPS[stage] });
+
+/** One Next Best Option query, with the stage whose prompt and domain filter it goes with. */
+export type NextBestQuery = { stage: ResearchStage; query: string };
+
+/**
+ * The Next Best Option's queries, in order (TR-64): other ways into the business, not the person.
+ * The same rules as the steps' queries: a query missing a value is skipped, none is cut.
+ */
+export function nextBestQueries(input: DiscoveryInput): NextBestQuery[] {
+  const { company, city, state, domain } = valuesOf(input);
+  const site = domain === null ? null : `site:${domain}`;
+  const templates: [ResearchStage, Template][] = [
+    ["website", join(site, quoted("contact us"))],
+    ["website", join(site, "staff OR team OR leadership OR about")],
+    ["email_trail", join(quoted(domain === null ? null : `@${domain}`), "contact OR info OR office OR sales")],
+    ["business_profiles", join(quoted(company), city, state, "phone")],
+    ["business_profiles", join(quoted(company), city, state, "email")],
+  ];
+  const queries: NextBestQuery[] = [];
+  for (const [stage, query] of templates) {
+    if (query !== null && query.length <= sizes.queryChars && !queries.some((known) => known.query === query)) queries.push({ stage, query });
+  }
+  return queries;
+}

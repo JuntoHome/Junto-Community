@@ -302,3 +302,29 @@ describe("researchBusiness: trace, progress and determinism", () => {
     expect(web.calls).toEqual([]);
   });
 });
+
+describe("researchBusiness: forms, phones and contact links (TR-64)", () => {
+  it("keeps the contact form on the business's own page, with where it was read (T08)", async () => {
+    const { result } = await research(loadWebWorld("t08-snippet-only"));
+    expect(result.channels).toEqual([
+      expect.objectContaining({ kind: "form", value: "https://sonoran-signs.example/contact", url: "https://sonoran-signs.example/contact", accessedAt: FAKE_WEB_NOW }),
+    ]);
+  });
+
+  it("keeps nothing when no page showed a form or phone (T02)", async () => {
+    const { result } = await research(T02);
+    expect(result.channels).toEqual([]);
+  });
+
+  it("lists only unread contact links on the business's own site", async () => {
+    for (const world of [T01, T02, T11, T13]) {
+      const { web, result } = await research(world);
+      const read = new Set(pagesFetched(web).map(pageKey));
+      const domain = new URL(world.business.website ?? "https://none.example").hostname;
+      for (const link of result.contactLinks) {
+        expect(read.has(pageKey(link))).toBe(false);
+        expect(new URL(link).hostname.endsWith(domain)).toBe(true);
+      }
+    }
+  });
+});

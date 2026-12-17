@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DISCOVERY_LIMITS } from "./limits";
 import { RESEARCH_STAGES } from "./schema";
-import { businessDomain, EMPTY_QUERY_CONTEXT, RESEARCH_STEPS, stepFor, type QueryContext } from "./steps";
+import { businessDomain, EMPTY_QUERY_CONTEXT, nextBestQueries, RESEARCH_STEPS, stepFor, type QueryContext } from "./steps";
 import type { DiscoveryInput } from "./types";
 
 /** The research steps and their exact queries (TR-62). */
@@ -233,5 +233,37 @@ describe("the context from earlier steps (T04)", () => {
     for (const stage of RESEARCH_STAGES.filter((stage) => stage !== "email_trail")) {
       expect(queries(stage, OCOTILLO, context)).toEqual(queries(stage, OCOTILLO));
     }
+  });
+});
+
+describe("nextBestQueries (TR-64)", () => {
+  it("asks for other ways into the business, in a fixed order, each with its stage", () => {
+    expect(nextBestQueries(SAGUARO)).toEqual([
+      { stage: "website", query: 'site:saguaro-metal.example "contact us"' },
+      { stage: "website", query: "site:saguaro-metal.example staff OR team OR leadership OR about" },
+      { stage: "email_trail", query: '"@saguaro-metal.example" contact OR info OR office OR sales' },
+      { stage: "business_profiles", query: '"Saguaro Metal Works" Phoenix AZ phone' },
+      { stage: "business_profiles", query: '"Saguaro Metal Works" Phoenix AZ email' },
+    ]);
+  });
+
+  it("never names the person", () => {
+    for (const { query } of nextBestQueries(SAGUARO)) expect(query).not.toContain("Dana");
+  });
+
+  it("skips the site queries without a website, and keeps the rest", () => {
+    expect(nextBestQueries({ ...SAGUARO, website: null }).map((entry) => entry.query)).toEqual([
+      '"Saguaro Metal Works" Phoenix AZ phone',
+      '"Saguaro Metal Works" Phoenix AZ email',
+    ]);
+  });
+
+  it("skips a query missing any of its values, as the steps do: no city, no local phone or email query", () => {
+    expect(nextBestQueries({ ...SAGUARO, city: null }).map((entry) => entry.stage)).toEqual(["website", "website", "email_trail"]);
+    expect(nextBestQueries({ ...SAGUARO, website: null, city: null })).toEqual([]);
+  });
+
+  it("is the same for the same input", () => {
+    expect(nextBestQueries(SAGUARO)).toEqual(nextBestQueries({ ...SAGUARO }));
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DISCOVERY_LIMITS } from "./limits";
-import { decodeCloudflareEmail, extractPageText, type PageEmail } from "./page-text";
+import { decodeCloudflareEmail, extractContactChannels, extractPageText, type PageEmail } from "./page-text";
 
 const { sizes } = DISCOVERY_LIMITS;
 const PAGE = "https://acme.example/contact";
@@ -294,5 +294,57 @@ describe("caps and odd input", () => {
     const started = performance.now();
     extractPageText(`<p>${hostile}</p>`, PAGE);
     expect(performance.now() - started).toBeLessThan(2_000);
+  });
+});
+
+describe("extractContactChannels (TR-64)", () => {
+  const channels = (html: string) => extractContactChannels(html, PAGE);
+
+  it("finds a contact form with a text box, and its text as the context", () => {
+    const { form } = channels('<main><h1>Contact</h1><form action="/send"><label>Your message</label><textarea name="m"></textarea><button>Send</button></form></main>');
+    expect(form).not.toBeNull();
+    expect(form?.context).toContain("Your message");
+  });
+
+  it("ignores a form with no box to type in (a search button), and a hidden form", () => {
+    expect(channels('<form><input type="hidden" name="x"><button>Go</button></form>').form).toBeNull();
+    expect(channels('<form style="display:none"><textarea></textarea></form>').form).toBeNull();
+    expect(channels('<form hidden><input type="email"></form>').form).toBeNull();
+  });
+
+  it("finds phones in tel: links (as the link has them) and in the text, each once", () => {
+    const { phones } = channels('<p>Call <a href="tel:+16025550142">(602) 555-0142</a> or 480.555.0199.</p><footer>Office: 602-555-0142</footer>');
+    expect(phones.map((phone) => phone.value)).toEqual(["+16025550142", "480.555.0199"]);
+    expect(phones[0].context).toContain("Call");
+  });
+
+  it("doesn't take a long number or a date for a phone", () => {
+    expect(channels("<p>Order 1234567890123 on 2026-12-17.</p>").phones).toEqual([]);
+  });
+
+  it("ignores phones in hidden elements and scripts", () => {
+    expect(channels('<div style="display:none">602-555-0142</div><script>var t="602-555-0143"</script>').phones).toEqual([]);
+  });
+
+  it("keeps up to sizes.phonesPerPage phones", () => {
+    const many = Array.from({ length: sizes.phonesPerPage + 3 }, (_, index) => `<p>602-555-${String(1000 + index)}</p>`).join("");
+    expect(channels(many).phones).toHaveLength(sizes.phonesPerPage);
+  });
+
+  it("finds contact-page links by their words, resolved and without the #part, each once", () => {
+    const { links } = channels(
+      '<nav><a href="/about">About us</a><a href="/staff#top">Our people</a><a href="/staff">Staff</a><a href="/pricing">Pricing</a><a href="mailto:a@acme.example">Contact</a><a href="https://acme.example/locations/mesa">Mesa</a></nav>',
+    );
+    expect(links).toEqual(["https://acme.example/about", "https://acme.example/staff", "https://acme.example/locations/mesa"]);
+  });
+
+  it("keeps up to sizes.contactLinksPerPage links", () => {
+    const many = Array.from({ length: sizes.contactLinksPerPage + 3 }, (_, index) => `<a href="/office-${index}">Office</a>`).join("");
+    expect(channels(many).links).toHaveLength(sizes.contactLinksPerPage);
+  });
+
+  it("never throws on broken HTML", () => {
+    expect(() => channels("<form><textarea><a href='tel:")).not.toThrow();
+    expect(channels("")).toEqual({ form: null, phones: [], links: [] });
   });
 });
