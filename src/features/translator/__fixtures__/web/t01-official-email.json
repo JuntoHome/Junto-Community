@@ -13,15 +13,31 @@
       "query": "\"@saguaro-metal.example\" email",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://saguaro-metal.example/contact",
+              "title": "Contact",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "dana@saguaro-metal.example"
               ],
-              "whatItShows": "The company's contact page names Dana Ruiz, Owner, with this email."
+              "namesSeen": [
+                "Dana Ruiz"
+              ],
+              "rolesSeen": [
+                "Owner"
+              ],
+              "proves": [
+                "address",
+                "role",
+                "identity"
+              ],
+              "quote": "The company's contact page names Dana Ruiz, Owner, with this email.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://saguaro-metal.example/contact"

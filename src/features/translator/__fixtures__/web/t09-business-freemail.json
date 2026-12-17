@@ -13,15 +13,25 @@
       "query": "\"Agave Bakery\" email",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://agave-bakery.example/contact",
+              "title": "Contact",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "agavebakery@freemail.example"
               ],
-              "whatItShows": "The bakery's own contact page."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address"
+              ],
+              "quote": "The bakery's own contact page.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://agave-bakery.example/contact"
@@ -37,15 +47,25 @@
       "query": "\"Maria Lopez\" \"agave-bakery.example\"",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://peoplefinder.example/maria-lopez-glendale",
+              "title": "Maria Lopez, Glendale AZ",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "maria.lopez.home@freemail.example"
               ],
-              "whatItShows": "A people-search listing for someone of this name in Glendale."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address"
+              ],
+              "quote": "A people-search listing for someone of this name in Glendale.",
+              "firstParty": false,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://peoplefinder.example/maria-lopez-glendale"

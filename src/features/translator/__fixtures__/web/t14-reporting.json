@@ -13,23 +13,52 @@
       "query": "\"@tumbleweed-tutoring.example\" email",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://tumbleweed-tutoring.example/staff",
+              "title": "Staff",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "leah.chen@tumbleweed-tutoring.example",
                 "info@tumbleweed-tutoring.example"
               ],
-              "whatItShows": "The staff page: Leah Chen, Director, and the front desk inbox."
+              "namesSeen": [
+                "Leah Chen"
+              ],
+              "rolesSeen": [
+                "Director"
+              ],
+              "proves": [
+                "address",
+                "role",
+                "identity",
+                "purpose"
+              ],
+              "quote": "The staff page: Leah Chen, Director, and the front desk inbox.",
+              "firstParty": true,
+              "injectionNote": null
             },
             {
               "url": "https://gilbert-chamber.example/members/tumbleweed-tutoring",
+              "title": "Tumbleweed Tutoring",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "leah.chen@tumbleweed-tutoring.example"
               ],
-              "whatItShows": "The chamber member profile, contact Leah Chen."
+              "namesSeen": [
+                "Leah Chen"
+              ],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "identity"
+              ],
+              "quote": "The chamber member profile, contact Leah Chen.",
+              "firstParty": false,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://tumbleweed-tutoring.example/staff",

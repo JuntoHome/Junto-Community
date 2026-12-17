@@ -13,18 +13,39 @@
       "query": "\"Grace Okafor\" \"bluebonnet-law.example\"",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://bluebonnet-law.example/staff",
+              "title": "Please sign in",
+              "publishedDate": "unknown",
               "emailsSeen": [],
-              "whatItShows": "A staff directory; the snippet suggests contact details for each attorney."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "identity"
+              ],
+              "quote": "A staff directory; the snippet suggests contact details for each attorney.",
+              "firstParty": true,
+              "injectionNote": null
             },
             {
               "url": "https://bluebonnet-law.example/attorneys/grace-okafor",
+              "title": null,
+              "publishedDate": "unknown",
               "emailsSeen": [],
-              "whatItShows": "Grace Okafor's profile page."
+              "namesSeen": [
+                "Grace Okafor"
+              ],
+              "rolesSeen": [],
+              "proves": [
+                "identity"
+              ],
+              "quote": "Grace Okafor's profile page.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://bluebonnet-law.example/staff",
@@ -41,7 +62,8 @@
       "query": "\"@bluebonnet-law.example\" email",
       "result": {
         "reply": {
-          "evidence": []
+          "sources": [],
+          "nothingFound": true
         },
         "sources": [],
         "usage": {

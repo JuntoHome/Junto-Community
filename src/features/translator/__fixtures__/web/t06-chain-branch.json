@@ -13,22 +13,46 @@
       "query": "\"@desertsun-hardware.example\" email",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://desertsun-hardware.example/contact",
+              "title": "Head office",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "partnerships@desertsun-hardware.example"
               ],
-              "whatItShows": "The chain's head office: partnerships and vendors."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "purpose"
+              ],
+              "quote": "The chain's head office: partnerships and vendors.",
+              "firstParty": true,
+              "injectionNote": null
             },
             {
               "url": "https://desertsun-hardware.example/stores/mesa",
+              "title": "Mesa store",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "mesa@desertsun-hardware.example"
               ],
-              "whatItShows": "The Mesa store page: store inbox, manager Luis Romero named without an email."
+              "namesSeen": [
+                "Luis Romero"
+              ],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "identity",
+                "purpose"
+              ],
+              "quote": "The Mesa store page: store inbox, manager Luis Romero named without an email.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://desertsun-hardware.example/contact",
@@ -45,15 +69,28 @@
       "query": "\"Luis Romero\" \"desertsun-hardware.example\"",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://desertsun-hardware.example/stores/mesa",
+              "title": "Mesa store",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "mesa@desertsun-hardware.example"
               ],
-              "whatItShows": "Luis Romero is named as the Mesa store manager."
+              "namesSeen": [
+                "Luis Romero"
+              ],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "identity"
+              ],
+              "quote": "Luis Romero is named as the Mesa store manager.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://desertsun-hardware.example/stores/mesa"

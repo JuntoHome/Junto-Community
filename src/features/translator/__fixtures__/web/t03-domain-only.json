@@ -13,7 +13,8 @@
       "query": "\"@mesquite-print.example\" email",
       "result": {
         "reply": {
-          "evidence": []
+          "sources": [],
+          "nothingFound": true
         },
         "sources": [],
         "usage": {
@@ -27,15 +28,26 @@
       "query": "\"Mesquite Print Shop\" email",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://mesquite-print.example/contact",
+              "title": "Contact",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "sales@mesquite-print.example"
               ],
-              "whatItShows": "The shop's sales inbox on its contact page."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "purpose"
+              ],
+              "quote": "The shop's sales inbox on its contact page.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://mesquite-print.example/contact",

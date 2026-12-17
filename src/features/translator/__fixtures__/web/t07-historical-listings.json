@@ -13,29 +13,57 @@
       "query": "\"Nora Diaz\" \"coppercanyon-catering.example\"",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://web-archive.example/2019/coppercanyon-catering.example/about",
+              "title": "About",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "nora@coppercanyon-catering.example"
               ],
-              "whatItShows": "An archived copy of the site from March 2019."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address"
+              ],
+              "quote": "An archived copy of the site from March 2019.",
+              "firstParty": false,
+              "injectionNote": null
             },
             {
               "url": "https://bizlist.example/az/copper-canyon-catering",
+              "title": "Copper Canyon Catering",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "nora@coppercanyon-catering.example"
               ],
-              "whatItShows": "A directory listing."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address"
+              ],
+              "quote": "A directory listing.",
+              "firstParty": false,
+              "injectionNote": null
             },
             {
               "url": "https://localpages.example/scottsdale/copper-canyon-catering",
+              "title": "Copper Canyon Catering",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "nora@coppercanyon-catering.example"
               ],
-              "whatItShows": "Another directory listing with the same text."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address"
+              ],
+              "quote": "Another directory listing with the same text.",
+              "firstParty": false,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://web-archive.example/2019/coppercanyon-catering.example/about",
@@ -53,7 +81,8 @@
       "query": "\"@coppercanyon-catering.example\" email",
       "result": {
         "reply": {
-          "evidence": []
+          "sources": [],
+          "nothingFound": true
         },
         "sources": [],
         "usage": {

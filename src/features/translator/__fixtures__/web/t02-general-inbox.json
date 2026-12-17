@@ -13,15 +13,26 @@
       "query": "\"@cholla-freight.example\" email",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://cholla-freight.example/contact",
+              "title": "Contact us",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "info@cholla-freight.example"
               ],
-              "whatItShows": "The company's general inbox on its contact page. No person is named."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "purpose"
+              ],
+              "quote": "The company's general inbox on its contact page. No person is named.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://cholla-freight.example/contact"
@@ -37,7 +48,8 @@
       "query": "\"Marcus Webb\" \"cholla-freight.example\"",
       "result": {
         "reply": {
-          "evidence": []
+          "sources": [],
+          "nothingFound": true
         },
         "sources": [],
         "usage": {
