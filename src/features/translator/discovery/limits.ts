@@ -91,7 +91,7 @@ export const DISCOVERY_LIMITS = deepFreeze({
   prices: {
     /** OpenAI web search fee: $10.00 per 1,000 search calls, plus the search content tokens at the model's input rate (TR-57 Q9). */
     webSearch: { perThousandCallsUsd: 10, checkedOn: PRICES_CHECKED_ON, source: OPENAI_PRICING_PAGE },
-    /** Token prices per 1M tokens, for the two models TR-57 recommends. The model is Jeel's decision (TR-57 decision 1). */
+    /** Token prices per 1M tokens, for the two models TR-57 recommends. The default is gpt-5.4-mini (`discoveryModel()`, TR-62); `OPENAI_DISCOVERY_MODEL` can choose the other. */
     models: {
       /** TR-57's first choice: kept the exact query 18 of 19 times with the quote line. */
       "gpt-5.4-mini": {
@@ -129,6 +129,12 @@ export const DISCOVERY_LIMITS = deepFreeze({
     emailsPerPage: 50,
     /** One search query our code writes: two quoted fields of 120 and a few words. */
     queryChars: 400,
+    /** Sources in one research reply (TR-62). TR-57 saw 0 to 17 source pages per search. */
+    sourcesPerReply: 20,
+    /** One email address as the AI reports it (TR-62). The longest address the mail standard allows (RFC 5321). */
+    emailChars: 254,
+    /** Names, and roles, the AI reports for one source (TR-62). Unverified first guess: a team page, not a directory. */
+    seenPerSource: 20,
     /** A short note (conflict, date, next action, a trace reason). Two or three sentences. */
     noteChars: 300,
     /** The plain-text explanation of the result. A short paragraph. */
