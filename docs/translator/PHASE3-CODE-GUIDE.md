@@ -62,15 +62,20 @@ src/
                               JSON), researchReplyJsonSchema (sent to OpenAI), fromResearchTransport()
       run-step.ts             (TR-62) runResearchStep(): one query, one web search call, a checked
                               reply, one retry on a format failure (not past the search limit)
+      research-session.ts     (TR-64, from TR-63's loop) createResearchSession(): what named
+                              research and the Next Best Option share: reading pages, checking
+                              emails, keeping forms, phones and contact links, counting, the
+                              limits, the trace and the cost
       research.ts             (TR-63) researchBusiness(): the research loop for one business (named
-                              research): the steps in order, the pages, the checks, the stop rules,
-                              the limits, the trace and the cost
+                              research): the steps in order and the stop rules, on the session
       cost.ts                 (TR-63) costOf() and pricesFor(): the cost of the searches and
                               tokens used, at the model's prices
-      next-best-option.ts     planned (TR-64). The fallback when no email was accepted, with its
-                              own small budget
-      result.ts               planned (TR-64). The result envelope: target status, pathway status,
-                              routes, evidence, sources, cost
+      next-best-option.ts     (TR-64) rankRoutes(): every route found, in the fallback order, as
+                              routes or leads; findNextBestOption(): the extra search when the
+                              person's email wasn't accepted, with its own small budget
+      result.ts               (TR-64) buildResultEnvelope() and RESULT_TEXT: the result envelope
+                              (target and pathway status, routes, leads, evidence, trace, cost)
+                              and its explanation, written by code
       handle-discover-request.ts  planned (TR-65). The route's work: every check in order, then
                               research, streamed
       discovery-session.ts    planned (TR-66). The screen's rules: ticked businesses, the confirm
@@ -202,6 +207,10 @@ export async function researchBusiness(
 - **The dependencies** (`types.ts`, TR-58): `WebSearchCall` takes `{ stage, query, instructions, allowedDomains? }` and gives `{ ok: true, raw, searchesUsed, queriesRun, sources, usage }` or `{ ok: false, code }` with Phase 2's codes. It has no count of pages the AI opened: TR-57 found those can't be counted. `PageFetcher` takes a URL and gives `{ ok: true, finalUrl, status, html, fetchedAt }` or `{ ok: false, code }` with a code from `PAGE_FETCH_CODES`.
 - **Our code sets every label and status.** The AI's evidence JSON is checked by `schema.ts` and `evidence-check.ts`; nothing the AI writes becomes a label, a status or an accepted email on its own say.
 - **One result envelope** (`result.ts`, TR-64) per business. The browser adds the record ID it kept.
+  - **Where it is built:** only in `buildResultEnvelope(named, nextBest, meta)`, from named research's outcome and the Next Best Option's. The route (TR-65) calls it; nothing else builds an envelope, and it checks its own output against `resultEnvelopeSchema` (a failure is a bug and throws `RESULT_TEXT.invalid`, which names no value).
+  - **Which route is which:** `rankRoutes()` in `next-best-option.ts` decides the type, scope, order and standing (target, recommended route or lead) of every route, from the evidence checks and labels only. `result.ts` only numbers them, assigns the evidence, and picks the primary route (the target, else the first recommended route; never a lead).
+  - **The person is never replaced:** their own address is only ever the target or a lead (`intended_named`); anyone else is `alternative_named`. The Next Best Option never changes the target status.
+- **The explanation and next actions are never written by the AI.** They are fixed sentences from `RESULT_TEXT` in `result.ts`, chosen by code; the only value in them is the row's own contact name (and a department word or a page's date from our own list). Never put a page's text or the AI's words into them.
 
 ## 6. User-facing text
 
@@ -287,7 +296,7 @@ flowchart TD
 
 `discovery/evidence-check.ts` (TR-61) holds **every** rule that turns an email the AI reported into a decision. The AI reports what it thinks it saw; this file decides what is true. The rules, their order and their lists are explained in plain language in the README's [Evidence rules](README.md#evidence-rules).
 
-- **Where the rules live.** Only here: `checkEvidence()` (accepted, lead, access limited or rejected; mailbox kind; first or third party; what the page proves; the page's own context; the role it shows; the injection note), `sameBusinessDomain()`, `classifyMailbox()`, `labelFor()` and `findInjection()`. The lists are named constants at the top (`COUNTED_FORMS`, `GENERAL_LOCAL_PARTS`, `DEPARTMENT_LOCAL_PARTS`, `UNRELATED_LOCAL_PARTS`, `CORPORATE_WORDS`, `FREE_MAIL_DOMAINS`, `ROLE_WORDS`, `INJECTION_PATTERNS`); the numbers are in `limits.ts` (`evidence`: the nearby window, the copy block, the words after a name, the historical age). The research loop (TR-63) and the result (TR-64) call these functions; they never decide acceptance or a label themselves.
+- **Where the rules live.** Only here: `checkEvidence()` (accepted, lead, access limited or rejected; mailbox kind; first or third party; what the page proves; the page's own context; the role it shows; the injection note), `sameBusinessDomain()`, `classifyMailbox()`, `labelFor()` and `findInjection()`. The lists are named constants at the top (`COUNTED_FORMS`, `GENERAL_LOCAL_PARTS`, `DEPARTMENT_LOCAL_PARTS`, `UNRELATED_LOCAL_PARTS`, `CORPORATE_WORDS`, `FREE_MAIL_DOMAINS`, `ROLE_WORDS`, `INJECTION_PATTERNS`); the numbers are in `limits.ts` (`evidence`: the nearby window, the copy block, the words after a name, the historical age). The research loop (TR-63), the Next Best Option and the result (TR-64) call these functions; they never decide acceptance or a label themselves.
 - **Never change a rule without the README table.** A change to a list, a number or the order of a rule changes which emails users see. Update the README's [Evidence rules](README.md#evidence-rules) tables and `evidence-check.test.ts` in the same PR.
 - **What it reads from the AI:** the email and the page address of one claim (`EvidenceClaim`), nothing else. Every reason and note comes from `EVIDENCE_TEXT`. Nothing the AI wrote is returned.
 - **Exact strings.** The email is compared whole with the page's emails, case aside, and with a boundary, so `ta@` never matches inside `data@`. It is never built, completed or corrected. Found on the page means `COUNTED_FORMS`: `text`, `mailto` and `cloudflare`; `at_pattern` (written out in words) is a lead only, because reading it as an address means rebuilding it. Only in the raw HTML (hidden text, a comment, a script) is rejected.
