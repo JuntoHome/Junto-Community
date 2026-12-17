@@ -86,6 +86,19 @@ describe("runResearchStep: a reply in the wrong format", () => {
     expect((web.calls[0] as { request: object }).request).not.toHaveProperty("formatReminder");
   });
 
+  it("isn't retried with canRetry false: a bad reply gives unusable after one search (TR-63)", async () => {
+    const web = createFakeWeb(T12);
+    const result = await runResearchStep({ input: T12.business, stage: "email_trail", query: GARBLED, canRetry: false }, web.webSearch);
+    expect(result).toEqual({
+      ok: false,
+      code: "unusable",
+      searchesUsed: 1,
+      usage: { inputTokens: 7151, cachedInputTokens: 2432, outputTokens: 149 },
+      retries: 0,
+    });
+    expect(web.webSearch).toHaveBeenCalledTimes(1);
+  });
+
   it("uses the retry's reply when it is in the format", async () => {
     const web = createFakeWeb(T01);
     const usage = { inputTokens: 100, cachedInputTokens: 0, outputTokens: 10 };

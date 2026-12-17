@@ -21,11 +21,15 @@ function deepFreeze<T>(value: T): T {
 
 /** The research budget of one business. The sizes below are worked out from it. */
 const RESEARCH = {
-  /** Named research (the person in the row): searches. The plan's figure; about 30 s on gpt-5.4-mini (TR-57 Q11). */
-  namedSearches: 10,
+  /**
+   * Named research (the person in the row): searches. The plan said 10, but a business with every
+   * field has exactly 10 base queries (TR-62), so one observed mail domain (T04) or one format retry
+   * would leave the last step unsent. 12 leaves room for two; about 36 s on gpt-5.4-mini (TR-57 Q11, TR-63).
+   */
+  namedSearches: 12,
   /** Named research: pages our fetcher reads. The plan's figure: about one and a half per search. */
   namedPages: 15,
-  /** Next Best Option: extra searches on top of named research. 10 + 5 = 15, TR-57's figure per business. */
+  /** Next Best Option: extra searches on top of named research. TR-57's figure was 15 per business; 12 + 5 = 17 since TR-63. */
   nextBestSearches: 5,
   /** Next Best Option: extra pages. The plan's figure: a general inbox may need its site's contact pages read. */
   nextBestPages: 15,
@@ -82,7 +86,7 @@ export const DISCOVERY_LIMITS = deepFreeze({
   },
 
   cost: {
-    /** Most one business may cost, in USD. 15 searches at the dearest call seen ($0.018) is $0.27 (TR-57 Q9). */
+    /** Most one business may cost, in USD. 15 searches at the dearest call seen ($0.018) is $0.27 (TR-57 Q9). Kept at 17 searches (TR-63): at the median call ($0.014) that is $0.24, and the cap stops the dearest. */
     businessCapUsd: 0.3,
     /** Most one run may cost, in USD. 10 businesses at the business cap (TR-57). */
     runCapUsd: 3,
