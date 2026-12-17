@@ -13,22 +13,53 @@
       "query": "\"Ellen Park\" \"redrock-realty.example\"",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://redrock-realty.example/team",
+              "title": "Our team",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "ellen.park@redrock-realty.example"
               ],
-              "whatItShows": "Ellen Park, Regional Director, Flagstaff office."
+              "namesSeen": [
+                "Ellen Park"
+              ],
+              "rolesSeen": [
+                "Regional Director"
+              ],
+              "proves": [
+                "address",
+                "role",
+                "identity"
+              ],
+              "quote": "Ellen Park, Regional Director, Flagstaff office.",
+              "firstParty": true,
+              "injectionNote": null
             },
             {
               "url": "https://sedona-chamber.example/members/red-rock-realty",
+              "title": "Red Rock Realty",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "ellen.park@redrock-realty.example"
               ],
-              "whatItShows": "Ellen Park, Branch Manager, Sedona. Listing updated 2022."
+              "namesSeen": [
+                "Ellen Park"
+              ],
+              "rolesSeen": [
+                "Branch Manager"
+              ],
+              "proves": [
+                "address",
+                "role",
+                "identity"
+              ],
+              "quote": "Ellen Park, Branch Manager, Sedona. Listing updated 2022.",
+              "firstParty": false,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://redrock-realty.example/team",
@@ -45,15 +76,26 @@
       "query": "\"@redrock-realty.example\" email",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://redrock-realty.example/offices/sedona",
+              "title": "Sedona office",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "sedona@redrock-realty.example"
               ],
-              "whatItShows": "The Sedona office page and its inbox."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "purpose"
+              ],
+              "quote": "The Sedona office page and its inbox.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://redrock-realty.example/offices/sedona"

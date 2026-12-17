@@ -13,7 +13,8 @@
       "query": "\"@ocotillo-ag.example\" email",
       "result": {
         "reply": {
-          "evidence": []
+          "sources": [],
+          "nothingFound": true
         },
         "sources": [],
         "usage": {
@@ -27,15 +28,34 @@
       "query": "\"Priya Shah\" \"ocotillo-ag.example\"",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://ocotillo-ag.example/team",
+              "title": "Our team",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "j.ortiz@ocotillo-mail.example"
               ],
-              "whatItShows": "The team page lists Priya Shah, Office Manager, with no email, and Jorge Ortiz, Sales, with this email."
+              "namesSeen": [
+                "Priya Shah",
+                "Jorge Ortiz"
+              ],
+              "rolesSeen": [
+                "Office Manager",
+                "Sales"
+              ],
+              "proves": [
+                "address",
+                "role",
+                "identity",
+                "purpose"
+              ],
+              "quote": "The team page lists Priya Shah, Office Manager, with no email, and Jorge Ortiz, Sales, with this email.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://ocotillo-ag.example/team"
@@ -51,15 +71,28 @@
       "query": "\"@ocotillo-mail.example\" email",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://ocotillo-ag.example/team",
+              "title": "Our team",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "j.ortiz@ocotillo-mail.example"
               ],
-              "whatItShows": "Only Jorge Ortiz's address uses this domain."
+              "namesSeen": [
+                "Jorge Ortiz"
+              ],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "identity"
+              ],
+              "quote": "Only Jorge Ortiz's address uses this domain.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://ocotillo-ag.example/team"

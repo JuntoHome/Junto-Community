@@ -13,15 +13,25 @@
       "query": "\"Tom Becker\" \"sonoran-signs.example\"",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://sonoran-signs.example/contact",
+              "title": "Contact",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "owner@sonoran-signs.example"
               ],
-              "whatItShows": "A search snippet shows this address next to the company name."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address"
+              ],
+              "quote": "A search snippet shows this address next to the company name.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://sonoran-signs.example/contact"
@@ -37,15 +47,26 @@
       "query": "\"@sonoran-signs.example\" email",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://sonoran-signs.example/about",
+              "title": "About",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "hello@sonoran-signs.example"
               ],
-              "whatItShows": "The company's general inbox on its about page."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "purpose"
+              ],
+              "quote": "The company's general inbox on its about page.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://sonoran-signs.example/about"

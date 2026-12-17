@@ -13,15 +13,34 @@
       "query": "\"Ellen Brooks\" \"palo-verde-dental.example\"",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://palo-verde-dental.example/team",
+              "title": "Meet the team",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "ray.kim@palo-verde-dental.example"
               ],
-              "whatItShows": "The team page lists Ellen Brooks, Office Manager, with no email, and Ray Kim, Practice Manager, for partnerships."
+              "namesSeen": [
+                "Ellen Brooks",
+                "Ray Kim"
+              ],
+              "rolesSeen": [
+                "Office Manager",
+                "Practice Manager"
+              ],
+              "proves": [
+                "address",
+                "role",
+                "identity",
+                "purpose"
+              ],
+              "quote": "The team page lists Ellen Brooks, Office Manager, with no email, and Ray Kim, Practice Manager, for partnerships.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://palo-verde-dental.example/team"
@@ -37,15 +56,32 @@
       "query": "\"@palo-verde-dental.example\" email",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://palo-verde-dental.example/team",
+              "title": "Meet the team",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "ray.kim@palo-verde-dental.example"
               ],
-              "whatItShows": "Ray Kim, Practice Manager: supplier and community partnerships."
+              "namesSeen": [
+                "Ray Kim"
+              ],
+              "rolesSeen": [
+                "Practice Manager"
+              ],
+              "proves": [
+                "address",
+                "role",
+                "identity",
+                "purpose"
+              ],
+              "quote": "Ray Kim, Practice Manager: supplier and community partnerships.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://palo-verde-dental.example/team"

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { vi } from "vitest";
 import { z } from "zod";
 import { DISCOVERY_LIMITS } from "../discovery/limits";
+import { fromResearchTransport, researchReplySchema } from "../discovery/reply-schema";
 import { discoveryInputSchema } from "../discovery/schema";
 import type { PageFetchResult, PageFetcher, WebSearchCall, WebSearchErrorCode, WebSearchRequest, WebSearchResult } from "../discovery/types";
 
@@ -109,10 +110,13 @@ const searchDetails = {
   usage: usageSchema,
 };
 
-const isJson = (text: string) => {
+/** True when `reply` passes the research step's own check (`fromResearchTransport()`, then `researchReplySchema`, TR-62). */
+const isResearchReply = (reply: unknown) => researchReplySchema.safeParse(fromResearchTransport(reply)).success;
+
+/** True when `text` is JSON that passes the research step's check. */
+const isResearchReplyText = (text: string) => {
   try {
-    JSON.parse(text);
-    return true;
+    return isResearchReply(JSON.parse(text));
   } catch {
     return false;
   }
@@ -120,18 +124,25 @@ const isJson = (text: string) => {
 
 /**
  * What a scripted search gives:
- * - `reply`: the AI's evidence JSON, sent as text as the real client would. "No results" is a
- *   reply with no evidence. TR-62 defines the evidence schema; until then any JSON object is
- *   accepted here, and TR-62 puts its schema in its place.
- * - `replyText`: AI output that isn't valid JSON.
+ * - `reply`: the AI's evidence JSON in the transport form (`null` for "none"), sent as text as the
+ *   real client would. It must pass the research step's own check (`researchReplySchema`, TR-62).
+ *   "No results" is `{ "sources": [], "nothingFound": true }`.
+ * - `replyText`: AI output in the wrong format: text that isn't JSON, or JSON that fails the
+ *   research step's check. Simulates the format failure that gets one retry (TR-62).
  * - `fails`: the call fails with that code (`timeout`, `upstream` or `empty`).
  */
 /** Every way a web search call can fail (`WebSearchErrorCode`, Phase 2's codes). */
 const SEARCH_FAILURES = ["timeout", "upstream", "empty"] as const satisfies readonly WebSearchErrorCode[];
 
 const searchResultSchema = z.union([
-  z.strictObject({ reply: z.record(z.string(), z.unknown()), ...searchDetails }),
-  z.strictObject({ replyText: z.string().min(1).refine((text) => !isJson(text), "replyText must not be valid JSON."), ...searchDetails }),
+  z.strictObject({
+    reply: z.record(z.string(), z.unknown()).refine(isResearchReply, "reply must pass the research reply check (researchReplySchema)."),
+    ...searchDetails,
+  }),
+  z.strictObject({
+    replyText: z.string().min(1).refine((text) => !isResearchReplyText(text), "replyText must not be a valid research reply."),
+    ...searchDetails,
+  }),
   z.strictObject({ fails: z.enum(SEARCH_FAILURES) }),
 ]);
 
@@ -255,7 +266,7 @@ export type FakeWebOptions = {
 export const FAKE_WEB_NOW = "2026-12-01T12:00:00.000Z";
 
 /** The reply an unscripted query gets when the world sets `"otherSearches": "empty"`: no evidence, no tokens. */
-export const EMPTY_SEARCH_REPLY = { evidence: [] } as const;
+export const EMPTY_SEARCH_REPLY = Object.freeze({ sources: [], nothingFound: true });
 
 type ScriptedResult = WebWorld["searches"][number]["result"];
 

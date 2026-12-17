@@ -13,15 +13,28 @@
       "query": "\"Sam Patel\" \"ironwood-eng.example\"",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://citytrails-board.example/members",
+              "title": "Board members",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "sam.patel@citytrails-board.example"
               ],
-              "whatItShows": "Sam Patel, board treasurer of a volunteer trails group."
+              "namesSeen": [
+                "Sam Patel"
+              ],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "identity"
+              ],
+              "quote": "Sam Patel, board treasurer of a volunteer trails group.",
+              "firstParty": false,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://citytrails-board.example/members"
@@ -37,15 +50,26 @@
       "query": "\"@ironwood-eng.example\" email",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://ironwood-eng.example/contact",
+              "title": "Contact",
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "info@ironwood-eng.example"
               ],
-              "whatItShows": "The firm's general inbox."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "purpose"
+              ],
+              "quote": "The firm's general inbox.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://ironwood-eng.example/contact"

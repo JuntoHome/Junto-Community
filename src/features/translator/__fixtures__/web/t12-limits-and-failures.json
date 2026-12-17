@@ -37,35 +37,81 @@
       "query": "\"Kevin Walsh\" \"Juniper Industrial Supply\"",
       "result": {
         "reply": {
-          "evidence": [
+          "sources": [
             {
               "url": "https://juniper-supply.example/purchasing",
+              "title": null,
+              "publishedDate": "unknown",
               "emailsSeen": [
                 "k.walsh@juniper-supply.example"
               ],
-              "whatItShows": "The purchasing page."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address"
+              ],
+              "quote": "The purchasing page.",
+              "firstParty": true,
+              "injectionNote": null
             },
             {
               "url": "https://juniper-supply.example/catalog.pdf",
+              "title": null,
+              "publishedDate": "unknown",
               "emailsSeen": [],
-              "whatItShows": "The catalog."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "identity"
+              ],
+              "quote": "The catalog.",
+              "firstParty": true,
+              "injectionNote": null
             },
             {
               "url": "https://juniper-supply.example/old-contact",
+              "title": null,
+              "publishedDate": "unknown",
               "emailsSeen": [],
-              "whatItShows": "An old contact page."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "identity"
+              ],
+              "quote": "An old contact page.",
+              "firstParty": true,
+              "injectionNote": null
             },
             {
               "url": "https://juniper-supply.example/news",
+              "title": null,
+              "publishedDate": "unknown",
               "emailsSeen": [],
-              "whatItShows": "Company news."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "identity"
+              ],
+              "quote": "Company news.",
+              "firstParty": true,
+              "injectionNote": null
             },
             {
               "url": "https://juniper-supply.example/full-archive",
+              "title": "Archive",
+              "publishedDate": "unknown",
               "emailsSeen": [],
-              "whatItShows": "A very large archive page."
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "identity"
+              ],
+              "quote": "A very large archive page.",
+              "firstParty": true,
+              "injectionNote": null
             }
-          ]
+          ],
+          "nothingFound": false
         },
         "sources": [
           "https://juniper-supply.example/purchasing",

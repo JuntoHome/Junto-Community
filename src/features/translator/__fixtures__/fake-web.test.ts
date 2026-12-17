@@ -13,6 +13,22 @@ import { createFakeWeb, EMPTY_SEARCH_REPLY, FAKE_WEB_NOW, isReservedHost, loadWe
 const SITE = "https://acme.example";
 const USAGE = { inputTokens: 7151, cachedInputTokens: 2432, outputTokens: 149 };
 
+/** One source in the research reply's transport form (TR-62). */
+const source = (url: string, emailsSeen: string[]) => ({
+  url,
+  title: null,
+  publishedDate: "unknown",
+  emailsSeen,
+  namesSeen: [],
+  rolesSeen: [],
+  proves: ["address"],
+  quote: "A contact line.",
+  firstParty: true,
+  injectionNote: null,
+});
+const NOTHING = { sources: [], nothingFound: true };
+const FOUND = { sources: [source(`${SITE}/contact`, ["dana@acme.example"])], nothingFound: false };
+
 /** A small valid world; `extra` adds or replaces top-level keys. */
 const world = (extra: Record<string, unknown> = {}) => ({
   description: "Test world.",
@@ -20,14 +36,15 @@ const world = (extra: Record<string, unknown> = {}) => ({
   searches: [
     {
       query: '"@acme.example" email',
-      result: { reply: { evidence: [{ url: `${SITE}/contact`, emailsSeen: ["dana@acme.example"] }] }, sources: [`${SITE}/contact`], usage: USAGE },
+      result: { reply: FOUND, sources: [`${SITE}/contact`], usage: USAGE },
     },
-    { query: "no results", result: { reply: { evidence: [] }, usage: USAGE } },
-    { query: "changed", result: { reply: { evidence: [] }, queriesRun: ["changed but different"], usage: USAGE } },
+    { query: "no results", result: { reply: NOTHING, usage: USAGE } },
+    { query: "changed", result: { reply: NOTHING, queriesRun: ["changed but different"], usage: USAGE } },
     { query: "slow", result: { fails: "timeout" } },
     { query: "broken", result: { fails: "upstream" } },
     { query: "silent", result: { fails: "empty" } },
     { query: "garbled", result: { replyText: "Sure! Here are some emails.", usage: USAGE } },
+    { query: "wrong shape", result: { replyText: '{"evidence":[]}', usage: USAGE } },
   ],
   pages: [
     { url: `${SITE}/contact`, html: "<p>Dana Ruiz, Owner: dana@acme.example</p>" },
@@ -59,7 +76,7 @@ describe("createFakeWeb: searches", () => {
     const request = search('"@acme.example" email');
     expect(await web.webSearch(request)).toEqual({
       ok: true,
-      raw: JSON.stringify({ evidence: [{ url: `${SITE}/contact`, emailsSeen: ["dana@acme.example"] }] }),
+      raw: JSON.stringify(FOUND),
       searchesUsed: 1,
       queriesRun: ['"@acme.example" email'],
       sources: [`${SITE}/contact`],
@@ -75,9 +92,9 @@ describe("createFakeWeb: searches", () => {
     await expect(web.webSearch(search('"@acme.example"  email'))).rejects.toThrow("no scripted search");
   });
 
-  it("gives no results, a changed query, each failure code, and text that isn't JSON", async () => {
+  it("gives no results, a changed query, each failure code, and a reply in the wrong format", async () => {
     const web = createFakeWeb(parseWebWorld(world()));
-    expect(await web.webSearch(search("no results"))).toMatchObject({ ok: true, raw: JSON.stringify({ evidence: [] }), sources: [] });
+    expect(await web.webSearch(search("no results"))).toMatchObject({ ok: true, raw: JSON.stringify(NOTHING), sources: [] });
     expect(await web.webSearch(search("changed"))).toMatchObject({ ok: true, queriesRun: ["changed but different"] });
     expect(await web.webSearch(search("slow"))).toEqual({ ok: false, code: "timeout" });
     expect(await web.webSearch(search("broken"))).toEqual({ ok: false, code: "upstream" });
@@ -86,6 +103,7 @@ describe("createFakeWeb: searches", () => {
     if (!garbled.ok) throw new Error("expected a reply");
     expect(garbled.raw).toBe("Sure! Here are some emails.");
     expect(() => JSON.parse(garbled.raw)).toThrow();
+    expect(await web.webSearch(search("wrong shape"))).toMatchObject({ ok: true, raw: '{"evidence":[]}' });
   });
 
   it("throws on an unknown query, or gives an empty reply when the world allows other searches", async () => {
@@ -185,7 +203,7 @@ describe("parseWebWorld", () => {
     refused({ searches: [{ query: "site:acme.com contact", result: { fails: "timeout" } }] });
     refused({ business: { ...world().business, website: "https://acme.com" } });
     refused({
-      searches: [{ query: "q", result: { reply: { evidence: [{ url: "https://directory.example/acme", emailsSeen: ["dana@realmail.net"] }] }, usage: USAGE } }],
+      searches: [{ query: "q", result: { reply: { sources: [source("https://directory.example/acme", ["dana@realmail.net"])], nothingFound: false }, usage: USAGE } }],
     });
   });
 
@@ -207,13 +225,16 @@ describe("parseWebWorld", () => {
     delete noDescription.description;
     expect(() => parseWebWorld(noDescription)).toThrow(/description/);
     expect(() => parseWebWorld(world({ pages: [{ url: `${SITE}/x`, html: "", extra: 1 }] }))).toThrow();
-    expect(() => parseWebWorld(world({ searches: [{ query: "q", result: { reply: {} } }] }))).toThrow(/usage/);
-    expect(() => parseWebWorld(world({ searches: [{ query: "q", result: { replyText: '{"evidence":[]}', usage: USAGE } }] }))).toThrow(
-      /must not be valid JSON/,
+    expect(() => parseWebWorld(world({ searches: [{ query: "q", result: { reply: NOTHING } }] }))).toThrow(/usage/);
+    expect(() => parseWebWorld(world({ searches: [{ query: "q", result: { reply: { evidence: [] }, usage: USAGE } }] }))).toThrow(
+      /research reply check/,
+    );
+    expect(() => parseWebWorld(world({ searches: [{ query: "q", result: { replyText: JSON.stringify(NOTHING), usage: USAGE } }] }))).toThrow(
+      /must not be a valid research reply/,
     );
     expect(() => parseWebWorld(world({ searches: [{ query: "q", result: { fails: "rate_limited" } }] }))).toThrow();
     expect(() =>
-      parseWebWorld(world({ searches: [{ query: "q", result: { reply: {}, usage: { inputTokens: 1, cachedInputTokens: 2, outputTokens: 0 } } }] })),
+      parseWebWorld(world({ searches: [{ query: "q", result: { reply: NOTHING, usage: { inputTokens: 1, cachedInputTokens: 2, outputTokens: 0 } } }] })),
     ).toThrow(/cachedInputTokens/);
   });
 
@@ -252,7 +273,7 @@ describe("the 14 worlds", () => {
     const pages = new Set(loaded.pages.map((page) => page.url));
     for (const { result } of loaded.searches) {
       if (!("sources" in result)) continue;
-      const evidence = "reply" in result ? ((result.reply.evidence as { url: string }[] | undefined) ?? []) : [];
+      const evidence = "reply" in result ? ((result.reply.sources as { url: string }[] | undefined) ?? []) : [];
       for (const url of [...result.sources, ...evidence.map((item) => item.url)]) expect(pages, `${name}: ${url}`).toContain(url);
     }
     expect(loaded.business.website && pages.has(loaded.business.website)).toBe(true);
