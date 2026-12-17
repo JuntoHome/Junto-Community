@@ -46,6 +46,11 @@ export type WebSearchRequest = {
    * that the filter works. LinkedIn is always blocked by the client itself (TR-57 question 7).
    */
   allowedDomains?: readonly string[];
+  /**
+   * The one retry after a reply in the wrong format (TR-62): a short reminder, sent as a second
+   * user line after the query. Fixed text from `RUN_STEP_TEXT`, never content.
+   */
+  formatReminder?: string;
 };
 
 /** Tokens one call used, as the Responses API reports them. Cost comes from these and the search count (TR-63). */
