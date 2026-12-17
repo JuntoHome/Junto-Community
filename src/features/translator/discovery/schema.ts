@@ -438,9 +438,46 @@ export const resultEnvelopeSchema = z
     });
   });
 
+// ---------------------------------------------------------------------------------------------
+// The route's lines (TR-65)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Why `/api/translator/discover` refused a request or stopped: the `code` of an error line. A
+ * refused request (401 to 500) answers with one error line as JSON; a failure after the stream
+ * started ends it with one error line.
+ */
+export const DISCOVER_ERROR_CODES = [
+  "unauthorized",
+  "forbidden",
+  "unavailable",
+  "bad_request",
+  "too_large",
+  "rate_limited",
+  "server_error",
+] as const;
+export type DiscoverErrorCode = (typeof DISCOVER_ERROR_CODES)[number];
+
+/**
+ * One line of the route's NDJSON stream (one JSON object per line): `progress` as each research
+ * step starts ("step 2 of 6"), then one `result`, or one `error`. The browser (TR-66) checks each
+ * line with this schema.
+ */
+export const discoverLineSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("progress"),
+    step: z.number().int().min(1).max(RESEARCH_STAGES.length),
+    of: z.literal(RESEARCH_STAGES.length),
+    stage: z.enum(RESEARCH_STAGES),
+  }),
+  z.strictObject({ type: z.literal("result"), result: resultEnvelopeSchema }),
+  z.strictObject({ type: z.literal("error"), code: z.enum(DISCOVER_ERROR_CODES), message: noteText }),
+]);
+
 /** The six fields sent for one business. */
 export type DiscoveryInput = z.infer<typeof discoveryInputSchema>;
 export type Evidence = z.infer<typeof evidenceSchema>;
 export type ContactRoute = z.infer<typeof contactRouteSchema>;
 export type SearchTraceEntry = z.infer<typeof searchTraceEntrySchema>;
 export type ResultEnvelope = z.infer<typeof resultEnvelopeSchema>;
+export type DiscoverLine = z.infer<typeof discoverLineSchema>;

@@ -1950,7 +1950,7 @@ Set in TR-64: `discovery/next-best-option.ts` (the other routes in) and `discove
 | business profiles | `"{company}" {city} {state} phone` |
 | business profiles | `"{company}" {city} {state} email` |
 
-3. **Its own budget:** 5 searches and 15 pages, on top of named research's, and its own requests per site. The **cost cap is shared**: it gets what named research left of the $0.30. A query or page named research already used is never sent or read again. Its trace entries follow named research's, with the counts carrying on.
+3. **Its own budget:** 5 searches and 15 pages, on top of named research's, and its own requests per site. The **cost cap is shared**: it gets what named research left of the $0.30. So is the **time limit**: the route gives it what named research left of the business's 120 s (TR-65). A query or page named research already used is never sent or read again. Its trace entries follow named research's, with the counts carrying on.
 
 It reads, checks, counts and traces exactly as named research does (the shared session), and it never changes the target status.
 
@@ -2012,7 +2012,44 @@ It reads, checks, counts and traces exactly as named research does (the shared s
 
 ### The discovery route
 
-Filled in by TR-65.
+Set in TR-65: `POST /api/translator/discover`, the one door from the browser to the research code. The full reference (request, every status and message, the line types, an example) is in [API-DOCUMENTATION.md](../API-DOCUMENTATION.md#post-apitranslatordiscover).
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant R as route.ts
+  participant H as handleDiscoverRequest
+  participant X as research + Next Best Option
+  B->>R: POST { business: 6 fields }
+  R->>H: request + real dependencies
+  H->>H: admin 401, same origin 403, switched on 503, JSON 400, size 413, shape 400, rate limit 429
+  H-->>B: 200, start of the stream
+  loop while named research runs
+    X-->>H: a step starts
+    H-->>B: {"type":"progress","step":2,"of":6,"stage":"email_trail"}
+  end
+  X-->>H: the result envelope
+  H-->>B: {"type":"result","result":{...}}
+  Note over B,H: on a failure after the stream started: {"type":"error","code":"server_error","message":"..."}
+```
+
+**The checks, in order.** The first that fails answers with its status and one error line as JSON, with a fixed message:
+
+1. Not a logged-in JCA admin: `401`, "Please log in as a JCA admin to find contacts."
+2. A request from another site: `403`.
+3. Discovery switched off (no key, `TRANSLATOR_AI=off` or `TRANSLATOR_DISCOVERY=off`): `503`.
+4. The body isn't declared as JSON: `400`.
+5. The body is over 8 KB: `413`.
+6. Not JSON, or not exactly `{ business }` with the six fields: `400`. A record ID, rows or a second business are refused.
+7. Over 20 requests in 10 minutes for this admin: `429`.
+
+**The stream.** Then `200`, as NDJSON (one JSON object per line): a progress line as each research step starts ("step 2 of 6"), then one result line with the result envelope, checked before it is sent. A failure after the stream started ends it with one error line instead. A business stopped at a limit is not a failure: its result says so.
+
+**What runs.** Named research, then the Next Best Option when the person's email wasn't accepted, then the result envelope ([Next Best Option and the result](#next-best-option-and-the-result)). **One time limit covers the business:** 120 seconds for both parts together; the Next Best Option gets only what named research left. The route's Vercel limit (`maxDuration`) is 150 seconds, so a business stopped at its limit still gets its result.
+
+**Limits per request:** one business; the business's own searches, pages, cost ($0.30) and time ([Limits and cost](#limits-and-cost)); the burst limit of 20 requests per admin per 10 minutes, in memory and per server instance. **The run's limits** (10 businesses and $3.00) are kept by the browser (TR-66): it sends one business at a time and starts no new one when the costs so far, plus one business's cap, would pass $3.00. There is no daily limit yet: it needs storage, and it comes when the Translator goes public.
+
+**Nothing is kept.** No cache, no database, no files: each request researches its business from the start. The only state is the rate limit's in-memory request times. The route logs only `translator_ai_discover_<code>` (`bad_request`, `rate_limited`, `timeout`, `cost_cap`, `upstream`, `server_error`), never the business, a query, a page or a result.
 
 ### Results screen
 
@@ -2037,7 +2074,7 @@ Set in TR-58. Every limit and price lives in `DISCOVERY_LIMITS` (`discovery/limi
 | Businesses per run | 10 | Keeps a run's cost and the data sent small (roadmap section 11) |
 | Businesses researched at once | 3 | Faster than one by one, without bursts of searches |
 | Timeout per search call | 20 s | Slowest call seen: 5.4 s on gpt-5.4-mini, 12.1 s on gpt-6.3-astra (TR-57 question 10) |
-| Timeout per business | 120 s | 15 calls at the median take about 45 s; leaves room for pages, inside a 300 s route (TR-57 question 11) |
+| Timeout per business | 120 s | Named research and the Next Best Option together (TR-65). 15 calls at the median take about 45 s; leaves room for pages, inside the route's 150 s `maxDuration` (TR-57 question 11) |
 | Timeout per page fetch | 10 s | **Unverified** first guess: TR-57 timed AI calls only. A page that takes longer is an access limit |
 | Redirects per page | 3 | A fourth is an access limit ([PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md#7-safe-page-fetching)) |
 | Bytes read per page | 1,000,000 | **Unverified** first guess: well above a normal contact page, far below a download |
@@ -2078,7 +2115,7 @@ cost = (input tokens - cached) x input price
 - **Example,** T01's domain search on gpt-5.4-mini: 7,151 input tokens (2,432 cached), 149 output, one search: (4,719 x $0.75 + 2,432 x $0.075 + 149 x $4.50) / 1M + $0.01 = **$0.0144**.
 - **Prices** come from `limits.ts` through `pricesFor(model)`. A model with no prices there is priced at the dearest listed price of each kind, so the cap still holds.
 - **The cap is checked before each search** with the cost so far plus the dearest search so far, so a search as dear as any before it can't take the business past $0.30. Over it, research stops with the cost limit (`unresolved at the limit`).
-- **The cost is in the result** (`costUsd`), never logged. The run cap ($3.00) is applied by the route (TR-65).
+- **The cost is in the result** (`costUsd`), never logged. The run cap ($3.00) is kept by the browser (TR-66), because the route sees one business at a time and keeps nothing between requests ([The discovery route](#the-discovery-route)).
 
 ### Tests for contact discovery
 

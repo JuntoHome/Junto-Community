@@ -7,6 +7,7 @@
  * reply, not a note. The only log is `translator_ai_<code>` with a fixed code.
  */
 import { AI_REQUEST_TIMEOUT_MS, withTimeout } from "./guardrails";
+import { isCrossOrigin, isJson, noStoreJson, readTextWithLimit } from "./http";
 import { runInterviewTurn } from "./interview";
 import { INTRO_TEXT, runIntroDraft } from "./intro";
 import { MAX_BODY_BYTES, parseAiRequest, type AiRequestProblem } from "./request-schema";
@@ -78,8 +79,7 @@ function logCode(code: LogCode): void {
   }
 }
 
-const json = (body: AiResponse, status: number) =>
-  Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+const json = (body: AiResponse, status: number) => noStoreJson(body, status);
 
 const fail = (error: string, status: number) => json({ ok: false, error }, status);
 
@@ -97,40 +97,6 @@ const AI_FAILURE_REPLY: Record<InterviewErrorCode | IntroErrorCode, [string, num
   unusable: [ROUTE_TEXT.unusable, 502], // the reply didn't match the format twice (TR-42)
   intro_too_long: [INTRO_TEXT.tooLong, 502], // the intro draft was over MAX_INTRO_WORDS (TR-48)
 };
-
-/** True when the request carries an Origin header from another site. */
-function isCrossOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (origin === null) return false;
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? new URL(request.url).host;
-  try {
-    return new URL(origin).host !== host;
-  } catch {
-    return true; // "null" or garbage
-  }
-}
-
-const isJson = (request: Request) =>
-  request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/json";
-
-/** The body as text, or null when it is over `maxBytes`. Stops reading as soon as it is. */
-async function readTextWithLimit(request: Request, maxBytes: number): Promise<string | null> {
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder();
-  let size = 0;
-  let text = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return text + decoder.decode();
-    size += value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel();
-      return null;
-    }
-    text += decoder.decode(value, { stream: true });
-  }
-}
 
 export async function handleAiRequest(request: Request, deps: AiRouteDeps): Promise<Response> {
   try {

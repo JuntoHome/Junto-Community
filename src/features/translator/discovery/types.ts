@@ -16,6 +16,8 @@ import type { PageFetchCode, ResearchStage } from "./schema";
 
 export type {
   ContactRoute,
+  DiscoverErrorCode,
+  DiscoverLine,
   DiscoveryInput,
   EvidenceLabel,
   Evidence,
