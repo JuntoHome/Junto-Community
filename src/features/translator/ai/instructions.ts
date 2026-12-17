@@ -148,8 +148,11 @@ Example of the format only. Its values may not be in this file:
 ${JSON.stringify(BUSINESS_OWNER_BRIEF)}`;
 }
 
-/** One fenced data block: label, the data-only sentence, then the JSON on one line. */
-const dataBlock = (label: string, data: unknown) => `## ${label}
+/**
+ * One fenced data block: label, the data-only sentence, then the JSON on one line. Also used by
+ * the contact discovery prompt (`discovery/instructions.ts`, TR-62).
+ */
+export const dataBlock = (label: string, data: unknown) => `## ${label}
 ${DATA_ONLY_NOTE}
 \`\`\`json
 ${JSON.stringify(data)}
