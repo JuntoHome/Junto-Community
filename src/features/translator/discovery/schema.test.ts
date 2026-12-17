@@ -310,8 +310,10 @@ describe("searchTraceEntrySchema", () => {
   it("counts are whole numbers from 0, within the budget", () => {
     expect(parses({ retries: -1 })).toBe(false);
     expect(parses({ pagesSoFar: 1.5 })).toBe(false);
-    expect(parses({ searchesSoFar: 16 })).toBe(false);
-    expect(parses({ pagesSoFar: 31 })).toBe(false);
+    const { namedSearches, nextBestSearches, namedPages, nextBestPages } = DISCOVERY_LIMITS.research;
+    expect(parses({ searchesSoFar: namedSearches + nextBestSearches })).toBe(true);
+    expect(parses({ searchesSoFar: namedSearches + nextBestSearches + 1 })).toBe(false);
+    expect(parses({ pagesSoFar: namedPages + nextBestPages + 1 })).toBe(false);
   });
 });
 

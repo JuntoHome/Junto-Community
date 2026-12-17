@@ -15,7 +15,9 @@
  *    evidence isn't from our query, so it is never used (TR-57 question 1). The searches count. No retry.
  * 4. A reply that isn't valid JSON in `researchReplySchema` gets one retry with a format reminder,
  *    as `interview.ts` does. The retry searches again, so it counts as another search. A second bad
- *    reply gives `unusable`.
+ *    reply gives `unusable`. With `canRetry: false` there is no retry: a bad reply gives `unusable`
+ *    at once. The research loop (TR-63) sets it when fewer than 2 searches are left, so the retry
+ *    never passes the search limit.
  * Every result, failures included, carries the searches and the usage so far, for the limits and
  * the cost (TR-63). It never throws: even a `webSearch` that throws becomes `upstream`.
  * This module is pure (no React, no I/O of its own).
@@ -36,7 +38,13 @@ export const RUN_STEP_TEXT = {
 /** Why a step gave no evidence: a failed call, a changed query, or a reply in the wrong format twice. */
 export type ResearchStepErrorCode = WebSearchErrorCode | "query_changed" | "unusable";
 
-export type ResearchStepInput = { input: DiscoveryInput; stage: ResearchStage; query: string };
+export type ResearchStepInput = {
+  input: DiscoveryInput;
+  stage: ResearchStage;
+  query: string;
+  /** False when the format retry mustn't run (TR-63: fewer than 2 searches left). True unless given. */
+  canRetry?: boolean;
+};
 
 /** What every result carries, so the limits and the cost count every call. */
 type StepCounts = {
@@ -88,7 +96,7 @@ function parseReply(raw: string) {
 }
 
 export async function runResearchStep(
-  { input, stage, query }: ResearchStepInput,
+  { input, stage, query, canRetry = true }: ResearchStepInput,
   webSearch: WebSearchCall, // real client in the route, the fake web in tests
 ): Promise<ResearchStepResult> {
   const instructions = buildResearchInstructions(stage, input);
@@ -123,6 +131,7 @@ export async function runResearchStep(
 
   const first = settle(await attempt());
   if (first !== "format") return first;
+  if (!canRetry) return { ok: false, code: "unusable", ...counts };
   counts.retries = 1;
   const second = settle(await attempt(RUN_STEP_TEXT.formatReminder));
   return second === "format" ? { ok: false, code: "unusable", ...counts } : second;

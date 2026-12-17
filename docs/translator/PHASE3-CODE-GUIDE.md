@@ -61,10 +61,12 @@ src/
       reply-schema.ts         (TR-62) researchReplySchema (the app's check of the AI's evidence
                               JSON), researchReplyJsonSchema (sent to OpenAI), fromResearchTransport()
       run-step.ts             (TR-62) runResearchStep(): one query, one web search call, a checked
-                              reply, one retry on a format failure. The page check is TR-63's
-      research.ts             planned (TR-63). The loop and the stop rules
-      cost.ts                 planned (TR-63). The cost of one business, from the searches and
-                              tokens used
+                              reply, one retry on a format failure (not past the search limit)
+      research.ts             (TR-63) researchBusiness(): the research loop for one business (named
+                              research): the steps in order, the pages, the checks, the stop rules,
+                              the limits, the trace and the cost
+      cost.ts                 (TR-63) costOf() and pricesFor(): the cost of the searches and
+                              tokens used, at the model's prices
       next-best-option.ts     planned (TR-64). The fallback when no email was accepted, with its
                               own small budget
       result.ts               planned (TR-64). The result envelope: target status, pathway status,
@@ -161,22 +163,29 @@ Only three things may leave the browser. Each goes through one function, and eac
 The research code never reaches the outside world itself. It takes what it needs as parameters:
 
 ```ts
-// The shape, not the final code: TR-58 defined the types (types.ts), TR-62 and TR-63 the functions.
+// discovery/research.ts (TR-63). TR-58 defined the dependency types (types.ts).
 export async function researchBusiness(
-  fields: DiscoveryInput,
+  input: DiscoveryInput,
   deps: {
-    webSearch: WebSearchCall; // real: from ai/client.ts (TR-62). Tests: the fake web (TR-59)
-    fetchPage: PageFetcher; // real: fetch-page.ts (TR-60). Tests: the fake web's pages (TR-59)
-    onProgress: (step: StepProgress) => void; // the route streams it; tests record it
+    webSearch: WebSearchCall; // real: createWebSearchCall() in ai/client.ts (TR-62). Tests: the fake web (TR-59)
+    fetchPage: PageFetcher; // real: createPageFetcher() in fetch-page.ts (TR-60). Tests: the fake web's pages
+    now: () => string; // the time (ISO), read once: it dates the labels. Tests: FAKE_WEB_NOW
+    model: string; // discoveryModel(): goes in the trace, sets the prices
+    onProgress?: (progress: { stage; stepNumber; of }) => void; // the route streams it; tests record it
+    limits?: Partial<ResearchBudget>; // lower limits only: a run's remaining budget (TR-65), a test
+    wait?: (ms: number) => Promise<void>; // the wait between requests to one site. Tests: a no-op or a recorder
+    freeMailDomains?: readonly string[]; // tests only: a reserved test domain (T09)
   },
-): Promise<DiscoveryResult> { ... }
+): Promise<NamedResearch>
 ```
 
 - **The route passes the real ones,** built once per request: `webSearch` from `ai/client.ts`, `fetchPage` from `fetch-page.ts`. Nothing else builds them.
 - **Tests pass the fake web** (TR-59): a fake web search that answers by the exact query and a set of fake pages. Like `createScriptedAi()`, it throws on a query or address it has no answer for, so a test can't pass by accident.
 - **`fetch-page.ts` takes `fetch` and the DNS lookup as parameters too,** so its own tests run without the network.
 - **No module mocks** for these. If a test needs `vi.mock` to change what research does, the dependency should be a parameter.
-- **Counted, not timed.** Limits inside the pure code count searches, pages and steps. Timeouts wrap the calls with `withTimeout()` from `ai/guardrails.ts`, which tests drive with fake timers.
+- **Counted, not timed.** Limits inside the pure code count searches, pages and steps. Timeouts wrap the calls with `withTimeout()` from `ai/guardrails.ts`, which tests drive with fake timers. The wait between requests to one site is the `wait` dependency, so no test sleeps.
+- **Deterministic research (TR-63).** Same input, same web, same clock: the same result, field for field. So the loop reads no clock but `deps.now()` (once), no random number and no environment variable; it goes through the steps, queries, sources and emails in their given order, and keeps everything in insertion-ordered lists and maps. `research.test.ts` runs worlds twice and compares.
+- **The time limit stops calls, not only the wait.** `researchBusiness()` runs inside `withTimeout()` with the business's limit. On the limit it returns what was found so far (`time_limit`), and every await inside the loop checks a flag first, so nothing more is sent or read after it.
 
 ## 5. Results
 
@@ -261,7 +270,7 @@ flowchart TD
 - **What is read:** only `text/html` and `text/plain`, as a stream that stops as soon as it passes `fetching.maxPageBytes` (and at once when `Content-Length` says it will). gzip, deflate and brotli are unpacked; the cap counts unpacked bytes. The text is decoded in its declared charset, else UTF-8.
 - **One time limit for the whole page,** `time.pageFetchTimeoutMs`, DNS, `robots.txt` and redirects included, through `withTimeout()`; it aborts the request.
 - **Results:** `{ ok: true, finalUrl, status, html, fetchedAt }` or `{ ok: false, code }` with a code from `PAGE_FETCH_CODES`, the same as the fake web gives (a test runs the same pages through both). A failed DNS lookup or connection is `unreachable`. It **never throws, never logs** (a test spies on every console method) and never returns an error's message.
-- **Not here:** the per-site request limit and delay (`fetching.requestsPerDomain`, `sameDomainDelayMs`) count across a business's research, so the research loop applies them (TR-63).
+- **Not here:** the per-site request limit and delay (`fetching.requestsPerDomain`, `sameDomainDelayMs`) count across a business's research, so the research loop applies them (TR-63): per registrable domain, with the `wait` dependency before each repeat request; a page past the limit is skipped and noted.
 
 ### Reading a page's text
 
@@ -305,7 +314,7 @@ For TR-57 and TR-62. Checked in TR-57: see [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-W
 - **Every query template lives in `steps.ts`.** Nothing else writes a query; the AI never does. To change one, change `steps.ts`, `steps.test.ts`, the README table and any world in `__fixtures__/web/` that scripts the old query (the fake web throws on it, which is the point).
 - **Values are cleaned** (`clean()`): double quotes of every kind and backslashes removed, spaces collapsed. A template missing a value is skipped; a query over `sizes.queryChars` is skipped, never cut.
 - **The domain** is `businessDomain(input)`: the registrable domain of the website (`registrableDomain()` from `evidence-check.ts`), or null.
-- **`QueryContext`** carries `observedMailDomains`, mail domains seen on pages our fetcher read in earlier steps (T04). TR-63 fills it from evidence only. `steps.ts` keeps only real domains and drops the business's own, so an address can never get into a query. Only the email trail uses it.
+- **`QueryContext`** carries `observedMailDomains`, mail domains seen on pages our fetcher read in earlier steps (T04). TR-63 fills it from evidence only: a mail domain shown (as text, an email link or Cloudflare) on a page of the business's own website, not free mail and not its own, which also becomes an approved `alternate` `KnownDomain`. `steps.ts` keeps only real domains and drops the business's own, so an address can never get into a query. Only the email trail uses it.
 - **Step 1** sends `site:{domain}` queries and `allowedDomains: [domain]` as an extra only (PHASE3-WEB-SEARCH-CHECK.md, question 6). Every other step sends no domain filter.
 
 ### The research prompt
@@ -321,8 +330,8 @@ For TR-57 and TR-62. Checked in TR-57: see [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-W
 ### The reply and one research step
 
 - **`discovery/reply-schema.ts`** follows Phase 2's `ai/schema.ts`: `researchReplySchema` is the strict zod check (the real gate, every string and list capped from `limits.ts`: `sourcesPerReply`, `emailChars`, `seenPerSource` were added in TR-62); `researchReplyJsonSchema` is written out by hand for OpenAI's strict structured output (every key required, `additionalProperties: false`, no `oneOf`, no `default`); `fromResearchTransport()` turns the transport's `null` for `title` and `injectionNote` into a missing key and cuts a quote over its cap (a long quote is no reason to lose the reply). `proves` and `firstParty` are the AI's claims only: `evidence-check.ts` decides.
-- **`discovery/run-step.ts`:** `runResearchStep({ input, stage, query }, webSearch)` builds the instructions, calls `webSearch` inside `withTimeout()` (`time.callTimeoutMs`) and checks the reply. It returns `{ ok: true, sources, nothingFound, sourceUrls, searchesUsed, usage, retries }` or `{ ok: false, code, searchesUsed, usage, retries }`. Codes: `timeout`, `upstream`, `empty` (from the call), `query_changed` (the search ran anything but our exact query, PHASE3-WEB-SEARCH-CHECK.md question 1; its evidence is never used) and `unusable` (the reply was in the wrong format twice).
-  - **One retry, on a format failure only,** with `RUN_STEP_TEXT.formatReminder` in `WebSearchRequest.formatReminder`. The retry searches again, so it counts as a search. No retry after a failed call or a changed query.
+- **`discovery/run-step.ts`:** `runResearchStep({ input, stage, query, canRetry? }, webSearch)` builds the instructions, calls `webSearch` inside `withTimeout()` (`time.callTimeoutMs`) and checks the reply. It returns `{ ok: true, sources, nothingFound, sourceUrls, searchesUsed, usage, retries }` or `{ ok: false, code, searchesUsed, usage, retries }`. Codes: `timeout`, `upstream`, `empty` (from the call), `query_changed` (the search ran anything but our exact query, PHASE3-WEB-SEARCH-CHECK.md question 1; its evidence is never used) and `unusable` (the reply was in the wrong format twice).
+  - **One retry, on a format failure only,** with `RUN_STEP_TEXT.formatReminder` in `WebSearchRequest.formatReminder`. The retry searches again, so it counts as a search. No retry after a failed call or a changed query, and none with `canRetry: false` (TR-63: the loop sets it when fewer than 2 searches are left).
   - **Every call counts.** A failed call counts as one search (it may have been billed); an answered call counts the searches it reports. Usage is summed over the calls that answered. TR-63 adds these to the business's totals and the cost.
   - **Never throws, never logs.** A `webSearch` that throws becomes `upstream`. It doesn't take the query context: the query was already written from it.
   - **No count of pages the AI opened** (PHASE3-WEB-SEARCH-CHECK.md, question 3): pages are counted by our fetcher, in TR-63.
@@ -332,7 +341,7 @@ For TR-57 and TR-62. Checked in TR-57: see [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-W
 In `ai/client.ts`, next to the Phase 2 call, which doesn't change:
 
 - **`discoveryEnabled()`:** `aiEnabled()` **and** `TRANSLATOR_DISCOVERY` isn't `"off"` (any case, trimmed). So the key and `TRANSLATOR_AI` gate discovery too (open decision 4, settled by TR-62).
-- **`discoveryModel()`:** `OPENAI_DISCOVERY_MODEL`, or `gpt-5.4-mini` (the web search check's first choice; its fallback is `gpt-6.2-sol`). Never Phase 2's `OPENAI_MODEL`: the gpt-4.1 models don't keep the query's quote marks. The model must have prices in `limits.ts` for the cost (TR-63).
+- **`discoveryModel()`:** `OPENAI_DISCOVERY_MODEL`, or `gpt-5.4-mini` (the web search check's first choice; its fallback is `gpt-6.2-sol`). Never Phase 2's `OPENAI_MODEL`: the gpt-4.1 models don't keep the query's quote marks. A model with no prices in `limits.ts` is costed at the dearest listed price of each kind (`pricesFor()`, TR-63), so add the prices when choosing another model.
 - **`createWebSearchCall()`:** the real `WebSearchCall`. The Responses API with `tools: [{ type: "web_search", user_location: { type: "approximate", country: "US" }, filters: { blocked_domains: ["linkedin.com"], allowed_domains? } }]`, `tool_choice: "required"`, `max_tool_calls: 1`, `include: ["web_search_call.action.sources"]`, strict structured output with `researchReplyJsonSchema`, `store: false`, `maxRetries: 0` and `timeout: time.callTimeoutMs`. The input is the query as the user line, then the format reminder on the retry. `blocked_domains` isn't in the SDK's types, so the tool is typed locally and passed as the SDK's type. It reads the searches (only `web_search_call` items whose `action.type` is `search`), the queries run (`action.query`, `action.queries`), the source addresses (`action.sources`, `http` and `https` only, never citations) and the usage (input, cached input, output tokens). Like `createOpenAiCall()`, it never throws, never logs and never returns an error's message: a refusal or an empty reply is `empty`, an SDK timeout `timeout`, anything else `upstream`.
 - **Tests** use the stand-in SDK in `client.test.ts`; every other test uses the fake web. `vitest.setup.ts` still fails any test that imports the SDK.
 
@@ -364,7 +373,8 @@ For TR-58 and TR-63.
 - **Every limit and price lives in `limits.ts`** (TR-58), in one frozen object, `DISCOVERY_LIMITS`, grouped as `research` (searches and pages for named research and the Next Best Option, and per step), `run` (businesses per run, at once), `time` (per call, per business, per page), `fetching` (redirects, page bytes, the delay and request limit per site), `cost` (caps per business and per run), `prices` and `sizes` (every string and list cap the schemas use). Each number has a one-line reason; first guesses say **Unverified**. The values and reasons are in the README's [Limits and cost](README.md#limits-and-cost).
 - **Nothing else writes one of these numbers.** The schemas import their size caps from it; later tickets import the rest. The UI gets the per-run cap from `index.ts` (`MAX_BUSINESSES_PER_RUN`).
 - **Every price carries the date it was checked and its source page,** in a comment next to the constant. Until someone checks it, it is marked **Unverified**.
-- **`cost.ts` works out the cost of one business** from the searches and tokens actually used, and the result shows it. It is never logged.
+- **`cost.ts` works out the cost of one business** (TR-63) from the searches and tokens actually used, and the result shows it. It is never logged. `costOf(usage, prices)`: uncached input, cached input and output tokens at the model's prices per 1M, plus `prices.webSearch.perThousandCallsUsd` per 1,000 searches (failed calls included); `pricesFor(model)` gives the model's prices, or the dearest of each kind for an unlisted model.
+- **The research loop checks the cap before each search** (TR-63): the cost so far plus the dearest search so far must stay within `cost.businessCapUsd` (or the lower `limits.costUsd` the route passes). The search limit is checked at the same point, the page limit before each new page.
 - **The monthly spending limit is not in code.** It is set by hand in the OpenAI dashboard, on JCA's OpenAI project, by the project lead (Jeel), who owns that account. The code's cost caps are the first guard; the dashboard limit is the last.
 - **No daily usage counter** for now: it needs storage, and it comes when the Translator goes public (roadmap section 11).
 

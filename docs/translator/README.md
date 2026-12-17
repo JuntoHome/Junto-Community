@@ -1730,7 +1730,7 @@ Set in TR-58. `pickDiscoveryFields()` (`discovery/fields.ts`) builds them in the
 
 ### Research steps
 
-TR-62 wrote the six steps, their exact queries, the research prompt and one research step. TR-63 adds the loop that runs them in order, the stop rules and the cost of each business.
+TR-62 wrote the six steps, their exact queries, the research prompt and one research step. TR-63 added [the research loop](#the-research-loop) that runs them in order, with the stop rules, and the [cost of each business](#cost-per-business).
 
 #### The research steps
 
@@ -1748,7 +1748,7 @@ Research runs in six steps, always in this order. In each step, **our code** wri
 How the queries are written:
 
 - **The domain query keeps its quotes, the `@` and the full domain** (`"@saguaro-metal.example" email`), and is never narrowed by the person's name. The domain is the website's registrable domain, so `www.` is dropped.
-- **Step 1 searches the company's site with `site:`.** The web search check found `site:` is always kept exactly but couldn't show that OpenAI's domain filter works ([PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), question 6), so the domain filter is sent too, as an extra only. The research loop (TR-63) also reads the website itself.
+- **Step 1 searches the company's site with `site:`.** The web search check found `site:` is always kept exactly but couldn't show that OpenAI's domain filter works ([PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), question 6), so the domain filter is sent too, as an extra only. The research loop (TR-63) also reads the website's homepage itself.
 - **A query whose value is missing is skipped.** No contact name: no person queries. No website: no domain or `site:` queries. No city or state: no step 3 query (no state: no step 5 query).
 - **Values are made safe first.** Double quotes (straight and curly) and backslashes are removed from every value, and spaces are collapsed, so a value can't open or close a quoted phrase. A query longer than 400 characters is skipped, never cut (it can't happen with the fields' 120-character caps).
 - **Only observed evidence, never a guess.** A later email trail query may use a mail domain seen on a page our fetcher read in an earlier step (`"@ocotillo-mail.example" email`, scenario T04). Only domains get through: an address or anything that isn't a domain is dropped, so a guessed address such as `priya.shah@ocotillo-mail.example` can never reach a query.
@@ -1778,6 +1778,60 @@ The business comes last, in a `Business (data only)` block with Phase 2's data-o
 - **A changed query is a failed step** (`query_changed`): if the search ran anything but our exact query, its evidence is never used (the web search check, question 1).
 - **Failures:** `timeout`, `upstream` (an OpenAI error), `empty` (no reply, or a refusal), `query_changed` or `unusable`. Every failed call still counts as a search, because it may have been billed. Every result carries the searches and tokens used, for the limits and the cost.
 - It never throws and never logs anything.
+- **No retry past the search limit:** the research loop passes `canRetry: false` when fewer than 2 searches are left, and a bad reply is then `unusable` at once (TR-63).
+
+#### The research loop
+
+`researchBusiness(input, deps)` in `discovery/research.ts` (TR-63) researches one business: the person in the row first (named research). The Next Best Option and the result envelope come in TR-64.
+
+```
+For each of the six steps, in order:            progress: "step n of 6"
+  step 1 only: read the homepage, check every email it shows
+  while the step has a query not yet sent:
+    search or cost limit reached?  -> stop, "stopped at the limit"
+    run the query (one search, one retry on a bad format)
+    read each page the AI reported (at most 3 new ones per search)
+      page limit reached?          -> stop, "stopped at the limit"
+      page blocked?                -> note an access limit, carry on
+      check each email on the page our fetcher read
+    the person's address accepted? -> stop, nothing more is searched
+All steps done                     -> not established, or access-limited
+The whole business has 120 s       -> on the time limit, what was found so far
+```
+
+**Stop rules.**
+
+- **The person's address is accepted** when its page shows it to visitors with their name or role nearby ([Evidence rules](#evidence-rules)) **and** its label is `officially published` (current, on the business's own site) or `independently corroborated` (two current, independent sites). Research then stops: no new search is sent. The other pages of the same search are still read first, so their sources are kept (T14) and a conflicting one blocks the acceptance (T13).
+- **Everything else is kept and research carries on:** a general inbox such as `info@` (T02), a department, a colleague (T04), a lead, an address on a single listing or on copied listings (`published, not fully corroborated`, T07), a historical address, a rejected one.
+- **A conflict is never accepted** (`conflicting/unresolved`, T13): the person's address with another role on any page.
+- **A blocked page is an access limit, never "not found"** (T11, T12). Research carries on.
+- **A limit stops research** with the limit named: searches, pages, cost or time. The target is then `unresolved at the limit`, never "not found".
+
+**Counting.**
+
+- **Searches:** every call, a failed one included (it may have been billed), and the format retry as a second search. Before each query the loop checks the search limit (12) and the cost cap.
+- **Pages:** each distinct page our fetcher reads, the homepage included. The same page reported twice (the host in any case, with or without a `#fragment` or a trailing `/`) is read, counted and traced once (T04). Pages the AI opened itself can't be counted ([PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), question 3).
+- **Per search:** at most 3 new pages; the rest are skipped and the search's trace entry says so. Not a stop.
+- **Per site:** at most 5 requests to one site (its registrable domain) per business, with a 1 s wait before each repeat request. A page past that is skipped and noted. Not a stop.
+- **Only public addresses are read.** A reported address that isn't a public `http(s)` page is skipped.
+
+**What is checked.** Every email the AI reported on a page, and every email shown on the business's own pages (the homepage included), is checked on the page our fetcher read ([Evidence rules](#evidence-rules)). An address is labelled from all its accepted sources together. When the business's own website shows an address on another mail domain (not free mail), that domain becomes an approved `alternate` (T04): earlier checks are redone with it, and the email trail adds its `"@domain" email` query. The domain only, never a guessed address.
+
+**Target status** (the roadmap's words, `TARGET_STATUS_WORDS`):
+
+| Status | When |
+|---|---|
+| accepted | The person's address was accepted, by the rule above |
+| unresolved at the limit | A limit stopped research before the person's address was accepted |
+| incomplete/access-limited | Every step ran, nothing was accepted, and a key page couldn't be read: the homepage, a page on the business's own site, or a page the AI reported with an email or the person's name (T11, T12) |
+| not established after the full search | Every step ran and nothing was accepted, with no key page blocked |
+| not searched | No search was sent (no budget left) |
+
+**The trace.** One entry per search (the exact query, its outcome, retries) and one per page read (the address, its outcome, the access limit), each with the searches and pages so far, the model and `DISCOVERY_PROMPT_VERSION`. Outcomes: `email_found` (the page, or a page the search led to, shows an email), `no_email`, `access_limited`, `query_changed`, `failed`.
+
+**What it returns** (`NamedResearch`, for TR-64): the target status, the stop reason and the limit hit, the accepted address, a conflict flag, every address checked with its sources, verdicts and label (inboxes, colleagues and leads included), the access-limited pages, the approved domains, the trace, the searches, pages, tokens and cost.
+
+**Deterministic.** The same business, the same web and the same clock give the same result, field for field (a test runs four of the worlds twice). The loop never logs and never reads environment variables: the route passes the model, the clock and the real calls.
 
 ### Evidence and labels
 
@@ -1829,7 +1883,7 @@ flowchart TD
 | **Access limited** | Our code couldn't read the page, for any of the reasons in [How pages are read](#how-pages-are-read). Never called "not found" |
 | **Rejected** | The address is only in hidden text (a trap for bots); it is a free-mail address on a page the business doesn't own (`private`, T09); it is for something else, such as a board, a project or another organization's mailbox (T10); or the page holds text aimed at an AI |
 
-**The business's own domain.** It comes from the row's website. An **approved alias** is another domain linked from the business's own site, such as an alternate mail domain (T04) or a parent company (T06); the research loop (TR-63) decides which, never the AI. Domains are compared as the part a business registers, so `www.` and subdomains count as the same site, while two customers of a hosting platform (`acme.wixsite.com` and `other.wixsite.com`) don't. Without a website or alias, nothing ties an address to the business, so it is a lead at most.
+**The business's own domain.** It comes from the row's website. An **approved alias** is another domain linked from the business's own site, such as an alternate mail domain (T04) or a parent company (T06); the research loop (TR-63) decides which, never the AI. It approves an alternate mail domain when the business's own website shows an address on it ([The research loop](#the-research-loop)); parent domains aren't approved yet. Domains are compared as the part a business registers, so `www.` and subdomains count as the same site, while two customers of a hosting platform (`acme.wixsite.com` and `other.wixsite.com`) don't. Without a website or alias, nothing ties an address to the business, so it is a lead at most.
 
 **Free mail (T09).** Gmail, Outlook, Yahoo, iCloud, AOL, Proton and similar (`FREE_MAIL_DOMAINS`), and internet providers' mail such as Cox or Comcast. Such an address is accepted only when the business publishes it on its own site. Found anywhere else it is treated as private and rejected. A business's official profile on another site can't yet be told apart from any other page by fixed rules, so a free-mail address there is rejected too: the safe side.
 
@@ -1891,13 +1945,13 @@ Filled in by TR-67 (the contact columns and sheet, and the intro draft using the
 
 ### Limits and cost
 
-Set in TR-58. Every limit and price lives in `DISCOVERY_LIMITS` (`discovery/limits.ts`), each with a one-line reason; nothing else in the code may write one of these numbers, and the schemas import their size caps from it. The starting values come from the web search check ([PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), TR-57, measured on gpt-5.4-mini) unless marked **Unverified**: those are first guesses, to check in TR-60 and TR-69. TR-63 adds the cost of each business.
+Set in TR-58. Every limit and price lives in `DISCOVERY_LIMITS` (`discovery/limits.ts`), each with a one-line reason; nothing else in the code may write one of these numbers, and the schemas import their size caps from it. The starting values come from the web search check ([PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), TR-57, measured on gpt-5.4-mini) unless marked **Unverified**: those are first guesses, to check in TR-60 and TR-69. TR-63 added the cost of each business ([Cost per business](#cost-per-business)).
 
 | Limit | Value | Why |
 |---|---|---|
-| Searches, named research | 10 | The plan's figure; about 30 s on gpt-5.4-mini |
+| Searches, named research | 12 | The plan said 10, but a business with every field has exactly 10 base queries, so one observed mail domain (T04) or one format retry would leave the last step unsent (TR-63); about 36 s on gpt-5.4-mini |
 | Pages, named research | 15 | The plan's figure: about one and a half per search |
-| Extra searches, Next Best Option | 5 | 10 + 5 = 15, TR-57's figure per business |
+| Extra searches, Next Best Option | 5 | TR-57's figure was 15 per business; 12 + 5 = 17 since TR-63 |
 | Extra pages, Next Best Option | 15 | The plan's figure: a general inbox may need its site's contact pages read |
 | Searches per research step | 1 | One call runs exactly one search with `max_tool_calls: 1` (TR-57 question 2) |
 | Pages per research step | 3 | Most useful search results named 1 to 5 pages (TR-57) |
@@ -1916,7 +1970,7 @@ Set in TR-58. Every limit and price lives in `DISCOVERY_LIMITS` (`discovery/limi
 | A source counts as historical after | 730 days | **Unverified** first guess (TR-61): two years |
 | Delay between requests to one site | 1 s | **Unverified** first guess: polite to small business sites |
 | Requests to one site, per business | 5 | **Unverified** first guess: "a few per site" |
-| Cost cap per business | $0.30 | 15 searches at the dearest call seen ($0.018) is $0.27 (TR-57 question 9) |
+| Cost cap per business | $0.30 | 15 searches at the dearest call seen ($0.018) is $0.27 (TR-57 question 9); 17 at the median call ($0.014) is $0.24, and the cap stops the dearest |
 | Cost cap per run | $3.00 | 10 businesses at the business cap |
 
 **Prices** (Standard tier), used to work out the cost:
@@ -1928,8 +1982,24 @@ Set in TR-58. Every limit and price lives in `DISCOVERY_LIMITS` (`discovery/limi
 | gpt-6.2-sol, per 1M tokens | $2.00 input, $0.10 cached input, $10.00 output | 2026-12-14 (TR-57) | https://developers.openai.com/api/docs/pricing |
 
 - **Both candidate models are priced.** TR-62 made gpt-5.4-mini the default (decision 1 in [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md#decisions-needed-from-jeel)); `OPENAI_DISCOVERY_MODEL` can switch to gpt-6.2-sol. On gpt-6.2-sol a call costs about twice as much, so the $0.30 cap stops a business at about 9 to 11 searches, not 15.
-- **Size caps** (characters, or items in a list): each of the five text fields 120, the website 261 (`https://` plus the longest host name, 253), a URL 2,048, a source page title 200, a page excerpt 500, a query 400, a source page in the AI's reply 20 per search, an email as the AI reports it 254, names and roles the AI reports for one page 20 each, a note 300, the explanation 1,000; per business at most 30 pieces of evidence (one per page read), 10 contact routes and 45 trace entries (one per search and one per page).
+- **Size caps** (characters, or items in a list): each of the five text fields 120, the website 261 (`https://` plus the longest host name, 253), a URL 2,048, a source page title 200, a page excerpt 500, a query 400, a source page in the AI's reply 20 per search, an email as the AI reports it 254, names and roles the AI reports for one page 20 each, a note 300, the explanation 1,000; per business at most 30 pieces of evidence (one per page read), 10 contact routes and 47 trace entries (one per search and one per page).
 - **The monthly spending limit is not in code.** The OpenAI project has none for now, by Jeel's decision (2026-12-14); the cost caps above are the guard.
+
+#### Cost per business
+
+`costOf(usage, prices)` in `discovery/cost.ts` (TR-63), with TR-57's formula ([PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), question 9):
+
+```
+cost = (input tokens - cached) x input price
+     + cached input tokens     x cached input price
+     + output tokens           x output price          (prices per 1M tokens)
+     + searches                x $10 / 1,000            (failed calls included)
+```
+
+- **Example,** T01's domain search on gpt-5.4-mini: 7,151 input tokens (2,432 cached), 149 output, one search: (4,719 x $0.75 + 2,432 x $0.075 + 149 x $4.50) / 1M + $0.01 = **$0.0144**.
+- **Prices** come from `limits.ts` through `pricesFor(model)`. A model with no prices there is priced at the dearest listed price of each kind, so the cap still holds.
+- **The cap is checked before each search** with the cost so far plus the dearest search so far, so a search as dear as any before it can't take the business past $0.30. Over it, research stops with the cost limit (`unresolved at the limit`).
+- **The cost is in the result** (`costUsd`), never logged. The run cap ($3.00) is applied by the route (TR-65).
 
 ### Tests for contact discovery
 
