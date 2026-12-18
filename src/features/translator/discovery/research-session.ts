@@ -12,12 +12,14 @@
  * - approves a mail domain the business's own website shows as an `alternate` (T04);
  * - keeps the contact forms and phone numbers of the business's own pages, and the links to its
  *   contact pages (`extractContactChannels()`, TR-64);
+ * - takes nothing from a page with text aimed at an AI (`findInjection()`): no approved domain, no
+ *   channel, no link, and its trace entry gets the "possible injection" note with its address (TR-68);
  * - counts searches (failed calls and retries included), pages, tokens and cost, checks the
  *   budget, and keeps a trace entry per search and per page;
  * - runs its work inside `withTimeout()`: on the time limit nothing more is sent or read.
  * A session can start from what an earlier one found (`prior`): its addresses, approved domains,
- * pages read and queries sent. Pages read before aren't read again; the trace counts go on from
- * the earlier totals.
+ * pages read, requests per site and queries sent. Pages read before aren't read again; the
+ * per-site limit and the trace counts go on from the earlier totals.
  * Never logs, never reads environment variables. This module is pure (every call goes through `deps`).
  */
 import { withTimeout } from "../ai/guardrails";
@@ -25,6 +27,8 @@ import { costOf, pricesFor } from "./cost";
 import {
   checkEvidence,
   COUNTED_FORMS,
+  EVIDENCE_TEXT,
+  findInjection,
   FREE_MAIL_DOMAINS,
   labelFor,
   registrableDomain,
@@ -250,6 +254,8 @@ type ReadPage = {
   result: PageFetchResult;
   /** The emails the page shows to visitors (text, email links, Cloudflare), once each. */
   shownEmails: string[];
+  /** True when the page holds text aimed at an AI: nothing on it is followed or kept (TR-68). */
+  injection: boolean;
 };
 
 /** One address to check on one page. */
@@ -370,7 +376,7 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
    * free mail, is approved as an alternate (T04). Earlier checks are redone with it.
    */
   const approveDomains = (page: ReadPage) => {
-    if (!page.result.ok || ownDomain === null || !onOwnWebsite(page.result.finalUrl)) return;
+    if (!page.result.ok || page.injection || ownDomain === null || !onOwnWebsite(page.result.finalUrl)) return;
     for (const email of page.shownEmails) {
       const domain = registrableDomain(mailDomain(email));
       if (domain === ownDomain || isFreeMail(domain) || knownDomains.some((known) => known.domain === domain)) continue;
@@ -420,10 +426,17 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
   // --- Pages -----------------------------------------------------------------------------------
 
   const siteOf = (key: string) => registrableDomain(parsePublicUrl(key)?.host ?? key);
+  // The per-site limit is per business, across its research (code guide section 7): the requests
+  // an earlier session made count here too. Before TR-68 the Next Best Option started from zero,
+  // so a business could make twice `requestsPerDomain` requests to one site.
+  for (const entry of prior?.trace ?? []) {
+    const key = entry.query === null && entry.url !== null ? pageKey(entry.url) : null;
+    if (key !== null) siteRequests.set(siteOf(key), (siteRequests.get(siteOf(key)) ?? 0) + 1);
+  }
 
   /** Keeps the forms and phones of one of the business's own pages, and its links to contact pages on the same site. */
   const noteChannels = (stage: ResearchStage, page: ReadPage, info: SourceInfo) => {
-    if (!page.result.ok || !sameBusinessDomain(page.result.finalUrl, input, knownDomains)) return;
+    if (!page.result.ok || page.injection || !sameBusinessDomain(page.result.finalUrl, input, knownDomains)) return;
     const { finalUrl, fetchedAt, html } = page.result;
     const found = extractContactChannels(html, finalUrl);
     const base = { url: page.url, finalUrl, stage, title: info.title, publishedDate: info.publishedDate, accessedAt: fetchedAt };
@@ -458,21 +471,22 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
       result = { ok: false, code: "unreachable" };
     }
     pagesRead += 1;
-    const shown = result.ok
-      ? extractPageText(result.html, result.finalUrl).emails.filter((email) => COUNTED_FORMS.includes(email.foundAs))
-      : [];
+    const pageText = result.ok ? extractPageText(result.html, result.finalUrl) : null;
+    const shown = pageText === null ? [] : pageText.emails.filter((email) => COUNTED_FORMS.includes(email.foundAs));
     const shownEmails = [...new Map(shown.map((email) => [email.value.toLowerCase(), email.value])).values()];
-    const page: ReadPage = { url, result, shownEmails };
+    // The same test `checkEvidence()` uses, so a page it rejects is never followed either (TR-68).
+    const injection = result.ok && pageText !== null && (findInjection(pageText.text) || findInjection(result.html));
+    const page: ReadPage = { url, result, shownEmails, injection };
     pages.set(key, page);
-    trace.push(
-      traceEntry({
-        stage,
-        query: null,
-        url,
-        outcome: !result.ok ? "access_limited" : shownEmails.length > 0 ? "email_found" : "no_email",
-        accessLimit: result.ok ? null : result.code,
-      }),
-    );
+    const entry = traceEntry({
+      stage,
+      query: null,
+      url,
+      outcome: !result.ok ? "access_limited" : shownEmails.length > 0 ? "email_found" : "no_email",
+      accessLimit: result.ok ? null : result.code,
+    });
+    if (injection && result.ok) entry.reason = EVIDENCE_TEXT.possibleInjection(result.finalUrl);
+    trace.push(entry);
     approveDomains(page);
     return page;
   };
@@ -576,17 +590,25 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
   /** True when `query` was sent before, in this session or an earlier one. */
   const wasSent = (query: string) => sentQueries.has(query);
 
-  /** Sends one query (the caller checked `searchLimit()` first) and reads its pages. */
+  /**
+   * Sends one query (the caller checked `searchLimit()` first) and reads its pages. The search is
+   * traced and counted as it is sent, as a failed search: if the time limit cuts it off, it stays
+   * in the trace and the count, since it may have been billed (TR-68). Its answer then fills in
+   * the outcome, the retries and the searches it really used.
+   */
   const runQuery = async (stage: ResearchStage, query: string): Promise<StopReason | null> => {
     sentQueries.add(query);
     const canRetry = budget.searches - searchesUsed >= 2;
+    searchesUsed += 1;
+    const entry = traceEntry({ stage, query, url: null, outcome: "failed" });
+    trace.push(entry);
     const result = await settled(runResearchStep({ input, stage, query, canRetry }, deps.webSearch));
-    searchesUsed += result.searchesUsed;
+    searchesUsed += result.searchesUsed - 1;
     usage = addUsage(usage, result.usage);
     dearestSearchUsd = Math.max(dearestSearchUsd, costOf({ ...result.usage, searches: result.searchesUsed }, prices));
-    const outcome: TraceOutcome = result.ok ? "no_email" : result.code === "query_changed" ? "query_changed" : "failed";
-    const entry = traceEntry({ stage, query, url: null, outcome, retries: result.retries });
-    trace.push(entry);
+    entry.outcome = result.ok ? "no_email" : result.code === "query_changed" ? "query_changed" : "failed";
+    entry.retries = result.retries;
+    entry.searchesSoFar = (prior?.searchesUsed ?? 0) + searchesUsed;
     return result.ok ? readSources(stage, result.sources, entry) : null;
   };
 

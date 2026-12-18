@@ -114,3 +114,34 @@ export function callArguments(code: string, open: number): string | null {
   }
   return null;
 }
+
+/** One `console` use in a file's code: where it is, the method called and the one string literal it was given. */
+export type ConsoleUse = { line: number; method: string | null; literal: string | null };
+
+/**
+ * Every `console` use in `source` (comments blanked): its line, the method called (null when
+ * `console` isn't called as `console.method(...)`) and the text of the call's single plain string
+ * literal (null when the call has anything else: a template, a value, a second argument). Added in
+ * TR-68 for the Phase 3 checks; Phase 2's own check (`phase2-safety/guardrails.test.ts`) stays as it is.
+ */
+export function consoleUses(source: string): ConsoleUse[] {
+  const code = stripComments(source);
+  return [...code.matchAll(/\bconsole\b/g)].map(({ index: at }) => {
+    const line = lineOf(code, at);
+    const call = /^console\s*\.\s*([A-Za-z]+)\s*\(/.exec(code.slice(at));
+    if (!call) return { line, method: null, literal: null };
+    const args = callArguments(code, at + call[0].length - 1);
+    const literal = args === null ? null : /^\s*(?:"([^"\\\n]*)"|'([^'\\\n]*)')\s*$/.exec(args);
+    return { line, method: call[1], literal: literal ? (literal[1] ?? literal[2]) : null };
+  });
+}
+
+/**
+ * Every module `source` imports (comments blanked): `import ... from "x"`, `import "x"`,
+ * `export ... from "x"`, `import("x")` and `require("x")`. Added in TR-68.
+ */
+export function importedModules(source: string): string[] {
+  const code = stripComments(source);
+  const patterns = [/\bfrom\s*["']([^"'\n]+)["']/g, /\bimport\s*["']([^"'\n]+)["']/g, /\b(?:import|require)\s*\(\s*["']([^"'\n]+)["']\s*\)/g];
+  return patterns.flatMap((pattern) => [...code.matchAll(pattern)].map((match) => match[1]));
+}

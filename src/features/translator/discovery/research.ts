@@ -29,6 +29,8 @@
  * 7. Before each search: the search budget and the cost cap. Before each new page: the page
  *    budget. The whole business runs inside `withTimeout()`: on the time limit, what was found
  *    so far is returned, and no further call is made.
+ * 8. Nothing accepted and no limit hit: incomplete (`access_limited`) when a key page couldn't be
+ *    read or a search failed (`isFailedSearch()`, TR-68), so a failure is never "searched, not found".
  * The reading, checking, counting and trace are `research-session.ts`, shared with the Next Best Option.
  *
  * Deterministic: the same input, the same fake web and the same clock give the same result, field
@@ -110,6 +112,13 @@ export type NamedResearch = {
 /** Labels that accept an address as current: the target, or a recommended route (TR-64). A single uncorroborated listing stays a lead (T07). */
 export const ACCEPTING_LABELS: readonly EvidenceLabel[] = Object.freeze(["officially_published", "independently_corroborated"]);
 
+/**
+ * True for a search that gave no usable answer, even after its retry: it failed, or the search ran
+ * another query (TR-62). That step wasn't done, so research can't say "not found" (TR-68).
+ */
+export const isFailedSearch = (entry: SearchTraceEntry): boolean =>
+  entry.query !== null && (entry.outcome === "failed" || entry.outcome === "query_changed");
+
 /** The person's accepted address, or undefined. */
 const targetIn = (found: readonly FoundAddress[]) =>
   found.find(
@@ -155,7 +164,7 @@ export async function researchBusiness(input: DiscoveryInput, deps: ResearchDeps
         ? "not_searched"
         : limit !== undefined
           ? "unresolved_at_limit"
-          : found.accessLimits.some((page) => page.keyPage)
+          : found.accessLimits.some((page) => page.keyPage) || found.trace.some(isFailedSearch)
             ? "access_limited"
             : "not_established";
   return {

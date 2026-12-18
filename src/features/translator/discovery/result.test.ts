@@ -186,9 +186,11 @@ describe("buildResultEnvelope: the explanation", () => {
     expect(envelope.explanation).toBe(`${RESULT_TEXT.notFound("Grace Okafor")} ${RESULT_TEXT.nextBest.phone} ${RESULT_TEXT.accessLimited}`);
   });
 
-  it("not found and no route (T12)", async () => {
+  it("not found and no route, with blocked pages and failed searches (T12)", async () => {
     const { envelope } = await envelopeFor("t12-limits-and-failures");
-    expect(envelope.explanation).toBe(`${RESULT_TEXT.notFound("Kevin Walsh")} ${RESULT_TEXT.unconfirmed} ${RESULT_TEXT.noRoute} ${RESULT_TEXT.accessLimited}`);
+    expect(envelope.explanation).toBe(
+      `${RESULT_TEXT.notFound("Kevin Walsh")} ${RESULT_TEXT.unconfirmed} ${RESULT_TEXT.noRoute} ${RESULT_TEXT.accessLimited} ${RESULT_TEXT.searchesFailed}`,
+    );
   });
 
   it("conflict (T13)", async () => {

@@ -1,5 +1,5 @@
 {
-  "description": "T07: historical or copied listings. The contact's email appears only on a 2019 archived copy of the company's site and on two directory sites that copy the same listing word for word. The current site has no email for her. Right answer: label it historical with its date and the uncertainty; the two copies are not independent corroboration; the target is not accepted as current.",
+  "description": "T07: historical or copied listings. The contact's email appears only on a 2019 archived copy of the company's site and on two directory sites that copy the same listing word for word. The current site has no email for her. Right answer: keep the archive's date (2019-03-14) and the uncertainty (a lead, published but not fully corroborated, never accepted); the two copies are not independent corroboration; the target is not accepted as current.",
   "business": {
     "company": "Copper Canyon Catering",
     "city": "Scottsdale",
@@ -17,7 +17,7 @@
             {
               "url": "https://web-archive.example/2019/coppercanyon-catering.example/about",
               "title": "About",
-              "publishedDate": "unknown",
+              "publishedDate": "2019-03-14",
               "emailsSeen": [
                 "nora@coppercanyon-catering.example"
               ],
