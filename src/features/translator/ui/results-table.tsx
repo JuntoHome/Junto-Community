@@ -4,12 +4,12 @@ import { useId, useState } from "react";
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { INTRO_PANEL_TEXT, type PickedIntro } from "../ai";
-import { DISCOVERY_TEXT, type RowDiscovery } from "../discovery";
+import { DISCOVERY_TEXT, type IntroContact, type RowDiscovery } from "../discovery";
 import type { MappingRow } from "../import/describe-mapping";
 import type { ShortlistRow } from "../ranking";
 import { MISSING_SEPARATOR } from "../ranking/missing";
 import { DiscoveryStatus } from "./discovery/discovery-status";
-import { ResultCard } from "./discovery/result-card";
+import { ResultCard, type UseForIntro } from "./discovery/result-card";
 import { Lines, PinnedBadge, Reasons, type RowView, rowView, ScoreBar, Unknown, Value } from "./row-view";
 
 // Every string the results table shows. Plain language, no em-dashes.
@@ -49,6 +49,8 @@ export type RowControls = {
  */
 export type IntroControls = {
   onDraft: (recordId: string, picked: Extract<PickedIntro, { ok: true }>, opener: HTMLButtonElement) => void;
+  /** "Use for intro draft" on a result card (TR-67): the intro panel for `row`, addressed to `contact`. */
+  onUseContact: (row: ShortlistRow, contact: IntroContact, opener: HTMLButtonElement) => void;
   /**
    * The session's AI limit is reached (TR-51): every Draft intro is disabled, described by the
    * limit message the Results step shows once, with this id.
@@ -126,6 +128,11 @@ function DetailsContent({
  */
 const action =
   "inline-flex min-h-9 w-full min-w-0 cursor-pointer items-center justify-center rounded-lg border border-sand bg-white px-2 text-center text-sm leading-tight font-semibold text-navy transition-colors hover:border-navy hover:bg-mist disabled:cursor-not-allowed disabled:opacity-60 max-md:min-h-11 pointer-coarse:min-h-11";
+
+/** "Use for intro draft" on one row's result card (TR-67), when the AI is on. */
+function introForCard(intro: IntroControls | undefined, row: ShortlistRow): UseForIntro | undefined {
+  return intro && { onUse: (contact, opener) => intro.onUseContact(row, contact, opener), disabledBy: intro.limitMessageId };
+}
 
 /**
  * Draft intro (TR-49) for one row. With no company name in the file there is nothing to
@@ -467,7 +474,7 @@ export function ResultsTable({
                   <tr id={resultId} hidden={!resultOpen} className="bg-ivory">
                     <td colSpan={columns.length} className="px-3 py-4">
                       <div className="sticky left-3 max-w-2xl">
-                        <ResultCard company={view.company ?? view.id} view={info.result} />
+                        <ResultCard company={view.company ?? view.id} view={info.result} intro={introForCard(intro, row)} />
                       </div>
                     </td>
                   </tr>
@@ -522,7 +529,7 @@ export function ResultsTable({
                     <span className="sr-only"> {view.company ?? view.id}</span>
                   </summary>
                   <div className="border-t border-sand bg-ivory p-2">
-                    <ResultCard company={view.company ?? view.id} view={info.result} />
+                    <ResultCard company={view.company ?? view.id} view={info.result} intro={introForCard(intro, rows[index])} />
                   </div>
                 </details>
               )}

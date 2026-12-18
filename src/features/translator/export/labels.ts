@@ -13,6 +13,7 @@ export const SYNTHETIC_NOTE = "Synthetic demonstration. All companies and people
 export const SHORTLIST_SHEET_NAME = "Shortlist";
 export const CRITERIA_SHEET_NAME = "Criteria";
 export const INTRO_DRAFTS_SHEET_NAME = "Intro drafts";
+export const CONTACTS_SHEET_NAME = "Contacts";
 
 /** The file's Title property. */
 export const WORKBOOK_TITLE = "JCA Data Axle Translator shortlist (synthetic demonstration)";

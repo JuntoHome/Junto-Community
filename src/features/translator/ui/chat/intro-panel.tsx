@@ -24,12 +24,15 @@ type CopyState = { kind: "idle" | "copied" | "manual"; count: number };
  *
  * It shows, always, the agreed "what will be sent" line and under it the six values exactly as
  * they would be sent (`Not in file` for a null), then the optional note, Write draft, and the
- * editable draft with Copy. There is no send button and no `mailto:`: the user copies the draft
+ * editable draft with Copy. Opened from "Use for intro draft" on a result card (TR-67), the contact
+ * name and title are the found person's, and a line above the list says who the draft is
+ * addressed to and where they were found (`addressedTo`). There is no send button and no `mailto:`: the user copies the draft
  * and sends it themselves.
  */
 export function IntroPanel({
   recordId,
   intro,
+  addressedTo = null,
   intent,
   session,
   aiNotice,
@@ -43,6 +46,8 @@ export function IntroPanel({
   recordId: string;
   /** From `pickIntroFields()`: exactly what the request will carry. */
   intro: IntroFields;
+  /** "Addressed to Dana Ruiz (found on ...)" when the intro uses a contact the search found (TR-67). */
+  addressedTo?: string | null;
   /** The confirmed brief's intent, sent with the request (not put in the note). */
   intent: BriefIntent;
   session: IntroDrafts;
@@ -110,6 +115,8 @@ export function IntroPanel({
             {TEXT.close}
           </button>
         </div>
+
+        {addressedTo && <p className="text-base font-semibold wrap-break-word text-navy">{addressedTo}</p>}
 
         <section className="flex flex-col gap-3 rounded-lg border border-sand bg-ivory p-4">
           <p className="font-semibold text-navy">{TEXT.whatIsSent}</p>

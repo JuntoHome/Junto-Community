@@ -7,6 +7,7 @@ import {
   initialDiscoveryState,
   nextToStart,
   postDiscover,
+  type SearchedBusiness,
   shouldWarnOnLeave,
   type ShownRow,
   type TickableRow,
@@ -24,9 +25,10 @@ import {
  *   number and its own `AbortController`. Stop, and unmounting (Start over, a new file, leaving),
  *   abort every request; nothing is dispatched after an abort, and the reducer drops any line for
  *   a request that isn't the one searching.
- * - **Leaving the page.** While a run is going or results exist (`shouldWarnOnLeave()`), the
- *   browser asks before leaving or reloading (`beforeunload`): the results were paid for and live
- *   only here. Downloading them in the Excel file (TR-67) will clear it.
+ * - **Leaving the page.** While a run is going or a result isn't in a downloaded Excel file
+ *   (`shouldWarnOnLeave()`), the browser asks before leaving or reloading (`beforeunload`): the
+ *   results were paid for and live only here. The Export step calls `downloaded()` with the
+ *   results the file was made from (TR-67), which clears it.
  */
 export function useDiscovery() {
   const [state, dispatch] = useReducer(discoveryReducer, initialDiscoveryState);
@@ -83,6 +85,8 @@ export function useDiscovery() {
     cancelConfirm: () => dispatch({ type: "cancel-confirm" }),
     /** Find contacts in the confirm box: queues the ticked rows; the effect above starts them. */
     confirm: (shown: readonly ShownRow[]) => dispatch({ type: "confirm", shown }),
+    /** The Excel file was downloaded, made from `searched` (TR-67): those results no longer warn on leaving. */
+    downloaded: (searched: Readonly<Record<string, SearchedBusiness>>) => dispatch({ type: "downloaded", searched }),
     /** Stop: aborts every request and ends the run. */
     stop: () => {
       for (const controller of controllers.current.values()) controller.abort();

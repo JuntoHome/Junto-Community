@@ -7,6 +7,7 @@ import type { ExportSource } from "../export/criteria-rows";
 import { type CriteriaForm, EMPTY_CRITERIA_FORM } from "../criteria/from-form";
 import type { SearchBrief } from "../criteria/schema";
 import { briefToFormState } from "../criteria/to-form";
+import { type SearchedBusiness, searchedBusinesses } from "../discovery";
 import type { WorkbookFileInput } from "../import/check-file";
 import { describeMapping } from "../import/describe-mapping";
 import type { GatedWorkbook } from "../import/file-gate";
@@ -31,6 +32,9 @@ import { StartOver } from "./start-over";
 import { StepIndicator } from "./step-indicator";
 import { isStepAvailable, STEPS, type StepId, UPLOAD_HERO } from "./steps";
 import { UploadStep } from "./upload-step";
+
+/** No business searched: Find contacts is off or wasn't used. */
+const NOTHING_SEARCHED: Readonly<Record<string, SearchedBusiness>> = Object.freeze({});
 
 /**
  * A workbook that passed every check: the gated file and bytes, plus what the import made of
@@ -129,6 +133,12 @@ export function TranslatorWizard({
   // Find contacts (TR-66): the ticked businesses and each one's result, by Record ID. Here, so Start
   // over and a new file clear them, and abort any request, through the remount. Never stored or logged.
   const discovery = useDiscovery();
+  // What Find contacts found (TR-67), for the Excel file's contact columns and Contacts sheet.
+  const discoveryState = discovery.state;
+  const searched = useMemo(
+    () => (discoveryEnabled ? searchedBusinesses(discoveryState) : NOTHING_SEARCHED),
+    [discoveryEnabled, discoveryState],
+  );
   // Counts workbook attempts, so a slow check can't override a newer choice.
   const attempt = useRef(0);
 
@@ -448,6 +458,8 @@ export function TranslatorWizard({
               source={source}
               briefOrigin={briefOrigin}
               introDrafts={introDrafts.drafts}
+              searched={searched}
+              onDownloaded={discovery.downloaded}
             />
           ) : (
             <p className="text-base text-muted">This step isn’t built yet.</p>

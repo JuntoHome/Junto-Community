@@ -6,7 +6,18 @@ import { buttonClasses } from "@/components/ui/button";
 import { inputClasses } from "@/components/ui/form";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
-import { canUseAi, diffBriefs, explainChange, type FileSummary, type IntroFields, limitNotice, REVISE_TEXT, SESSION_LIMIT_TEXT } from "../ai";
+import {
+  canUseAi,
+  diffBriefs,
+  explainChange,
+  type FileSummary,
+  type IntroFields,
+  INTRO_PANEL_TEXT,
+  limitNotice,
+  pickIntroFields,
+  REVISE_TEXT,
+  SESSION_LIMIT_TEXT,
+} from "../ai";
 import type { CriteriaForm } from "../criteria/from-form";
 import type { SearchBrief } from "../criteria/schema";
 import {
@@ -231,12 +242,26 @@ export function ResultsStep({
   }, [results]);
 
   // The business whose intro panel is open (TR-49), and the button that opened it, for focus to return to.
-  const [introOpen, setIntroOpen] = useState<{ recordId: string; intro: IntroFields; opener: HTMLButtonElement } | null>(null);
+  // `addressedTo` is set when the intro uses a contact the search found (TR-67).
+  const [introOpen, setIntroOpen] = useState<{
+    recordId: string;
+    intro: IntroFields;
+    opener: HTMLButtonElement;
+    addressedTo: string | null;
+  } | null>(null);
   const atAiLimit = !canUseAi(aiBudget.used);
   const limitMessageId = "translator-ai-limit";
   const introControls: IntroControls | undefined = introDrafts
     ? {
-        onDraft: (recordId, picked, opener) => setIntroOpen({ recordId, intro: picked.intro, opener }),
+        onDraft: (recordId, picked, opener) => setIntroOpen({ recordId, intro: picked.intro, opener, addressedTo: null }),
+        // The same six fields, with the found person's name and role in place of the row's (TR-67).
+        onUseContact: (row, contact, opener) => {
+          const picked = pickIntroFields(row, { name: contact.name, role: contact.role });
+          if (!picked.ok) return;
+          const { contactName } = picked.intro;
+          const addressedTo = contactName === null ? null : INTRO_PANEL_TEXT.addressedTo(contactName, contact.foundOn);
+          setIntroOpen({ recordId: row.record.normalized.recordId, intro: picked.intro, opener, addressedTo });
+        },
         limitMessageId: atAiLimit ? limitMessageId : null,
       }
     : undefined;
@@ -633,6 +658,7 @@ export function ResultsStep({
           key={introOpen.recordId}
           recordId={introOpen.recordId}
           intro={introOpen.intro}
+          addressedTo={introOpen.addressedTo}
           intent={results.brief.intent}
           session={introDrafts}
           aiNotice={limitNotice(aiBudget.used)}

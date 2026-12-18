@@ -342,6 +342,7 @@ describe("formula-like text in the export", () => {
       now: NOW,
       origin: { briefSource: "form", editedAfterAi: false, firstAiRequest: null, aiRulesVersion: "1.0" },
       introDrafts: {},
+      searched: {},
     });
   });
 

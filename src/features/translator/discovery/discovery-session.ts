@@ -16,6 +16,9 @@
  *   can be ticked while a run is going. Each request has its own `requestId`: a line for another
  *   request, or for a business no longer searching, is ignored. A logout, the switch turned off or
  *   the rate limit stops the rest of the queue with the same reason. Stop ends the run.
+ * - **Leaving the page.** While a run is going, or a result isn't in the last Excel file
+ *   downloaded (TR-67), leaving the page asks first. The download (`downloaded`) records exactly
+ *   the results the file was made from, so one that came in while it was being made still warns.
  * Privacy: the request is `buildDiscoverRequest(row)`, exactly `{ business }` with the six fields
  * of `pickDiscoveryFields()`, built when the row is ticked; nothing else is ever sent, and nothing
  * for a row the user didn't tick and confirm. The state lives in React only: never stored, logged
@@ -26,8 +29,26 @@ import { type DiscoverySource, FIELDS_TEXT, pickDiscoveryFields } from "./fields
 import { DISCOVERY_LIMITS } from "./limits";
 import type { DiscoveryProgress, PostDiscoverResult } from "./post-discover";
 import type { DiscoverRequest } from "./request-schema";
-import { EVIDENCE_LABEL_WORDS, RESEARCH_STAGE_WORDS, ROUTE_SCOPE_WORDS, ROUTE_TYPE_WORDS, ROUTE_VALUE_KINDS } from "./schema";
-import type { ContactRoute, DiscoveryInput, ResearchStage, ResultEnvelope } from "./types";
+import {
+  EVIDENCE_LABEL_WORDS,
+  PATHWAY_STATUS_WORDS,
+  RESEARCH_STAGE_WORDS,
+  ROUTE_SCOPE_WORDS,
+  ROUTE_TYPE_WORDS,
+  ROUTE_VALUE_KINDS,
+  TARGET_STATUS_WORDS,
+} from "./schema";
+import type {
+  ContactRoute,
+  DiscoveryInput,
+  EvidenceLabel,
+  PathwayStatus,
+  ResearchStage,
+  ResultEnvelope,
+  RouteScope,
+  RouteType,
+  TargetStatus,
+} from "./types";
 
 const { run, cost } = DISCOVERY_LIMITS;
 
@@ -122,8 +143,13 @@ export const DISCOVERY_TEXT = Object.freeze({
     copy: "Copy",
     copied: "Copied",
     copyManually: "Press Ctrl+C (or Cmd+C) to copy.",
-    /** Shown only when the Results step wires it (TR-67). */
+    /** On a named person's route, when the AI is on (TR-67). */
     useForIntro: "Use for intro draft",
+    /** "found on the company's website: saguaro.example/contact" */
+    foundOnOwnSite: (page: string) => `found on the company's website: ${page}`,
+    /** "found on another website: bizdirectory.example/saguaro" */
+    foundOnOtherSite: (page: string) => `found on another website: ${page}`,
+    foundBySearch: "found by the contact search",
   },
 
   /** "Desert Fab Co: contact found" */
@@ -161,6 +187,8 @@ export type DiscoveryState = {
   notice: string | null;
   /** What the live region says; `count` makes the same words be announced again. */
   announcement: { text: string; count: number };
+  /** The results in the last Excel file downloaded (TR-67), by record ID. */
+  saved: Readonly<Record<string, ResultEnvelope>>;
 };
 
 export type DiscoveryAction =
@@ -174,6 +202,8 @@ export type DiscoveryAction =
   | { type: "done"; recordId: string; requestId: number; result: ResultEnvelope }
   | { type: "failed"; recordId: string; requestId: number; message: string; stopRun: boolean }
   | { type: "stop" }
+  /** The Excel file was downloaded (TR-67), made from these results (`searchedBusinesses()`). */
+  | { type: "downloaded"; searched: Readonly<Record<string, SearchedBusiness>> }
   | { type: "reset" };
 
 export const initialDiscoveryState: DiscoveryState = Object.freeze({
@@ -183,6 +213,7 @@ export const initialDiscoveryState: DiscoveryState = Object.freeze({
   runOrder: Object.freeze([]),
   notice: null,
   announcement: Object.freeze({ text: "", count: 0 }),
+  saved: Object.freeze({}),
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -356,6 +387,12 @@ export function discoveryReducer(state: DiscoveryState, action: DiscoveryAction)
           runs[id] = { status: "failed", company: companyOf(entry), message: DISCOVERY_TEXT.failure.stopped };
       }
       return { ...state, runs, announcement: announce(state, DISCOVERY_TEXT.stoppedAnnouncement) };
+    }
+
+    case "downloaded": {
+      const saved: Record<string, ResultEnvelope> = {};
+      for (const [id, { result }] of Object.entries(action.searched)) saved[id] = result;
+      return { ...state, saved };
     }
 
     case "reset":
@@ -533,14 +570,85 @@ export function usesTestDomains(items: readonly { business: DiscoveryInput }[]):
   return items.some(({ business }) => business.website !== null && isTestHost(new URL(business.website).hostname));
 }
 
-/** True while leaving the page would lose something paid for: a run going, or a result. */
+/**
+ * True while leaving the page would lose something paid for: a run going, or a result that isn't
+ * in the last Excel file downloaded (TR-67).
+ */
 export function shouldWarnOnLeave(state: DiscoveryState): boolean {
-  return isRunning(state) || Object.values(state.runs).some((entry) => entry.status === "done");
+  return isRunning(state) || Object.entries(state.runs).some(([id, entry]) => entry.status === "done" && state.saved[id] !== entry.result);
+}
+
+/** One searched business, as the Excel file gets it (TR-67): its company and its result. */
+export type SearchedBusiness = { company: string; result: ResultEnvelope };
+
+/** Every business with a result, by record ID: what the Excel file's contact columns and Contacts sheet are made from. */
+export function searchedBusinesses(state: DiscoveryState): Readonly<Record<string, SearchedBusiness>> {
+  const searched: Record<string, SearchedBusiness> = {};
+  for (const [id, entry] of Object.entries(state.runs)) {
+    if (entry.status === "done") searched[id] = { company: entry.company, result: entry.result };
+  }
+  return searched;
 }
 
 // ---------------------------------------------------------------------------------------------
 // The result card
 // ---------------------------------------------------------------------------------------------
+
+/** A result's machine values in the words the card and the Excel file show, in sentence case. */
+export const RESULT_WORDS = Object.freeze({
+  /** "Not established after the full search" */
+  targetStatus: (status: TargetStatus) => sentence(TARGET_STATUS_WORDS[status]),
+  /** "Qualified email lead only" */
+  pathwayStatus: (status: PathwayStatus) => sentence(PATHWAY_STATUS_WORDS[status]),
+  /** "Branch inbox" */
+  routeType: (type: RouteType) => sentence(ROUTE_TYPE_WORDS[type]),
+  /** "Local" */
+  scope: (scope: RouteScope) => sentence(ROUTE_SCOPE_WORDS[scope]),
+  /** "Officially published" */
+  evidenceLabel: (label: EvidenceLabel) => sentence(EVIDENCE_LABEL_WORDS[label]),
+});
+
+/** Where a route was found: its first source page, its title, and its date (or when we read it). */
+export type RouteSource = { url: string; title: string | null; date: string; firstParty: boolean };
+
+/** The first page that shows `route`, or null when the result has no such page. */
+export function routeSource(route: ContactRoute, result: ResultEnvelope): RouteSource | null {
+  const evidence = result.evidence.find((item) => item.evidenceId === route.evidenceIds[0]);
+  if (evidence === undefined) return null;
+  return {
+    url: evidence.url,
+    title: evidence.sourceTitle,
+    date: evidence.publishedDate === "unknown" ? DISCOVERY_TEXT.card.readOn(evidence.accessedAt.slice(0, 10)) : evidence.publishedDate,
+    firstParty: evidence.party === "first",
+  };
+}
+
+/** "saguaro.example/contact": a page's address without `https://`, the query or a lone `/`. */
+function pageText(url: string): string {
+  const { host, pathname } = new URL(url);
+  return pathname === "/" ? host : `${host}${pathname}`;
+}
+
+/**
+ * A named person the intro draft can be addressed to (TR-67): their name and role, and where
+ * they were found, for the intro panel's "Addressed to" line. Never their email.
+ */
+export type IntroContact = { name: string; role: string | null; foundOn: string };
+
+/**
+ * The person on `route`, when an intro can be addressed to them: an accepted named-person route
+ * (the person in the row, or another named person), never a lead, and never an inbox, form, page
+ * or phone, which can't be addressed by name. Null otherwise.
+ */
+export function introContactOf(route: ContactRoute, result: ResultEnvelope): IntroContact | null {
+  const named = route.routeType === "intended_named" || route.routeType === "alternative_named";
+  if (!named || route.recipientName === null || result.leadIds.includes(route.routeId)) return null;
+  const source = routeSource(route, result);
+  const { card } = DISCOVERY_TEXT;
+  const foundOn =
+    source === null ? card.foundBySearch : (source.firstParty ? card.foundOnOwnSite : card.foundOnOtherSite)(pageText(source.url));
+  return { name: route.recipientName, role: route.recipientRole, foundOn };
+}
 
 /** One contact route, as the card shows it. Every value is plain text, never a link. */
 export type RouteView = {
@@ -561,6 +669,8 @@ export type RouteView = {
   source: { url: string; date: string } | null;
   dateNote: string | null;
   nextAction: string;
+  /** The named person an intro can be addressed to (TR-67), or null (an inbox, a form, a lead). */
+  introContact: IntroContact | null;
 };
 
 export type ResultCardView = {
@@ -581,26 +691,20 @@ export type ResultCardView = {
 };
 
 function routeView(route: ContactRoute, result: ResultEnvelope): RouteView {
-  const evidence = result.evidence.find((item) => item.evidenceId === route.evidenceIds[0]);
+  const source = routeSource(route, result);
   const recipient = [route.recipientName, route.recipientRole].filter((part) => part !== null).join(", ");
   return {
     routeId: route.routeId,
-    type: sentence(ROUTE_TYPE_WORDS[route.routeType]),
+    type: RESULT_WORDS.routeType(route.routeType),
     value: route.value,
     copyLabel: ROUTE_VALUE_KINDS[route.routeType] === "email" ? DISCOVERY_TEXT.card.copyEmail : DISCOVERY_TEXT.card.copy,
     recipient: recipient === "" ? null : recipient,
     scope: DISCOVERY_TEXT.card.scope(ROUTE_SCOPE_WORDS[route.scope]),
-    label: sentence(EVIDENCE_LABEL_WORDS[route.evidenceLabel]),
-    source:
-      evidence === undefined
-        ? null
-        : {
-            url: evidence.url,
-            date:
-              evidence.publishedDate === "unknown" ? DISCOVERY_TEXT.card.readOn(evidence.accessedAt.slice(0, 10)) : evidence.publishedDate,
-          },
+    label: RESULT_WORDS.evidenceLabel(route.evidenceLabel),
+    source: source === null ? null : { url: source.url, date: source.date },
     dateNote: route.dateNote,
     nextAction: route.nextAction,
+    introContact: introContactOf(route, result),
   };
 }
 

@@ -102,7 +102,9 @@ src/
     ui/discovery/             (TR-66) React only: use-discovery.ts (the thin hook),
                               find-contacts-bar.tsx, confirm-dialog.tsx, discovery-status.tsx,
                               result-card.tsx. The tick boxes are in ui/results-table.tsx
-    export/                   (existing) TR-67 adds the contact columns and the contacts sheet
+    export/                   (existing) TR-67 added the contact columns (shortlist-rows.ts) and
+                              contacts-rows.ts, the Contacts sheet; workbook.ts lays out Contacts
+                              and Intro drafts with one addTableSheet()
     __fixtures__/             (existing) TR-59 adds the fake web: fake-web.ts, a fake web search
                               and fake pages, and web/, the 14 worlds (see section 13)
     __tests__/

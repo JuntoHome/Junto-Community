@@ -16,6 +16,8 @@ We also send what you type, as typed, the AI's replies and your criteria once th
 
 For the one business you choose: its company name, industry, city, state, contact name and contact title, whether you want customers or partners, or employers, and your note if you write one. Nothing else from any row. Emails, phone numbers and websites in the draft become "[contact details]". You copy it; the tool never sends emails.
 
+**Using a contact the search found.** On a contact search result you can click "Use for intro draft" on a named person the search found. Then the contact name and title sent are that person's name and role, instead of the ones in your file. No new details are sent: still the same six, and never the person's email or any other way to reach them. The panel says who the draft is addressed to and where they were found.
+
 ## Finding contacts
 
 **Draft until TR-69.** This part describes contact discovery, which is being built. It stays a draft until the real test on staging (TR-69) checks every sentence.
@@ -30,7 +32,7 @@ For the one business you choose: its company name, industry, city, state, contac
 
 **No guessed emails.** An email is shown as found only when it appears, exactly, on the page it came from. The tool never builds addresses like first.last@ and never tests mailboxes.
 
-**Nothing stored.** The results stay on your screen and in your Excel download. JCA keeps no record of the businesses, searches, pages or results, and each request asks OpenAI not to store it. Start over or closing the page clears everything.
+**Nothing stored.** The results stay on your screen and in your Excel download (a Contacts sheet with every route and lead found, and three contact columns on the Shortlist sheet). JCA keeps no record of the businesses, searches, pages or results, and each request asks OpenAI not to store it. Start over or closing the page clears everything.
 
 **Nothing sent to the business.** The tool never emails or contacts anyone. You copy the contact and send from your own email.
 
@@ -42,7 +44,7 @@ Through JCA's own server to the AI provider, OpenAI. Only signed-in JCA admins c
 
 ## What JCA keeps
 
-Nothing: no database, nothing saved in your browser, no record of what was sent; errors are recorded as a short code, never content. Start over or closing the page clears everything. Your Excel download holds your intro drafts and, if you used the AI's criteria, your first request (up to 300 characters).
+Nothing: no database, nothing saved in your browser, no record of what was sent; errors are recorded as a short code, never content. Start over or closing the page clears everything. Your Excel download holds your intro drafts, the contacts found if you searched for any, and, if you used the AI's criteria, your first request (up to 300 characters).
 
 ## The AI provider
 
