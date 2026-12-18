@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { buttonClasses } from "@/components/ui/button";
-import { DISCOVERY_TEXT, type ResultCardView, type RouteView } from "../../discovery";
+import { DISCOVERY_TEXT, type IntroContact, type ResultCardView, type RouteView } from "../../discovery";
 import { DiscoveryStatus } from "./discovery-status";
 
 const TEXT = DISCOVERY_TEXT.card;
@@ -48,10 +48,22 @@ function CopyButton({ value, label, valueId }: { value: string; label: string; v
 }
 
 /**
- * One route: its value (plain text, never a link), who or what it reaches, its label and its
- * source page (plain text too, so it can be selected and copied), and what to do with it.
+ * "Use for intro draft" on a named person's route (TR-67): opens the intro panel for the business,
+ * addressed to that person. Given only when the AI is on. At the session's AI limit it is
+ * disabled, described by the limit message the Results step shows once.
  */
-function Route({ route, badge }: { route: RouteView; badge?: string }) {
+export type UseForIntro = {
+  onUse: (contact: IntroContact, opener: HTMLButtonElement) => void;
+  /** The id of the AI limit message when the limit is reached, or null. */
+  disabledBy: string | null;
+};
+
+/**
+ * One route: its value (plain text, never a link), who or what it reaches, its label and its
+ * source page (plain text too, so it can be selected and copied), and what to do with it. A named
+ * person's route also has "Use for intro draft", when the card is given `intro`.
+ */
+function Route({ route, badge, intro }: { route: RouteView; badge?: string; intro?: UseForIntro }) {
   const valueId = useId();
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
@@ -86,8 +98,30 @@ function Route({ route, badge }: { route: RouteView; badge?: string }) {
       </p>
       {route.dateNote && <p className="text-[15px] text-muted">{route.dateNote}</p>}
       <p className="text-[15px] text-ink">{route.nextAction}</p>
-      <CopyButton value={route.value} label={route.copyLabel} valueId={valueId} />
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <CopyButton value={route.value} label={route.copyLabel} valueId={valueId} />
+        {intro && route.introContact && <UseForIntroButton contact={route.introContact} intro={intro} />}
+      </div>
     </div>
+  );
+}
+
+function UseForIntroButton({ contact, intro }: { contact: IntroContact; intro: UseForIntro }) {
+  const classes = buttonClasses("navy", "sm", "cursor-pointer px-4");
+  const label = (
+    <>
+      {TEXT.useForIntro}
+      <span className="sr-only">: {contact.name}</span>
+    </>
+  );
+  return intro.disabledBy ? (
+    <button type="button" disabled aria-describedby={intro.disabledBy} className={classes}>
+      {label}
+    </button>
+  ) : (
+    <button type="button" onClick={(event) => intro.onUse(contact, event.currentTarget)} className={classes}>
+      {label}
+    </button>
   );
 }
 
@@ -98,17 +132,10 @@ function Route({ route, badge }: { route: RouteView; badge?: string }) {
  * listed apart, marked "Lead, not verified". Every value is plain text, never a link (README, "No
  * links in results"). Render only: everything comes from `resultCardView()`.
  *
- * `onUseForIntro` shows "Use for intro draft" on an email route; TR-67 passes it.
+ * With `intro` (the AI is on, TR-67), each named person's route that isn't a lead has "Use for
+ * intro draft" (`introContactOf()`): never an inbox, a form, a phone or a lead.
  */
-export function ResultCard({
-  company,
-  view,
-  onUseForIntro,
-}: {
-  company: string;
-  view: ResultCardView;
-  onUseForIntro?: (route: RouteView) => void;
-}) {
+export function ResultCard({ company, view, intro }: { company: string; view: ResultCardView; intro?: UseForIntro }) {
   const headingId = useId();
   const { primary } = view;
   return (
@@ -125,14 +152,7 @@ export function ResultCard({
       {primary && (
         <div className="flex flex-col gap-2">
           {view.kind === "next-best" && <h5 className="font-semibold text-navy">{TEXT.nextBestRoute}</h5>}
-          <Route route={primary} />
-          {onUseForIntro && (
-            <div>
-              <button type="button" onClick={() => onUseForIntro(primary)} className={buttonClasses("navy", "sm", "cursor-pointer px-4")}>
-                {TEXT.useForIntro}
-              </button>
-            </div>
-          )}
+          <Route route={primary} intro={intro} />
         </div>
       )}
 
@@ -147,7 +167,7 @@ export function ResultCard({
           <ul className="flex flex-col gap-4">
             {view.others.map((route) => (
               <li key={route.routeId}>
-                <Route route={route} />
+                <Route route={route} intro={intro} />
               </li>
             ))}
           </ul>

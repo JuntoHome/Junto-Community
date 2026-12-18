@@ -1,3 +1,4 @@
+import { RESULT_WORDS, ROUTE_VALUE_KINDS, type SearchedBusiness } from "../discovery";
 import type { MappingRow } from "../import/describe-mapping";
 import type { Executive } from "../import/fields";
 import type { Text } from "../normalize/types";
@@ -12,6 +13,10 @@ import { MISSING_SEPARATOR, missingFields } from "../ranking/missing";
  * The sheet is exactly `rankResult.shortlist`, so it has the same rows, order, scores, reasons
  * and Missing values as the screen, and its length is the counts summary's "exported" figure.
  * Omitted rows aren't on it: the Criteria sheet (TR-26) lists them with the overrides.
+ *
+ * The last three columns (TR-67) are what Find contacts found for the row, and stay empty for a
+ * row that wasn't searched: the person's status, the person on the route to use first, and that
+ * route's email. The Contacts sheet (`contacts-rows.ts`) has every route and lead.
  *
  * Pure and deterministic: no React, no I/O, no logging.
  */
@@ -44,6 +49,9 @@ export const SHORTLIST_COLUMNS = [
   { key: "reasons", header: "Reasons", kind: "text" },
   { key: "missing", header: "Missing", kind: "text" },
   { key: "override", header: "Override", kind: "text" },
+  { key: "contactStatus", header: "Contact status", kind: "text" },
+  { key: "foundContact", header: "Found contact", kind: "text" },
+  { key: "foundEmail", header: "Found email", kind: "text" },
 ] as const satisfies readonly { key: string; header: string; kind: CellKind }[];
 
 export type ShortlistColumn = (typeof SHORTLIST_COLUMNS)[number];
@@ -73,7 +81,23 @@ function executiveText({ name, title }: Executive): string | null {
   return name === null ? `(${title})` : `${name} (${title})`;
 }
 
-function rowCells(row: ShortlistRow, mapping: readonly MappingRow[]): Record<ShortlistColumnKey, CellValue> {
+/** The three Find contacts columns (TR-67) for one searched business. */
+function foundCells({ result }: SearchedBusiness): Pick<Record<ShortlistColumnKey, CellValue>, "contactStatus" | "foundContact" | "foundEmail"> {
+  const primary = result.routes.find((route) => route.routeId === result.primaryRouteId);
+  return {
+    contactStatus: RESULT_WORDS.targetStatus(result.targetStatus),
+    foundContact: primary ? executiveText({ name: primary.recipientName, title: primary.recipientRole }) : null,
+    foundEmail: primary && ROUTE_VALUE_KINDS[primary.routeType] === "email" ? primary.value : null,
+  };
+}
+
+const NOT_SEARCHED = { contactStatus: null, foundContact: null, foundEmail: null } as const;
+
+function rowCells(
+  row: ShortlistRow,
+  mapping: readonly MappingRow[],
+  searched: SearchedBusiness | undefined,
+): Record<ShortlistColumnKey, CellValue> {
   const { record } = row;
   const r = record.normalized;
   return {
@@ -102,18 +126,25 @@ function rowCells(row: ShortlistRow, mapping: readonly MappingRow[]): Record<Sho
     reasons: row.reasonText,
     missing: joined(missingFields(r, mapping), MISSING_SEPARATOR),
     override: row.override === "pinned" ? OVERRIDE_TEXT.pinned : null,
+    ...(searched ? foundCells(searched) : NOT_SEARCHED),
   };
 }
 
 /**
  * The Shortlist sheet's columns and rows for one ranking run. `mapping` is `describeMapping()`
  * for the loaded file, for the Missing column (the same `missingFields()` as the screen).
+ * `searched` is Find contacts' results by Record ID (`searchedBusinesses()`, TR-67); a row with
+ * none leaves the three contact columns empty.
  */
-export function shortlistTable(rankResult: RankResult, mapping: readonly MappingRow[]): ShortlistTable {
+export function shortlistTable(
+  rankResult: RankResult,
+  mapping: readonly MappingRow[],
+  searched: Readonly<Record<string, SearchedBusiness>> = {},
+): ShortlistTable {
   return {
     columns: SHORTLIST_COLUMNS,
     rows: rankResult.shortlist.map((row) => {
-      const cells = rowCells(row, mapping);
+      const cells = rowCells(row, mapping, searched[row.record.normalized.recordId]);
       return SHORTLIST_COLUMNS.map(({ key }) => cells[key]);
     }),
   };

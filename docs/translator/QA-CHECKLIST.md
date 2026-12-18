@@ -212,6 +212,25 @@ Runs on staging, a branch preview or your own machine with discovery on (`OPENAI
 | 14.15 | At 1280 px wide, run the fit check from README's [Results table](README.md#results-table) with a result card open | `true`: the table fits its box |
 | 14.16 | With `TRANSLATOR_DISCOVERY=off` (restart the server), run section 3 | No tick boxes, no Find contacts, no statuses: the Results step is as before. The chat still works |
 
+## 15. Phase 3: intro with a found contact, and contacts in the Excel file
+
+Runs like section 14, with the AI on too. Background: [README.md](README.md#excel-with-contacts), [Sheet `Contacts`](README.md#sheet-contacts) and [The intro panel](README.md#the-intro-panel).
+
+| # | Do | Expected |
+|---|---|---|
+| 15.1 | Run Find contacts on 3 rows of the Reference Solutions sample; open each result | "Use for intro draft" shows only on a named person's route (a person in your list, or another named person), never on an inbox, a form, a phone or a lead |
+| 15.2 | Click "Use for intro draft" on a found person | The intro panel opens for that business. Above the six values: "Addressed to <name> (found on the company's website: <page>)" (or "found on another website"). Contact name and Contact title show the found person's name and role |
+| 15.3 | Write draft. In DevTools, Network, open the request to `/api/translator/ai` | The body is only `kind`, `intro` with exactly the six fields (the found name and role), `intent`, and `goal` if you wrote a note. No email, phone or website anywhere |
+| 15.4 | Press Esc | The panel closes; focus is back on "Use for intro draft" |
+| 15.5 | With the AI at its session limit (or the AI off) | At the limit the button is disabled; with the AI off it isn't shown. Find contacts still works |
+| 15.6 | Continue to export | "What's in the file" lists Contacts with its row count; "The contacts found are included on the Contacts sheet." is under Download Excel |
+| 15.7 | Download Excel and open it in Excel and in Google Sheets | Sheets in order: Shortlist, Criteria, Contacts, Intro drafts (if you kept a draft). Shortlist ends with Contact status, Found contact, Found email: filled for the searched rows, empty for the rest |
+| 15.8 | Look at the Contacts sheet | Row 1 the synthetic note, row 2 blank, a bold frozen header on row 3: Rank, Record ID, Company, Kind, Route type, Value, Person, Role, Scope, Evidence label, Source URL, Source title, Source date, Target status, Pathway status, Why, Searches used, Pages read. One row per route and lead in rank order; a business with nothing found has one "Nothing found" row. Rank and the two counts are numbers; no cell is a formula |
+| 15.9 | Back on Results, reload the page | No "leave this page" warning, and the bar no longer says "Contacts found here are lost..." |
+| 15.10 | Search one more business, then reload | The warning is back until you download again |
+| 15.11 | Take a screenshot of the Shortlist sheet's contact columns and of the Contacts sheet | For the PR |
+
+
 ## Reporting bugs
 
 Open one GitHub issue per bug, in milestone "Data Axle Translator Phase 1", with:

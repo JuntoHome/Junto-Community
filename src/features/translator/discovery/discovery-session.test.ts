@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createDiscoverHarness } from "../__fixtures__/discover-harness";
-import { loadWebWorld } from "../__fixtures__/fake-web";
+import { worldResult } from "../__fixtures__/discover-harness";
 import { fullRsRecord } from "../__fixtures__/rs-row";
 import type { NormalizedRecord, Text } from "../normalize/types";
 import {
@@ -15,12 +14,16 @@ import {
   discoverOutcome,
   findContactsBar,
   initialDiscoveryState,
+  introContactOf,
   isRunning,
   nextToStart,
+  RESULT_WORDS,
   resultCardView,
   resultKind,
+  routeSource,
   rowDiscovery,
   runSummary,
+  searchedBusinesses,
   shouldWarnOnLeave,
   type ShownRow,
   statusView,
@@ -51,12 +54,7 @@ const confirmed = (...rows: TickableRow[]) =>
   reduce(initialDiscoveryState, ...tick(...rows), { type: "open-confirm", shown: SHOWN }, { type: "confirm", shown: SHOWN });
 
 /** The result envelope the real route gives for a fake-web world. */
-async function resultFor(name: string): Promise<ResultEnvelope> {
-  const world = loadWebWorld(name);
-  const { lines } = await createDiscoverHarness(world).discover(world.business);
-  const line = lines.find((l) => (l as { type: string }).type === "result") as { result: ResultEnvelope };
-  return line.result;
-}
+const resultFor = worldResult;
 
 describe("ticking", () => {
   it("toggling ticks and unticks a row", () => {
@@ -380,6 +378,67 @@ describe("what the screen shows", () => {
     expect(findContactsBar(state, SHOWN).leaveWarning).toBe(DISCOVERY_TEXT.leaveWarning);
   });
 
+  it("downloading the Excel file clears the warning, and a later result brings it back (TR-67)", async () => {
+    const result = await resultFor("t02-general-inbox");
+    const finish = (state: DiscoveryState, id: string, requestId: number) =>
+      reduce(state, { type: "start", recordId: id, requestId }, { type: "done", recordId: id, requestId, result: { ...result } });
+    const download = (state: DiscoveryState) => reduce(state, { type: "downloaded", searched: searchedBusinesses(state) });
+
+    let state = finish(confirmed(ROWS[0], ROWS[1]), "SYN-0001", 1);
+    // A run still going: downloading doesn't clear the warning.
+    state = download(state);
+    expect(shouldWarnOnLeave(state)).toBe(true);
+    // SYN-0002 finishes after that download: it isn't in the file.
+    state = finish(state, "SYN-0002", 2);
+    expect(shouldWarnOnLeave(state)).toBe(true);
+    state = download(state);
+    expect(shouldWarnOnLeave(state)).toBe(false);
+    expect(findContactsBar(state, SHOWN).leaveWarning).toBeNull();
+    // The results are kept; only the warning goes.
+    expect(Object.keys(searchedBusinesses(state))).toEqual(["SYN-0001", "SYN-0002"]);
+    expect(shouldWarnOnLeave(download(state))).toBe(false);
+    // A business searched again gets a new result: not in the file, so it warns again.
+    state = reduce(state, ...tick(ROWS[0]), { type: "open-confirm", shown: SHOWN }, { type: "confirm", shown: SHOWN });
+    state = finish(state, "SYN-0001", 3);
+    expect(shouldWarnOnLeave(state)).toBe(true);
+  });
+
+  it("a result that came in while the file was being made still warns", async () => {
+    const result = await resultFor("t02-general-inbox");
+    let state = reduce(
+      confirmed(ROWS[0], ROWS[1]),
+      { type: "start", recordId: "SYN-0001", requestId: 1 },
+      { type: "start", recordId: "SYN-0002", requestId: 2 },
+      { type: "done", recordId: "SYN-0001", requestId: 1, result },
+    );
+    // The file is made from this snapshot...
+    const snapshot = searchedBusinesses(state);
+    // ...and SYN-0002 finishes before the download is recorded.
+    state = reduce(state, { type: "done", recordId: "SYN-0002", requestId: 2, result: { ...result } });
+    state = reduce(state, { type: "downloaded", searched: snapshot });
+    expect(shouldWarnOnLeave(state)).toBe(true);
+  });
+
+  it("a failed search alone doesn't warn, and isn't one of the searched businesses", () => {
+    const state = reduce(
+      confirmed(ROWS[0]),
+      { type: "start", recordId: "SYN-0001", requestId: 1 },
+      { type: "failed", recordId: "SYN-0001", requestId: 1, message: "x", stopRun: false },
+    );
+    expect(shouldWarnOnLeave(state)).toBe(false);
+    expect(searchedBusinesses(state)).toEqual({});
+  });
+
+  it("searchedBusinesses gives each result with the company it was searched for", async () => {
+    const result = await resultFor("t01-official-email");
+    const state = reduce(
+      confirmed(ROWS[0]),
+      { type: "start", recordId: "SYN-0001", requestId: 1 },
+      { type: "done", recordId: "SYN-0001", requestId: 1, result },
+    );
+    expect(searchedBusinesses(state)).toEqual({ "SYN-0001": { company: "Synthetic Fixture Co 1", result } });
+  });
+
   it("every failure kind gets a message, and only the shared ones stop the queue", () => {
     const kinds = ["session-expired", "unavailable", "rate-limited", "bad-request", "server-error", "bad-reply", "network"] as const;
     const outcomes = kinds.map((kind) => discoverOutcome({ kind, error: null }));
@@ -391,5 +450,86 @@ describe("what the screen shows", () => {
 
   it("no em-dashes in any of the screen's words", () => {
     expect(readFileSync(new URL("./discovery-session.ts", import.meta.url), "utf8")).not.toMatch(/\u2014/);
+  });
+});
+
+describe("the contact an intro can use (TR-67)", () => {
+  const routeOf = (result: ResultEnvelope, id: string) => {
+    const route = result.routes.find((r) => r.routeId === id);
+    if (!route) throw new Error(`no ${id}`);
+    return route;
+  };
+
+  it("the person in the row, found on the company's own page: name, role and where, never the email", async () => {
+    const result = await resultFor("t01-official-email");
+    const contact = introContactOf(routeOf(result, "route-1"), result);
+    expect(contact).toEqual({
+      name: "Dana Ruiz",
+      role: "Owner",
+      foundOn: "found on the company's website: saguaro-metal.example/contact",
+    });
+    expect(JSON.stringify(contact)).not.toContain("@");
+    expect(resultCardView(result, "Dana Ruiz").primary?.introContact).toEqual(contact);
+  });
+
+  it("another named person can be chosen", async () => {
+    const result = await resultFor("t05-alternate-manager");
+    expect(introContactOf(routeOf(result, "route-1"), result)).toMatchObject({ name: "Ray Kim", role: "Practice Manager" });
+  });
+
+  it("an inbox can't be addressed by name", async () => {
+    const found = await resultFor("t01-official-email");
+    expect(introContactOf(routeOf(found, "route-2"), found)).toBeNull();
+    const chain = await resultFor("t06-chain-branch");
+    for (const route of chain.routes) expect(introContactOf(route, chain)).toBeNull();
+    expect(resultCardView(chain, null).others.every((route) => route.introContact === null)).toBe(true);
+  });
+
+  it("a lead is never chosen, even a named person's", async () => {
+    for (const world of ["t07-historical-listings", "t13-conflicting-role"]) {
+      const result = await resultFor(world);
+      for (const id of result.leadIds) expect(introContactOf(routeOf(result, id), result)).toBeNull();
+      expect(resultCardView(result, null).leads.every((lead) => lead.introContact === null)).toBe(true);
+    }
+  });
+
+  it("a named route with no name, or found on another website, says so", async () => {
+    const result = await resultFor("t01-official-email");
+    const route = routeOf(result, "route-1");
+    expect(introContactOf({ ...route, recipientName: null }, result)).toBeNull();
+    const elsewhere: ResultEnvelope = {
+      ...result,
+      evidence: result.evidence.map((item) => ({ ...item, party: "third", url: "https://bizlist.example/az/saguaro?ref=1" })),
+    };
+    expect(introContactOf(route, elsewhere)?.foundOn).toBe("found on another website: bizlist.example/az/saguaro");
+    const home: ResultEnvelope = {
+      ...result,
+      evidence: result.evidence.map((item) => ({ ...item, url: "https://saguaro-metal.example/" })),
+    };
+    expect(introContactOf(route, home)?.foundOn).toBe("found on the company's website: saguaro-metal.example");
+  });
+});
+
+describe("routeSource and RESULT_WORDS", () => {
+  it("the first page of a route, with its title, and the read date when the page has none", async () => {
+    const result = await resultFor("t01-official-email");
+    const evidence = result.evidence[0];
+    expect(routeSource(result.routes[0], result)).toEqual({
+      url: "https://saguaro-metal.example/contact",
+      title: "Contact",
+      date: `Read ${evidence.accessedAt.slice(0, 10)}`,
+      firstParty: true,
+    });
+    const dated: ResultEnvelope = { ...result, evidence: result.evidence.map((item) => ({ ...item, publishedDate: "2026-03-01" })) };
+    expect(routeSource(result.routes[0], dated)?.date).toBe("2026-03-01");
+    expect(routeSource({ ...result.routes[0], evidenceIds: ["missing"] }, result)).toBeNull();
+  });
+
+  it("gives the words in sentence case", () => {
+    expect(RESULT_WORDS.targetStatus("not_established")).toBe("Not established after the full search");
+    expect(RESULT_WORDS.pathwayStatus("qualified_lead_only")).toBe("Qualified email lead only");
+    expect(RESULT_WORDS.routeType("branch")).toBe("Branch inbox");
+    expect(RESULT_WORDS.scope("local")).toBe("Local");
+    expect(RESULT_WORDS.evidenceLabel("officially_published")).toBe("Officially published");
   });
 });

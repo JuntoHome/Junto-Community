@@ -5,10 +5,12 @@ import { buttonClasses } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
 import { type IntroDraft, PROMPT_VERSION } from "../ai";
+import type { SearchedBusiness } from "../discovery";
+import { contactsTable } from "../export/contacts-rows";
 import type { ExportSource } from "../export/criteria-rows";
 import { shortlistFileName, XLSX_MIME_TYPE } from "../export/file-name";
 import { introDraftsTable } from "../export/intro-drafts-rows";
-import { CRITERIA_SHEET_NAME, INTRO_DRAFTS_SHEET_NAME, SHORTLIST_SHEET_NAME } from "../export/labels";
+import { CONTACTS_SHEET_NAME, CRITERIA_SHEET_NAME, INTRO_DRAFTS_SHEET_NAME, SHORTLIST_SHEET_NAME } from "../export/labels";
 import { type ShortlistColumnKey, type ShortlistTable, shortlistTable } from "../export/shortlist-rows";
 import type { MappingRow } from "../import/describe-mapping";
 import type { RankResult } from "../ranking";
@@ -27,6 +29,7 @@ const TEXT = {
   preparing: "Preparing your file...",
   failed: "The file couldn't be created. Try again.",
   draftsIncluded: "Your intro drafts are included on a separate sheet.",
+  contactsIncluded: "The contacts found are included on the Contacts sheet.",
   done: "Your file was created. Look in your browser's downloads.",
   insideHeading: "What's in the file",
   sheets: {
@@ -34,6 +37,8 @@ const TEXT = {
       `${rows} ${rows === 1 ? "business" : "businesses"} in rank order, with ${columns} columns: contact details, score, reasons and what is missing.`,
     criteria: "How the list was made: your criteria, the counts, your pins and omits, and the source file.",
     drafts: (count: number) => `${count} ${count === 1 ? "draft" : "drafts"}, as you left ${count === 1 ? "it" : "them"}.`,
+    contacts: (businesses: number, rows: number) =>
+      `${rows} ${rows === 1 ? "row" : "rows"} for ${businesses} searched ${businesses === 1 ? "business" : "businesses"}: every route and lead found, with its source, label and statuses.`,
   },
   previewHeading: "First rows of the shortlist",
   more: (count: number) => `and ${count.toLocaleString("en-US")} more`,
@@ -76,6 +81,11 @@ function saveFile(bytes: ArrayBuffer, fileName: string) {
  * the button: the sheets, and the first rows from the same `shortlistTable()` the file is made from. The
  * synthetic note sits next to the button, and in the file (TR-28).
  *
+ * With Find contacts results (`searched`, TR-67), the Shortlist sheet's last three columns say what
+ * was found for each searched row, and a Contacts sheet lists every route and lead. Once the file is
+ * saved, `onDownloaded` gets the very results it was made from, which clears the leave-page warning
+ * for them.
+ *
  * Nothing is sent anywhere: the file is made from `results` in memory and handed to the browser
  * as a download. The uploaded workbook is never changed. A failure shows a message and logs only
  * the code `export-failed`, never the error, because it could quote row data.
@@ -90,6 +100,8 @@ export function ExportStep({
   source,
   briefOrigin,
   introDrafts,
+  searched,
+  onDownloaded,
 }: {
   results: RankResult;
   /** `describeMapping()` for the loaded file, for the Missing column. */
@@ -101,6 +113,10 @@ export function ExportStep({
   briefOrigin: BriefOrigin;
   /** The intro drafts by Record ID (TR-49), for the Intro drafts sheet. */
   introDrafts: Readonly<Record<string, IntroDraft>>;
+  /** Find contacts' results by Record ID (TR-67), for the contact columns and the Contacts sheet. */
+  searched: Readonly<Record<string, SearchedBusiness>>;
+  /** The file was saved, made from `searched` (TR-67). */
+  onDownloaded: (searched: Readonly<Record<string, SearchedBusiness>>) => void;
 }) {
   const [state, setState] = useState<"idle" | "preparing" | "failed" | "done">("idle");
   // The button is disabled while the file is built, which takes focus away from it, so focus
@@ -121,8 +137,10 @@ export function ExportStep({
       const { buildWorkbook } = await import("../export/workbook");
       const now = new Date();
       const origin = { ...briefOrigin, aiRulesVersion: PROMPT_VERSION };
-      const bytes = await buildWorkbook(results, mapping, { counts, source, now, origin, introDrafts });
+      const bytes = await buildWorkbook(results, mapping, { counts, source, now, origin, introDrafts, searched });
       saveFile(bytes, shortlistFileName(now));
+      // The results this file was made from; any that came in meanwhile still warn on leaving.
+      onDownloaded(searched);
       setState("done");
     } catch {
       // Only the code: the error could quote cell data.
@@ -133,11 +151,13 @@ export function ExportStep({
 
   const preparing = state === "preparing";
   // The very tables the file is made from, so what is shown here is what is in it.
-  const table = useMemo(() => shortlistTable(results, mapping), [results, mapping]);
+  const table = useMemo(() => shortlistTable(results, mapping, searched), [results, mapping, searched]);
+  const contacts = useMemo(() => contactsTable(searched, results), [searched, results]);
   const drafts = useMemo(() => introDraftsTable(introDrafts, results), [introDrafts, results]);
   const sheets = [
     { name: SHORTLIST_SHEET_NAME, text: TEXT.sheets.shortlist(table.rows.length, table.columns.length) },
     { name: CRITERIA_SHEET_NAME, text: TEXT.sheets.criteria },
+    ...(contacts ? [{ name: CONTACTS_SHEET_NAME, text: TEXT.sheets.contacts(Object.keys(searched).length, contacts.rows.length) }] : []),
     ...(drafts ? [{ name: INTRO_DRAFTS_SHEET_NAME, text: TEXT.sheets.drafts(drafts.rows.length) }] : []),
   ];
 
@@ -168,6 +188,7 @@ export function ExportStep({
         <p id="translator-export-note" className="text-[15px] text-muted">
           {TEXT.synthetic}
         </p>
+        {contacts && <p className="text-[15px] text-muted">{TEXT.contactsIncluded}</p>}
         {drafts && <p className="text-[15px] text-muted">{TEXT.draftsIncluded}</p>}
       </div>
 

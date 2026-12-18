@@ -3,17 +3,21 @@ import ExcelJS from "exceljs";
 import JSZip from "jszip";
 import { beforeAll, describe, expect, it } from "vitest";
 import { toArrayBuffer } from "../__fixtures__/build-workbook";
+import { worldResult } from "../__fixtures__/discover-harness";
 import { runPipeline } from "../__fixtures__/pipeline";
 import { SAMPLE_PATH } from "../__fixtures__/records";
 import { chatReducer, firstUserMessage, initialChatState, type IntroDraft, introReducer, initialIntroState, pickIntroFields, PROMPT_VERSION } from "../ai";
 import { BUSINESS_OWNER_BRIEF } from "../criteria/examples";
 import type { SearchBrief } from "../criteria/schema";
+import type { ResultEnvelope, SearchedBusiness } from "../discovery";
 import { confirmedFromAi, INITIAL_BRIEF_ORIGIN, savedInSummary, type BriefOrigin } from "../ui/brief-origin";
 import type { ExportBriefOrigin } from "./criteria-rows";
 import { SYNTHETIC_NOTE } from "./labels";
 import {
   assertNoFormulas,
   buildWorkbook,
+  CONTACTS_HEADER_ROW,
+  CONTACTS_SHEET_NAME,
   CRITERIA_SHEET_NAME,
   FORMULA_BLOCKED_MESSAGE,
   INTRO_DRAFTS_HEADER_ROW,
@@ -70,13 +74,16 @@ function writeDrafts(result: Pipeline, entries: { recordId: string; aiText: stri
   return { ...state.drafts };
 }
 
-async function exportFile(result: Pipeline, origin: ExportBriefOrigin, introDrafts: Drafts = {}) {
+type Searched = Record<string, SearchedBusiness>;
+
+async function exportFile(result: Pipeline, origin: ExportBriefOrigin, introDrafts: Drafts = {}, searched: Searched = {}) {
   const bytes = await buildWorkbook(result.rankResult, result.mapping, {
     counts: result.counts,
     source: SOURCE,
     now: NOW,
     origin,
     introDrafts,
+    searched,
   });
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(bytes);
@@ -299,6 +306,127 @@ describe("export with AI criteria and intro drafts (TR-52)", () => {
   });
 });
 
+describe("export with Find contacts results (TR-67)", () => {
+  let result: Pipeline;
+  let found: ResultEnvelope;
+  let nothing: ResultEnvelope;
+  beforeAll(async () => {
+    result = await runPipeline(toArrayBuffer(readFileSync(SAMPLE_PATH)), ROLE_CHANGE_BRIEF);
+    [found, nothing] = await Promise.all(["t01-official-email", "t12-limits-and-failures"].map(worldResult));
+  });
+
+  /** The Shortlist sheet's row for one record, as header to value. */
+  function shortlistRow(workbook: ExcelJS.Workbook, recordId: string) {
+    const sheet = workbook.getWorksheet(SHORTLIST_SHEET_NAME)!;
+    const headers = (sheet.getRow(3).values as unknown[]).slice(1);
+    let values: unknown[] | null = null;
+    sheet.eachRow((row) => {
+      if (row.getCell(2).value === recordId) values = (row.values as unknown[]).slice(1);
+    });
+    if (!values) throw new Error(`No row ${recordId}`);
+    const row = values as unknown[];
+    return Object.fromEntries(headers.map((header, i) => [header, row[i] ?? null]));
+  }
+
+  it("adds Contacts after Criteria and before Intro drafts, with its note, blank row and frozen bold header", async () => {
+    const drafts = writeDrafts(result, [{ recordId: "SYN-0006", aiText: "Hello." }]);
+    const { workbook } = await exportFile(result, FORM, drafts, { "SYN-0006": { company: "Synthetic Company 0006", result: found } });
+    expect(sheetNames(workbook)).toEqual([SHORTLIST_SHEET_NAME, CRITERIA_SHEET_NAME, CONTACTS_SHEET_NAME, INTRO_DRAFTS_SHEET_NAME]);
+
+    const sheet = workbook.getWorksheet(CONTACTS_SHEET_NAME)!;
+    expect(CONTACTS_SHEET_NAME).toBe("Contacts");
+    expect(sheet.getCell(1, 1).value).toBe(SYNTHETIC_NOTE);
+    expect(sheet.getCell(1, 1).font?.bold).toBe(true);
+    expect(sheet.getRow(2).cellCount).toBe(0);
+    expect(CONTACTS_HEADER_ROW).toBe(3);
+    expect((sheet.getRow(CONTACTS_HEADER_ROW).values as unknown[]).slice(1)).toEqual([
+      "Rank",
+      "Record ID",
+      "Company",
+      "Kind",
+      "Route type",
+      "Value",
+      "Person",
+      "Role",
+      "Scope",
+      "Evidence label",
+      "Source URL",
+      "Source title",
+      "Source date",
+      "Target status",
+      "Pathway status",
+      "Why",
+      "Searches used",
+      "Pages read",
+    ]);
+    expect(sheet.getRow(CONTACTS_HEADER_ROW).getCell(1).font?.bold).toBe(true);
+    expect(sheet.views[0]).toMatchObject({ state: "frozen", ySplit: CONTACTS_HEADER_ROW });
+
+    // Two routes for SYN-0006 (rank 1). Rank and the counts are numbers; every string is Text.
+    expect(sheet.rowCount).toBe(5);
+    expect([4, 5].map((r) => [sheet.getCell(r, 1).value, sheet.getCell(r, 4).value, sheet.getCell(r, 6).value])).toEqual([
+      [1, "Route", "dana@saguaro-metal.example"],
+      [1, "Route", "info@saguaro-metal.example"],
+    ]);
+    for (const column of [1, 17, 18]) expect(typeof sheet.getCell(4, column).value).toBe("number");
+    for (const column of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]) expect(sheet.getCell(4, column).numFmt).toBe("@");
+    // The inbox has no person: a truly empty cell.
+    expect(sheet.getCell(5, 7).value).toBeNull();
+    expect(sheet.getCell(4, 16).alignment?.wrapText).toBe(true);
+  });
+
+  it("no business searched: no Contacts sheet, and the three Shortlist columns are there but empty", async () => {
+    const { workbook } = await exportFile(result, FORM);
+    expect(sheetNames(workbook)).toEqual([SHORTLIST_SHEET_NAME, CRITERIA_SHEET_NAME]);
+    const headers = (workbook.getWorksheet(SHORTLIST_SHEET_NAME)!.getRow(3).values as unknown[]).slice(-3);
+    expect(headers).toEqual(["Contact status", "Found contact", "Found email"]);
+    expect(shortlistRow(workbook, "SYN-0006")).toMatchObject({ "Contact status": null, "Found contact": null, "Found email": null });
+  });
+
+  it("fills the three Shortlist columns for searched rows only", async () => {
+    const { workbook } = await exportFile(result, FORM, {}, {
+      "SYN-0006": { company: "Synthetic Company 0006", result: found },
+      "SYN-0001": { company: "Synthetic Company 0001", result: nothing },
+    });
+    expect(shortlistRow(workbook, "SYN-0006")).toMatchObject({
+      "Contact status": "Accepted",
+      "Found contact": "Dana Ruiz (Owner)",
+      "Found email": "dana@saguaro-metal.example",
+    });
+    expect(shortlistRow(workbook, "SYN-0001")).toMatchObject({
+      "Contact status": "Incomplete/access-limited",
+      "Found contact": null,
+      "Found email": null,
+    });
+    const unsearched = result.rankResult.shortlist[1].record.normalized.recordId;
+    expect(shortlistRow(workbook, unsearched)).toMatchObject({ "Contact status": null, "Found contact": null, "Found email": null });
+  });
+
+  it("a source title and a person starting with = stay text, and no sheet's XML has a formula", async () => {
+    const planted: ResultEnvelope = {
+      ...found,
+      explanation: "@cmd /c calc",
+      evidence: found.evidence.map((item) => ({ ...item, sourceTitle: '=HYPERLINK("http://example.invalid","click")' })),
+      routes: found.routes.map((route) => (route.routeId === "route-1" ? { ...route, recipientRole: "+SUM(1,1)" } : route)),
+    };
+    const { bytes, workbook } = await exportFile(result, FORM, {}, { "SYN-0006": { company: "=1+1", result: planted } });
+    const sheet = workbook.getWorksheet(CONTACTS_SHEET_NAME)!;
+    for (const [column, text] of [
+      [3, "=1+1"],
+      [8, "+SUM(1,1)"],
+      [12, '=HYPERLINK("http://example.invalid","click")'],
+      [16, "@cmd /c calc"],
+    ] as const) {
+      const cell = sheet.getCell(4, column);
+      expect(cell.value).toBe(text);
+      expect(cell.type).toBe(ExcelJS.ValueType.String);
+      expect(cell.numFmt).toBe("@");
+    }
+    expect(() => assertNoFormulas(workbook)).not.toThrow();
+    await expectNoFormulaXml(bytes, 3);
+  });
+});
+
 describe("assertNoFormulas and the Intro drafts sheet", () => {
   it("checks every sheet, so a formula planted on the third sheet blocks the export", () => {
     const workbook = new ExcelJS.Workbook();
@@ -307,6 +435,16 @@ describe("assertNoFormulas and the Intro drafts sheet", () => {
     drafts.getCell("D4").value = "=SUM(1,1)";
     expect(() => assertNoFormulas(workbook)).not.toThrow();
     drafts.getCell("D5").value = { formula: "SUM(1,1)", date1904: false };
+    expect(() => assertNoFormulas(workbook)).toThrow(FORMULA_BLOCKED_MESSAGE);
+  });
+
+  it("covers the Contacts sheet too: a formula planted there blocks the export (TR-67)", () => {
+    const workbook = new ExcelJS.Workbook();
+    for (const name of [SHORTLIST_SHEET_NAME, CRITERIA_SHEET_NAME]) workbook.addWorksheet(name).getCell("A1").value = "text";
+    const contacts = workbook.addWorksheet(CONTACTS_SHEET_NAME);
+    contacts.getCell("L4").value = "=HYPERLINK(1)";
+    expect(() => assertNoFormulas(workbook)).not.toThrow();
+    contacts.getCell("L5").value = { formula: "HYPERLINK(1)", date1904: false };
     expect(() => assertNoFormulas(workbook)).toThrow(FORMULA_BLOCKED_MESSAGE);
   });
 });

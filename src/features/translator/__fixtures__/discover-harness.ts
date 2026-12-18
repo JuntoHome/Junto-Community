@@ -1,7 +1,7 @@
 import type { FetchFn } from "../ai/post-ai";
 import { handleDiscoverRequest, type DiscoverRouteDeps } from "../discovery/handle-discover-request";
-import type { DiscoveryInput } from "../discovery/types";
-import { createFakeWeb, FAKE_WEB_NOW, type FakeWeb, type WebWorld } from "./fake-web";
+import type { DiscoveryInput, ResultEnvelope } from "../discovery/types";
+import { createFakeWeb, FAKE_WEB_NOW, type FakeWeb, loadWebWorld, type WebWorld } from "./fake-web";
 
 /**
  * The browser and the discovery route together, without a server (TR-65), so a test can follow a
@@ -119,4 +119,16 @@ export function createDiscoverHarness(world: WebWorld, overrides: Partial<Discov
     },
     discover,
   };
+}
+
+/**
+ * The result envelope the real route gives for the fake-web world `name` (`t01-official-email`),
+ * researched for the world's own business. For the screen's and the export's tests (TR-66, TR-67).
+ */
+export async function worldResult(name: string): Promise<ResultEnvelope> {
+  const world = loadWebWorld(name);
+  const { lines } = await createDiscoverHarness(world).discover(world.business);
+  const line = lines.find((l) => (l as { type: string }).type === "result") as { result: ResultEnvelope } | undefined;
+  if (!line) throw new Error(`No result for ${name}`);
+  return line.result;
 }

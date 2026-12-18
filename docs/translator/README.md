@@ -817,11 +817,12 @@ When the shortlist is empty, the Results step shows "No matches for these criter
 - The button builds the workbook ([Excel export](#excel-export)), wraps it in a `Blob` (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `XLSX_MIME_TYPE`), clicks a temporary `<a download>` with an object URL and revokes the URL a second later (Firefox can cancel a download whose URL is revoked straight away). The file name is `JCA_Shortlist_Synthetic_Demo_YYYY-MM-DD.xlsx`, using the local date.
 - Next to the button: `This file is a synthetic demonstration. All companies and people are fictional.`
 - When the user kept at least one intro draft (TR-49) with text in it, a line under the button says `Your intro drafts are included on a separate sheet.` ([Sheet `Intro drafts`](#sheet-intro-drafts)).
+- When Find contacts found anything (TR-67), a line says `The contacts found are included on the Contacts sheet.`, and "What's in the file" lists the [Contacts sheet](#sheet-contacts) with its row count. Once the file is saved, the leave-page warning is cleared for the results it was made from.
 - While it builds, the button is disabled and the step says `Preparing your file...`; focus goes back to the button afterwards. If it fails, the step shows a message ([Troubleshooting](#troubleshooting)) and the console gets only `[translator] export-failed`, never the error itself.
 
 ## Excel export
 
-The export builds an Excel file of the shortlist in the browser (TR-25), with a second sheet that records how the list was made (TR-26) and, when the user kept intro drafts, a third with those drafts (TR-52). Code: `shortlistTable(rankResult, mapping)` in `export/shortlist-rows.ts`, `criteriaTable({ rankResult, counts, source, now, origin })` in `export/criteria-rows.ts` and `introDraftsTable(drafts, rankResult)` in `export/intro-drafts-rows.ts` (all pure, no ExcelJS), `buildWorkbook(rankResult, mapping, { counts, source, now, origin, introDrafts })` in `export/workbook.ts`, `setTextCell()` in `export/cells.ts`, `assertNoFormulas()` in `export/workbook.ts` and `shortlistFileName()` in `export/file-name.ts`. `mapping` is [`describeMapping()`](#preview-step) for the loaded file; `source` (file name, layout label, sheet name and the allowlist SHA-256), `counts`, `origin` (the wizard's `BriefOrigin` plus `aiRulesVersion`, which is `PROMPT_VERSION` from `ai/instructions.ts`) and `introDrafts` (the drafts by Record ID) come from the wizard, `now` is the time of the click.
+The export builds an Excel file of the shortlist in the browser (TR-25), with a second sheet that records how the list was made (TR-26), when [Find contacts](#find-contacts) found anything a sheet with every contact route and lead (TR-67), and, when the user kept intro drafts, a last sheet with those drafts (TR-52). Code: `shortlistTable(rankResult, mapping, searched)` in `export/shortlist-rows.ts`, `criteriaTable({ rankResult, counts, source, now, origin })` in `export/criteria-rows.ts`, `contactsTable(searched, rankResult)` in `export/contacts-rows.ts` and `introDraftsTable(drafts, rankResult)` in `export/intro-drafts-rows.ts` (all pure, no ExcelJS), `buildWorkbook(rankResult, mapping, { counts, source, now, origin, introDrafts, searched })` in `export/workbook.ts`, `setTextCell()` in `export/cells.ts`, `assertNoFormulas()` in `export/workbook.ts` and `shortlistFileName()` in `export/file-name.ts`. `mapping` is [`describeMapping()`](#preview-step) for the loaded file; `source` (file name, layout label, sheet name and the allowlist SHA-256), `counts`, `origin` (the wizard's `BriefOrigin` plus `aiRulesVersion`, which is `PROMPT_VERSION` from `ai/instructions.ts`) `introDrafts` (the drafts by Record ID) and `searched` (Find contacts' results by Record ID, `searchedBusinesses()`, TR-67; `{}` when nothing was searched) come from the wizard, `now` is the time of the click. `export/` never imports the UI: the results are plain values, and the words come from `discovery/index.ts`.
 
 **Browser only.** No Server Action, no upload, no file on a server: the workbook is built from the `rank()` result in memory. ExcelJS is loaded with `await import()` on the first click, like the parser, so the first click also downloads that code from the site; after that a download makes no request. The uploaded workbook's bytes are never read or changed, so its hash still passes the [file gate](#file-gate) afterwards.
 
@@ -856,6 +857,11 @@ Exactly `rankResult.shortlist`, in the same order, so it has as many rows as the
 | Reasons | `reasonText` from [Match reasons](#match-reasons), unchanged | Text |
 | Missing | [`missingFields()`](#results-table) joined with `, `, the same as on screen | Text |
 | Override | `Pinned`, or empty | Text |
+| Contact status | What Find contacts found for the person in the row (TR-67): the target status in user words, `Accepted`, `Not established after the full search`, `Unresolved at the limit`, `Incomplete/access-limited` or `Not searched` | Text |
+| Found contact | The person on the route to use first (the result's primary route), as `Name (Role)`, the same format as Other executives. Empty when that route names no one (an inbox) | Text |
+| Found email | The primary route's email, when it is an email (a person's or an inbox). Empty for a form, a page or a phone, or no route | Text |
+
+The last three are empty for a row that wasn't searched (or whose search failed), and always present, even with Find contacts off. Every route and lead is on the [Contacts sheet](#sheet-contacts).
 
 - **Blanks stay blank.** A value the row doesn't have is left as a truly empty cell (`shortlistTable()` gives `null`): never `""`, `Unknown` or `None`. The same goes for an empty Duplicate IDs, Other executives, Missing or Override.
 - **Text and numbers.** Only Rank, Source row, Employees and Score are numbers. Everything else is stored as text with Excel's Text format (`@`), so a long IUSA Number or a phone number never becomes a number or scientific notation, even when the source cell was a number. Excel may mark a digits-only Record ID with a small "number stored as text" triangle; that is expected. The sheet has no ZIP column.
@@ -910,9 +916,38 @@ After a revision confirmed in the Results step's chat the sheet still says `AI c
 | Pin SYN-0496, omit SYN-0001 | Pinned `SYN-0496`; Omitted `1 record`, then `SYN-0001`, `Synthetic Company 0001, score 100`; counts add `1 omitted by you` and `59 more matches not shown (list size 40)` |
 | Business owner from the chat, first message `owners in Phoenix` | `Criteria set by` `AI chat`, `What you asked for` `owners in Phoenix`, `AI rules version` `2.0`. After a summary Save: `AI chat, then edited` |
 
+### Sheet `Contacts`
+
+After `Criteria`, and only when at least one business was searched with a result (TR-67). Everything [Find contacts](#find-contacts) found: one row per **route** and one per **lead**, for each searched business. `contactsTable(searched, rankResult)` in `export/contacts-rows.ts` returns `null` when nothing was searched, and then there is no sheet.
+
+| Column | Value | Cell |
+|---|---|---|
+| Rank | The business's `rank` in the shortlist being exported, or `Not in shortlist` | Number, or text |
+| Record ID | The Record ID | Text |
+| Company | The company the search was for | Text |
+| Kind | `Route` or `Lead`. `Nothing found` for a business searched with no route and no lead | Text |
+| Route type | `Named contact (the person in your list)`, `Another named contact`, `General inbox`, `Department inbox`, `Branch inbox`, `Corporate inbox`, `Contact form`, `Phone` or `Named contact page` | Text |
+| Value | The email, page address or phone number, plain text | Text |
+| Person, Role | The route's named person and role, empty for an inbox | Text |
+| Scope | `Local`, `Firm` or `Corporate` | Text |
+| Evidence label | `Officially published`, `Independently corroborated`, `Published, not fully corroborated`, `Historical` or `Conflicting/unresolved` | Text |
+| Source URL, Source title | The first page that shows the route, and its title (empty when the page has none) | Text |
+| Source date | The page's own date (`2026-03-01`), or `Read 2026-12-01`, the day we read it, when the page has none: the same as on the result card | Text |
+| Target status | The person in the row: as Contact status on Shortlist | Text |
+| Pathway status | How the business can be reached: `Accepted email`, `Qualified email lead only`, `Other appropriate route` or `None established` | Text |
+| Why | The result's explanation, as on the card | Text, wrapped |
+| Searches used, Pages read | What the research used for that business (the highest running count in its trace; 0 when nothing ran) | Number |
+
+- **Order.** The shortlist's order, then any searched business a later change took out of the shortlist (`Not in shortlist`, in Record ID order): they were paid for, so they are kept. Within a business: the route to use first, the other routes, then the leads, as on the card. Unsearched businesses, and searches that failed, have no rows.
+- **Nothing found.** A business searched with nothing found has one row: Kind `Nothing found`, the route columns empty, its statuses, why and counts filled.
+- **Layout**, as on Intro drafts: row 1 the synthetic note in bold, row 2 blank, the bold header on row 3, frozen at row 3, a filter over every row. Only Why wraps. Every text cell goes through `setTextCell()` (a source title starting with `=` stays text), and `assertNoFormulas()` checks this sheet like the others.
+- **Downloading clears the leave-page warning** for the results in the file ([Find contacts](#find-contacts)).
+
+**With the fake web worlds** (`export/contacts-rows.test.ts`): `t01` gives two `Route` rows (Dana Ruiz's email, then the general inbox), `Accepted` / `Accepted email`, 4 searches and 2 pages; `t07` one `Lead` row, `Published, not fully corroborated`; `t12` one `Nothing found` row, `Incomplete/access-limited` / `None established`, 16 searches and 4 pages.
+
 ### Sheet `Intro drafts`
 
-After `Criteria`, and only when the user kept at least one intro draft with text in it (TR-52). The drafts are the ones written in the [intro panel](#the-intro-panel) (TR-49) this session, by Record ID, with `draft` as the user last left it, their edits included. `introDraftsTable(drafts, rankResult)` returns `null` when there is nothing to export, and then there is no sheet.
+After `Contacts` (or `Criteria`), and only when the user kept at least one intro draft with text in it (TR-52). The drafts are the ones written in the [intro panel](#the-intro-panel) (TR-49) this session, by Record ID, with `draft` as the user last left it, their edits included. `introDraftsTable(drafts, rankResult)` returns `null` when there is nothing to export, and then there is no sheet.
 
 | Column | Value | Cell |
 |---|---|---|
@@ -928,7 +963,7 @@ After `Criteria`, and only when the user kept at least one intro draft with text
 
 **Never exported:** the AI's replies, the chat history (only `firstAiRequest`, on the Criteria sheet), the file summary, the user's intro note, and the AI's own draft text once the user has edited it.
 
-Tests (TR-52): `export/workbook.test.ts` (every case end to end from the sample, read back with ExcelJS and JSZip, the Shortlist sheet compared with the plain form export), `export/criteria-rows.test.ts`, `export/intro-drafts-rows.test.ts`, `ui/brief-origin.test.ts` and the `firstUserMessage` cases in `ai/chat-session.test.ts`.
+Tests (TR-52): `export/workbook.test.ts` (every case end to end from the sample, read back with ExcelJS and JSZip, the Shortlist sheet compared with the plain form export), `export/criteria-rows.test.ts`, `export/intro-drafts-rows.test.ts`, `ui/brief-origin.test.ts` and the `firstUserMessage` cases in `ai/chat-session.test.ts`. TR-67: `export/contacts-rows.test.ts` and the Find contacts cases in `export/workbook.test.ts` (the sheet order and layout, the three Shortlist columns filled and empty, a source title starting with `=` stored as text, a formula planted in the Contacts sheet blocking the export).
 
 ## Tests
 
@@ -1356,9 +1391,10 @@ After a chat change is confirmed on the Results step ([Changing criteria through
 
 For one business the user picks, the AI drafts a short first message (TR-48): a business introduction for `business_owner`, or an informational-interview request for `job_seeker`. The app only shows the draft (TR-49): it never sends anything to the business. The user copies it and sends it themselves. Code: `ai/intro.ts` (pure: `pickIntroFields()`, `introFieldsSchema`, `runIntroDraft()`, `INTRO_TEXT`) and `stripInventedContacts()` in `ai/guardrails.ts`. Tests: `ai/intro.test.ts`, `ai/guardrails.test.ts`, `ai/handle-request.test.ts`.
 
-- **Only six fields** (`IntroFields`, inferred from the strict `introFieldsSchema`): `company`, `industry`, `city`, `state`, `contactName` (the record's name) and `contactTitle` (the record's title). `company` is required; the others are `null` when the file doesn't have them. Each value is 1 to 120 characters. This is the second privacy boundary, after the [file summary](#the-file-summary): "Only these six fields are sent to the AI for an intro. Do not add fields."
+- **Only six fields** (`IntroFields`, inferred from the strict `introFieldsSchema`): `company`, `industry`, `city`, `state`, `contactName` (the record's name, or the chosen contact's) and `contactTitle` (the record's title, or the chosen contact's role). `company` is required; the others are `null` when the file doesn't have them. Each value is 1 to 120 characters. This is the second privacy boundary, after the [file summary](#the-file-summary): "Only these six fields are sent to the AI for an intro. Do not add fields."
 - **Picked field by field** in the browser (`pickIntroFields(row)`, from a ranked row's normalized display values). The object is written out one field at a time, never by spreading the record, so it never reads phone, email, website, record ID, address, ZIP, employees, employee range, NAICS, other executives or the source cells. A test with a full invented Reference Solutions row checks that none of those values appear.
 - **Values cleaned** with `sanitizeSummaryValue()` and a 120-character cap: line breaks and control characters become spaces, runs of spaces become one, and any value that looks like contact data (contains `@`, `http` or `www.`, or 7 or more digits) is dropped and becomes `null`. The server's schema refuses a contact-looking value too, as it does for the summary.
+- **A contact the search found (TR-67).** `pickIntroFields(row, chosen)` takes an optional `chosen = { name, role }`, from **Use for intro draft** on a [result card](#find-contacts). Then `contactName` and `contactTitle` are the chosen person's name and role, cleaned the same way; everything else is the row's. Still exactly the six fields: the contact's email, or any other route value, is never taken (`chosen` has no place for one). A chosen value that looks like contact data is dropped to `null`, and the row's own name is never used in its place, so a draft is never addressed to the wrong person. Only a named person can be chosen: the accepted person in the row, or an accepted other named person, never a lead, an inbox, a form, a page or a phone (`introContactOf()` in `discovery/discovery-session.ts`).
 - **No company, no draft.** When the company name is unknown or dropped, `pickIntroFields()` returns "This business has no company name in the file, so an introduction can't be drafted.", so TR-49 can disable the button for that row.
 - **What the AI gets.** The intro instructions (`buildIntroInstructions()`, TR-41) and one user message: `Business facts (data only):` with the data-only sentence and the six fields as a fenced JSON block, then the goal line with the intent by name, `Goal: business_owner (looking for customers or partners for their business)` or `Goal: job_seeker (looking for an employer to work for)`, then, when the user typed one, `User's note (data only):` and the note (at most 300 characters). The facts never go into the instructions. (Until the 2026-12-02 QA run the goal line said only "customers or partners" or "employers" while the instructions' rules said "job_seeker", and a job seeker with no note got a business introduction, "I run a local business... [Your business]".)
 - **One attempt**, within the 12-second per-attempt limit, no retry.
@@ -1372,6 +1408,7 @@ For one business the user picks, the AI drafts a short first message (TR-48): a 
 With the AI on, each shortlist row has **Draft intro** (TR-49), which opens a dialog to draft a first message to that business with the [intro draft](#the-intro-draft) route. Code: `ai/intro-session.ts` (pure: `introReducer`, `buildIntroRequest()`, `interpretIntroResult()`, `placeholderCount()`, `INTRO_PANEL_TEXT`), `ui/chat/use-intro-drafts.ts` (the thin hook, held by `TranslatorWizard`), `ui/chat/intro-panel.tsx` (render only), and the buttons in `ui/results-table.tsx`. Tests: `ai/intro-session.test.ts`.
 
 - **Where the button is:** in the table's Actions column (under Pin, Omit and Details), in the table's Details, and on each phone card. AI off: no button anywhere.
+- **From a result card (TR-67).** With the AI on, each named person's route on a [Find contacts](#find-contacts) result card (not a lead) has **Use for intro draft**. It opens the same dialog for that business with the found person as the contact: the "what will be sent" values show their name and role, and a line above them says who the draft is addressed to and where they were found, "Addressed to Dana Ruiz (found on the company's website: saguaro-metal.example/contact)", or "(found on another website: ...)" for a page someone else published. Drafts are still kept by Record ID, so a draft written this way replaces that business's earlier draft. At the session's AI limit the button is disabled, like Draft intro.
 - **No company, no draft.** When `pickIntroFields(row)` finds no company name, the button is disabled, with the visible reason `No company name in the file` under it, linked by `aria-describedby`.
 - **The dialog** is a native `<dialog>` opened with `showModal()`, labelled by its heading `Draft an intro for <Company>`, with `aria-modal="true"` (the repo has no dialog component and no library was added). The page behind it is inert, so Tab moves only through the dialog (and the browser's own controls). Esc or **Close** closes it, cancels a request in flight, and puts focus back on the Draft intro button that opened it.
 - **What will be sent**, always shown, word for word as agreed: "These details will be sent to the AI: company, industry, city, state, contact name and title. Nothing else from your file." Under it, the **actual values** that will be sent (Company, Industry, City, State, Contact name, Contact title; `Not in file` for a null), straight from `pickIntroFields()`.
@@ -1394,7 +1431,7 @@ Only two kinds of request may leave the browser, and only to our own server rout
 | Request | Sent | Never sent |
 |---|---|---|
 | Interview: `{ kind: "interview", summary, messages, currentBrief? }` (plan steps 4 and 5, and the change chat) | The **file summary**: the layout, the unique record count, the cities, states, industries and titles with counts (at most 100 each), the employee range and how many records have a size, and which lists were cut ([The file summary](#the-file-summary)). The **chat messages**: the opening line (the greeting on the Criteria step, which names the file's most common cities and industries from the summary, never the time; "Want to change something? Tell me." on the Results step), the user's messages (trimmed, at most 1,000 characters each) and the AI's replies, never the app's notes. The **current brief**, when there is one: the AI's last valid proposal, else the pending brief, on the Criteria step; always the confirmed brief on the Results step. Only the values the summary holds are sent: any other is left out of the AI's copy, with a note in the chat, and the route refuses a brief that breaks this (fix B; [The chat](#the-chat), [Changing criteria through chat](#changing-criteria-through-chat)). OpenAI gets the summary and the brief inside the instructions' data blocks, and the messages as the conversation | Company names, people (contacts or other executives), phones, emails, websites, record IDs, addresses, ZIP codes, NAICS text, any full row |
-| Intro: `{ kind: "intro", intro, intent, goal? }` (plan step 9) | The **six intro fields** of ONE business the user picked: company name, industry, city, state, contact name and contact title (`IntroFields`, [The intro draft](#the-intro-draft)). The **intent**, `business_owner` or `job_seeker`, which reaches the AI as the line `Goal: customers or partners` or `Goal: employers`. The user's **optional note** (`goal` in the request: at most 300 characters, trimmed, left out when blank). The contact name is a person's name sent to a third party: acceptable only while the data is synthetic, and to be reviewed before any real data | Every other row. For the chosen business: phone, email, website, record ID, address, ZIP, employees, employee range, NAICS, other executives |
+| Intro: `{ kind: "intro", intro, intent, goal? }` (plan step 9) | The **six intro fields** of ONE business the user picked: company name, industry, city, state, contact name and contact title (`IntroFields`, [The intro draft](#the-intro-draft)). With **Use for intro draft** (TR-67) the contact name and title are those of the named person the search found: the same six fields, never their email or any other route value. The **intent**, `business_owner` or `job_seeker`, which reaches the AI as the line `Goal: customers or partners` or `Goal: employers`. The user's **optional note** (`goal` in the request: at most 300 characters, trimmed, left out when blank). The contact name is a person's name sent to a third party: acceptable only while the data is synthetic, and to be reviewed before any real data | Every other row. For the chosen business: phone, email, website, record ID, address, ZIP, employees, employee range, NAICS, other executives |
 
 - **The plan PDF says the intro sends "one row".** The rule here is stricter and replaces that sentence: only the six fields in the table, never the whole row.
 - **The chat messages and the note are the user's own typed words.** They go to the AI as typed (only the ends trimmed), so they can contain whatever the user writes. The privacy promise covers the file, not what the user types.
@@ -2087,7 +2124,7 @@ stateDiagram-v2
 | Next best option | Not accepted, but a route was established (`primaryRouteId`) | "Your contact, Dana Ruiz: not found" (or that the list has no contact name), then the route: its type ("General inbox"), value, scope ("Local route", "Firm route", "Corporate route"), label, source and what it is for (the next action) |
 | Not found | No established route | The person as not found and the reason, the explanation, for example "Stopped at the search limit before every step ran, so this isn't proof that no email exists." |
 
-Every card also lists "Other ways in" (the other established routes) and, apart, **Leads**, each marked "Lead, not verified" with its own next action, then what the business cost. Each route has **Copy email** (an email) or **Copy** (a page or a phone number); without clipboard access the value is selected for Ctrl+C. **Use for intro draft** comes with TR-67 (the card shows it only when the Results step passes the handler).
+Every card also lists "Other ways in" (the other established routes) and, apart, **Leads**, each marked "Lead, not verified" with its own next action, then what the business cost. Each route has **Copy email** (an email) or **Copy** (a page or a phone number); without clipboard access the value is selected for Ctrl+C. With the AI on, each named person's route that isn't a lead also has **Use for intro draft** (TR-67), which opens the [intro panel](#the-intro-panel) addressed to that person.
 
 **No links.** As in the [results table](#results-table), every value is plain text, never a link: emails, the source page address (selectable, so it can be copied) and phone numbers.
 
@@ -2095,7 +2132,7 @@ Every card also lists "Other ways in" (the other established routes) and, apart,
 
 **The run's cost cap.** A business starts only when what the run spent, plus $0.30 for it and for each business still searching, stays within $3.00. Ten businesses at the $0.30 cap fit exactly, so in practice this never stops a run; if it ever did, the rest would show "Not searched: the run's cost limit ($3.00) was reached."
 
-**Leaving the page.** While a run is going or any contact result exists, leaving or reloading the page asks first (`beforeunload`; the browser shows its own words), because the results were paid for and live only in the page. The bar says "Contacts found here are lost if you leave or reload this page." Downloading them in the Excel file will clear the warning (TR-67). Links inside the app (the admin sidebar) don't trigger the browser's warning.
+**Leaving the page.** While a run is going, or a contact result isn't in an Excel file downloaded since it came in, leaving or reloading the page asks first (`beforeunload`; the browser shows its own words), because the results were paid for and live only in the page. The bar says "Contacts found here are lost if you leave or reload this page." **Download Excel** clears it (TR-67): the Export step tells the hook which results the file was made from (`downloaded`), so a result that came in while the file was being made, or a business searched again afterwards, still warns. Links inside the app (the admin sidebar) don't trigger the browser's warning.
 
 **Turned off.** With `discoveryEnabled()` false (no key, `TRANSLATOR_AI=off` or `TRANSLATOR_DISCOVERY=off`, read on the server and passed down as a boolean), there are no tick boxes, no bar and no statuses: the Results step is exactly as before.
 
@@ -2107,7 +2144,18 @@ Every card also lists "Other ways in" (the other established routes) and, apart,
 
 ### Excel with contacts
 
-Filled in by TR-67 (the contact columns and sheet, and the intro draft using the contact found).
+Built in TR-67. The Shortlist sheet's last three columns (`Contact status`, `Found contact`, `Found email`) and the [Contacts sheet](#sheet-contacts) carry what Find contacts found; see [Excel export](#excel-export). The intro draft can use a contact found: [The intro draft](#the-intro-draft) and [The intro panel](#the-intro-panel).
+
+```mermaid
+flowchart LR
+  C["Result card"] -->|Use for intro draft| I["Intro panel"]
+  I --> F["pickIntroFields(row, chosen contact)"]
+  F -->|"still 6 fields, never an email"| AI["/api/translator/ai"]
+  C --> X["Download Excel"]
+  X --> S1["Shortlist: 3 contact columns"]
+  X --> S2["Contacts: one row per route and lead"]
+  X -->|downloaded| W["leave-page warning cleared"]
+```
 
 ### Limits and cost
 
