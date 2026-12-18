@@ -25,6 +25,7 @@ import { ExportStep } from "./export-step";
 import { logTranslatorError } from "./log-error";
 import { PreviewStep } from "./preview-step";
 import { useIntroDrafts } from "./chat/use-intro-drafts";
+import { useDiscovery } from "./discovery/use-discovery";
 import { ResultsStep } from "./results-step";
 import { StartOver } from "./start-over";
 import { StepIndicator } from "./step-indicator";
@@ -55,6 +56,7 @@ function toFiles(input: WorkbookFileInput): readonly File[] {
  */
 export function TranslatorWizard({
   aiEnabled,
+  discoveryEnabled,
   simulateAiFailure,
   initialFiles,
   focusOnMount,
@@ -64,6 +66,8 @@ export function TranslatorWizard({
 }: {
   /** Chat with AI may run (`aiEnabled()` on the server page). Off: the form shows directly, as in Phase 1. */
   aiEnabled: boolean;
+  /** Find contacts may run (`discoveryEnabled()` on the server page, TR-66). Off: the Results step is as before. */
+  discoveryEnabled: boolean;
   /** TR-50 test mode (`?aiFail=1` where allowed): every chat message fails, without calling the route. */
   simulateAiFailure: boolean;
   /** Files chosen in the previous session, loaded as soon as this one starts. */
@@ -122,6 +126,9 @@ export function TranslatorWizard({
   // file clear them through the remount; the export has them on its Intro drafts sheet (TR-52).
   // Never stored or logged.
   const introDrafts = useIntroDrafts({ onUnavailable: turnAiOff, onSent: aiBudget.onSent, limitReached: !canUseAi(aiRequestCount) });
+  // Find contacts (TR-66): the ticked businesses and each one's result, by Record ID. Here, so Start
+  // over and a new file clear them, and abort any request, through the remount. Never stored or logged.
+  const discovery = useDiscovery();
   // Counts workbook attempts, so a slow check can't override a newer choice.
   const attempt = useRef(0);
 
@@ -393,6 +400,7 @@ export function TranslatorWizard({
               aiBudget={aiBudget}
               onAiUnavailable={turnAiOff}
               introDrafts={aiAvailable ? introDrafts : null}
+              discovery={discoveryEnabled ? discovery : null}
               layout={workbook.parsed.layout.id}
               onConfirmRevision={confirmAiBrief}
               onEditRevision={openCriteriaForm}

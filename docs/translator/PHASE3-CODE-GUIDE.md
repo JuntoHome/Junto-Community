@@ -2,7 +2,7 @@
 
 How to write the Translator's Phase 3 code (contact discovery). Every Phase 3 ticket follows this guide.
 
-- **Status:** written in TR-56, before any Phase 3 code. TR-58 built the first files of `discovery/` (the shapes, the six fields, the limits and the index), TR-60 the page fetcher and the page text reader, TR-61 the evidence check, and TR-62 the research steps, the research prompt, one research step and the web search call in `ai/client.ts`; nothing in the app uses them yet. Every file still marked "planned (TR-xx)" below is built by that ticket, which then brings its line here in line with the code.
+- **Status:** written in TR-56, before any Phase 3 code. TR-58 built the first files of `discovery/` (the shapes, the six fields, the limits and the index), TR-60 the page fetcher and the page text reader, TR-61 the evidence check, TR-62 the research steps, the research prompt, one research step and the web search call in `ai/client.ts`, TR-63 and TR-64 the research loop and the result, TR-65 the route, and TR-66 the Find contacts screen that calls it. Every file still marked "planned (TR-xx)" below is built by that ticket, which then brings its line here in line with the code.
 - **The map:** the roadmap, issue #134 ("Phase 3 roadmap: contact discovery (start here)"). It holds the journey, the research loop, the stop rules, the exact words for labels and statuses, and the ticket order. Where the roadmap and the approved plan (v4) differ, the roadmap wins.
 - **Rules:** the hard rules are in [../../CLAUDE.md](../../CLAUDE.md) and in the roadmap's section 7. What Phase 3 is and what it sends: [README.md](README.md#phase-3). In plain language: [AI-PRIVACY.md](AI-PRIVACY.md#finding-contacts).
 - **Shared patterns come from Phase 2.** One capability per file, pure logic, the thin route, the fake AI, the safety suite: [PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md). This guide says only what is new or different. When the two seem to disagree, ask before you build.
@@ -81,12 +81,15 @@ src/
                               DISCOVER_MAX_BODY_BYTES
       handle-discover-request.ts  (TR-65) The route's work: every check in order, then
                               research, streamed as NDJSON; DISCOVER_ROUTE_TEXT and its log codes
-      discovery-session.ts    planned (TR-66). The screen's rules: ticked businesses, the confirm
-                              box, progress, results by record ID
-      post-discover.ts        planned (TR-66). The one request to the route, read line by line and
-                              classified
-      index.ts                (TR-58, grows with each ticket) What the UI may import: types and
-                              pure helpers, never fetch-page.ts. index.test.ts checks its import graph
+      discovery-session.ts    (TR-66) The screen's rules: discoveryReducer (ticked businesses, the
+                              confirm box, each business's run by record ID), buildDiscoverRequest(),
+                              nextToStart(), the views (statuses, the bar, the result card) and
+                              DISCOVERY_TEXT
+      post-discover.ts        (TR-66) postDiscover(): the one request to the route, its NDJSON read
+                              line by line, every outcome classified (like ai/post-ai.ts)
+      index.ts                (TR-58, grows with each ticket) What the UI may import: types, pure
+                              helpers, the screen's rules and postDiscover(), never fetch-page.ts.
+                              index.test.ts checks its import graph
     ai/
       client.ts               (existing) Still the ONLY file that imports openai or reads
                               process.env. TR-62 added discoveryEnabled(), discoveryModel() and
@@ -96,8 +99,9 @@ src/
     import/
       allowlist.ts            (existing) The file gate's hashes. TR-69 adds the hash of the real
                               test contacts file, never the file
-    ui/discovery/             planned (TR-66). React only: tick boxes, Find contacts button,
-                              confirm box, progress, result cards
+    ui/discovery/             (TR-66) React only: use-discovery.ts (the thin hook),
+                              find-contacts-bar.tsx, confirm-dialog.tsx, discovery-status.tsx,
+                              result-card.tsx. The tick boxes are in ui/results-table.tsx
     export/                   (existing) TR-67 adds the contact columns and the contacts sheet
     __fixtures__/             (existing) TR-59 adds the fake web: fake-web.ts, a fake web search
                               and fake pages, and web/, the 14 worlds (see section 13)
@@ -385,9 +389,29 @@ export type DiscoverRouteDeps = {
 - **`runtime = "nodejs"`**, `dynamic = "force-dynamic"`, **`maxDuration = 150`**: the business's 120 s plus time to build, check and send the result. Vercel's documented maximum is 300 s or more with Fluid Compute; this project's plan and setting are still **Unverified** ([PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), question 11).
 - **Progress is streamed as NDJSON** (`application/x-ndjson`, `no-store`): one JSON object per line, checked by `discoverLineSchema` in `schema.ts`: `progress` ("step n of 6", from research's `onProgress`), then one `result` (the envelope, checked again before it is sent) or one `error` (`server_error` and a fixed message). The browser reads them in `post-discover.ts` (TR-66).
 - **One time limit per business.** The handler measures what named research used with `deps.now()` and gives the Next Best Option the rest, as `limits.timeMs`.
-- **One request per business.** The browser sends the ticked businesses one at a time, and keeps the run's limits (10 businesses, $3.00).
+- **One request per business.** The browser sends one request per ticked business, at most 3 at once (`DISCOVERY_LIMITS.run.businessesAtOnce`), and keeps the run's limits (10 businesses, $3.00) in `nextToStart()` (TR-66, [Rules pure, hook thin](#rules-pure-hook-thin-find-contacts)).
 - **Nothing kept on the server.** No database, no files, no cache, no memory of results between requests. A browser that goes away stops getting lines; research ends within its own limits.
 - **The harness:** `__fixtures__/discover-harness.ts` gives a `fetch` that sends each request to the real handler, with `Origin` set, on a fake-web world, and records every body and every streamed line. TR-66 and TR-68 test through it.
+
+### Rules pure, hook thin: Find contacts
+
+Built in TR-66, the same split as Phase 2's chat and intro panel ([PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md#rules-pure-hook-thin-the-chat-session-tr-44)): the rules in a pure reducer, tested in Node; a thin hook; components that only render and forward events.
+
+| Piece | File | Holds |
+|---|---|---|
+| Rules | `discovery/discovery-session.ts` (pure) | `DiscoveryState` (`ticked` by record ID with its request, `confirming`, `runs` by record ID, `runOrder`, `notice`, `announcement`), `discoveryReducer` (`toggle`, `clear-selection`, `open-confirm`, `cancel-confirm`, `confirm`, `start`, `progress`, `done`, `failed`, `stop`, `reset`), `buildDiscoverRequest()`, `nextToStart()`, `discoverOutcome()`, `isRunning()`, `shouldWarnOnLeave()`, the views (`findContactsBar()`, `rowDiscovery()`, `statusView()`, `confirmItems()`, `resultCardView()`, `resultKind()`, `runSummary()`, `usesTestDomains()`) and `DISCOVERY_TEXT` |
+| Request | `discovery/post-discover.ts` | `postDiscover(fetchFn, request, signal, onProgress)`: the NDJSON read line by line (lines split across chunks included), each line checked with `discoverLineSchema` (the result with `resultEnvelopeSchema` inside it), every outcome classified |
+| Wiring | `ui/discovery/use-discovery.ts` | `useReducer(discoveryReducer)`; an effect that starts `nextToStart()`'s business on every state change; one `AbortController` per request; abort on Stop and on unmount; the `beforeunload` listener while `shouldWarnOnLeave()` |
+| View | `ui/discovery/find-contacts-bar.tsx`, `confirm-dialog.tsx`, `discovery-status.tsx`, `result-card.tsx`, and the tick boxes in `ui/results-table.tsx` | Markup, focus, copy to clipboard. Every decision comes from the rules |
+
+- **The hook lives in `TranslatorWizard`,** like `useIntroDrafts()`, so Start over and a new file clear everything and abort every request through the remount. `ResultsStep` gets it only when `discoveryEnabled` (the admin page's boolean, from `discoveryEnabled()` in `ai/client.ts`) is true; otherwise it gets `null` and renders exactly as before.
+- **The rows as shown.** Every action that reads the ticks (`toggle`, `open-confirm`, `confirm`) carries the shortlist as shown (`ShownRow`: record ID and rank). The reducer drops ticks on rows no longer shown, so an omitted row is never sent, and queues in rank order.
+- **The request is built at tick time** by `buildDiscoverRequest(row)` (exactly `{ business: pickDiscoveryFields(row).fields }`) and kept in the state; `confirm` queues exactly those. No other code builds a discovery request in the browser.
+- **Stale lines.** The hook gives each request a new `requestId` (`start`). `progress`, `done` and `failed` carry it and are ignored unless that business is searching with that number, so a line after Stop, or for an older run of the same business, changes nothing. The hook also dispatches nothing after an abort.
+- **Parallel, within the run's budget.** `nextToStart()` returns the first queued business in rank order while fewer than `businessesAtOnce` are searching and the run's spending plus the cap of each business in flight and the new one stays within `cost.runCapUsd`. When a business finishes and nothing can start for the budget, the reducer marks the rest "not searched".
+- **Shared failures stop the queue.** `discoverOutcome()` sets `stopRun` for `session-expired`, `unavailable` and `rate-limited`; the reducer then marks every queued business failed with the same message.
+- **The UI imports discovery code only from `discovery/index.ts`.** `postDiscover()` reaches the network only through the `fetch` it is given, so `index.ts` still passes its import-graph test.
+- **Tests:** `discovery-session.test.ts` (the reducer and the views, on envelopes from the fake web) and `post-discover.test.ts` (the stream, every status, abort, and the harness test: 3 ticked rows send exactly 3 requests with only the six fields, the others nothing). If the hook's start loop changes, change `runAll()` in `post-discover.test.ts` to match.
 
 ## 10. On/off switch
 

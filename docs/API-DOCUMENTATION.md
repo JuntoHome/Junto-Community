@@ -146,7 +146,7 @@ await (await fetch("/api/translator/ai", {
 
 Contact discovery's one server route (Phase 3, TR-65). The browser sends the six fields of **one** business the admin ticked and confirmed; the route researches it on the web (named research, then the Next Best Option when needed) and streams progress, then the result. It keeps nothing between requests, stores nothing and logs no content. Files: [src/app/api/translator/discover/route.ts](../src/app/api/translator/discover/route.ts) (thin) and [src/features/translator/discovery/handle-discover-request.ts](../src/features/translator/discovery/handle-discover-request.ts) (the checks and the stream). Background: [translator/README.md](translator/README.md#the-discovery-route).
 
-**Status:** the route works end to end on the fake web in tests. The screen that calls it comes in TR-66.
+**Status:** the route works end to end on the fake web in tests. The Results step's Find contacts (TR-66) calls it through `postDiscover()` (`discovery/post-discover.ts`).
 
 **Access:** the same as `POST /api/translator/ai`: a logged-in JCA admin (`getAdmin()`), the session refreshed by `proxy.ts` (this path is in its `matcher`), same origin only, `Content-Type: application/json` only, `POST` only.
 
@@ -179,7 +179,7 @@ type DiscoveryInput = {                                // discoveryInputSchema i
 | Time per business | 120 seconds, both parts together | `DISCOVERY_LIMITS.time.businessTimeoutMs` |
 | Vercel function duration | 150 seconds: the 120 s plus time to build, check and send the result | `export const maxDuration = 150` in `route.ts` |
 
-The run cap ($3.00) and the 10 businesses per run are kept by the browser (TR-66): the route sees one business at a time and keeps nothing between requests.
+The run cap ($3.00) and the 10 businesses per run are kept by the browser (TR-66, at most 3 requests at once): the route sees one business per request and keeps nothing between requests.
 
 **Refused requests.** The checks run in this order; the first that fails answers with its status and **one error line as JSON** (`Content-Type: application/json`, `Cache-Control: no-store`), the same shape as the stream's error line:
 

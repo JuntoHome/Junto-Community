@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { AdminPage } from "@/components/admin/admin-page";
-import { aiEnabled, aiFailureSimulationAllowed } from "@/features/translator/ai/client";
+import { aiEnabled, aiFailureSimulationAllowed, discoveryEnabled } from "@/features/translator/ai/client";
 import { SimulationBanner } from "@/features/translator/ui/simulation-banner";
 import { SyntheticBanner } from "@/features/translator/ui/synthetic-banner";
 import { TranslatorSession } from "@/features/translator/ui/translator-session";
@@ -23,7 +23,7 @@ export default async function TranslatorPage({ searchParams }: { searchParams: P
         <SyntheticBanner />
         {simulateAiFailure && <SimulationBanner />}
         {/* Read on the server (only ai/client.ts reads the environment); the UI gets booleans. */}
-        <TranslatorSession aiEnabled={aiEnabled()} simulateAiFailure={simulateAiFailure} />
+        <TranslatorSession aiEnabled={aiEnabled()} discoveryEnabled={discoveryEnabled()} simulateAiFailure={simulateAiFailure} />
       </div>
     </AdminPage>
   );

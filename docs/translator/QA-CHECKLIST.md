@@ -189,6 +189,29 @@ Runs on staging or a branch preview with the AI on (`OPENAI_API_KEY` set). Backg
 | 13.10 | On Results, open Ask for a change and ask for a change that takes a drafted row out of the list (for example "only 1 row"), Confirm and rank, export again | `Criteria set by` `AI chat`, `What you asked for` still `owners in Phoenix`. The draft for the row that left is still on Intro drafts, with Rank `Not in shortlist`, after the ranked ones |
 | 13.11 | Start over and export again (form) | The drafts are gone: two sheets only |
 
+## 14. Phase 3: Find contacts screen
+
+Runs on staging, a branch preview or your own machine with discovery on (`OPENAI_API_KEY` set; `TRANSLATOR_AI` and `TRANSLATOR_DISCOVERY` not `off`). Each business searched costs up to $0.30: tick only what a check needs. Use the Reference Solutions sample (its websites are on `.example`, so nothing real is found; that's expected). Background: [README.md](README.md#find-contacts).
+
+| # | Do | Expected |
+|---|---|---|
+| 14.1 | Load the Reference Solutions sample, Continue, choose a goal, Continue, Confirm and rank | The shortlist has a tick box column first; above it "Find contacts (0)", disabled, with "Tick the businesses you want contacts for, then click Find contacts." |
+| 14.2 | With a screen reader, or in DevTools' Accessibility pane, check row 1's tick box | Its name is "Select Synthetic Co 001 for Find contacts" |
+| 14.3 | Tick 10 rows, then an 11th | The 11th stays unticked; "You can tick up to 10 businesses for one run. Untick one to choose another." Untick one: the message goes |
+| 14.4 | Clear ticks; tick 3 rows; Find contacts (3) | A dialog: "Find contacts for 3 businesses?", the line naming the six fields (company, city, state, website, contact name, contact title) and web searches, the cost line, the 3 businesses in rank order, and "The demo file's businesses are made up, so the web search won't find them." Focus is in the dialog |
+| 14.5 | Press Esc | The dialog closes; focus is on Find contacts (3); the ticks are kept |
+| 14.6 | Find contacts (3), then Find contacts in the dialog. In DevTools, Network, open the requests to `/api/translator/discover` | Exactly 3 requests, each body only `{"business":{...}}` with the six fields; no record ID, phone, email or address. Each row's status moves: "Queued", "Searching: step n of 6 (...)", then a result. The tick boxes are disabled while it runs, and Stop shows |
+| 14.7 | When all three finish | Each row shows "Contact found", "Next best option" or "Not found", with View result. The bar shows "About $0.xx for 3 businesses" and "Contacts found here are lost if you leave or reload this page." |
+| 14.8 | Open each result | The card for its kind: Contact found (person, email, label, source address and date, why), Next best option ("Your contact, ...: not found", then the route, its scope and what it is for), Not found (the reason). Leads, if any, are listed apart with "Lead, not verified". The source address is plain text, not a link. Copy email puts the address on the clipboard |
+| 14.9 | Reload the page | The browser asks before leaving. Cancel: everything is still there |
+| 14.10 | Tick 4 rows, Find contacts, confirm, and press Stop within a few seconds | Every row still running or queued shows "Couldn't search" with "You stopped the run before this business finished." (or "...was searched."); nothing else arrives later |
+| 14.11 | Start over, Clear everything | Back on Upload; no warning on reload afterwards |
+| 14.12 | Keyboard only: tick rows with Space, open Find contacts, confirm with Enter, open View result, Copy email | Everything can be reached and used; the focus outline is visible |
+| 14.13 | With a screen reader on, run one business | It says "Synthetic Co 001: contact found" (or the result) when the business finishes |
+| 14.14 | At 375 px wide (phone or DevTools) | Each card has a "Find contacts" tick box at the top, the status under the person and View result; the page doesn't scroll sideways |
+| 14.15 | At 1280 px wide, run the fit check from README's [Results table](README.md#results-table) with a result card open | `true`: the table fits its box |
+| 14.16 | With `TRANSLATOR_DISCOVERY=off` (restart the server), run section 3 | No tick boxes, no Find contacts, no statuses: the Results step is as before. The chat still works |
+
 ## Reporting bugs
 
 Open one GitHub issue per bug, in milestone "Data Axle Translator Phase 1", with:
@@ -220,6 +243,7 @@ Tested by <name> on Chrome <version>, Safari <version>, <phone and browser>.
 | 9 Reference Solutions layout | | n/a | n/a | |
 | 10 Session, privacy, refresh | | n/a | n/a | |
 | 11 Phone and accessibility | | n/a | | |
+| 14 Phase 3: Find contacts screen | | | | |
 
 Bugs opened: #<n>, #<n> (or "none").
 Skipped and why: ...

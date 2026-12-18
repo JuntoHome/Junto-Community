@@ -1,0 +1,70 @@
+"use client";
+
+import { type Ref, useId } from "react";
+import { buttonClasses } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
+import { cn } from "@/lib/cn";
+import { DISCOVERY_TEXT, type FindContactsBar as Bar } from "../../discovery";
+
+/**
+ * Find contacts (TR-66): the button with the count of ticked businesses, Clear ticks, Stop while a
+ * run is going, and the run's cost once it has finished. Render only: every value comes from
+ * `findContactsBar()`.
+ *
+ * The button is `aria-disabled`, not `disabled`, so it keeps focus when the confirm box closes
+ * and gives it back; its reason (nothing ticked, the cap, a run going) is visible text linked
+ * with `aria-describedby`.
+ */
+export function FindContactsBar({
+  bar,
+  buttonRef,
+  onFind,
+  onClear,
+  onStop,
+}: {
+  bar: Bar;
+  /** The Find contacts button, for focus to come back to after the confirm box. */
+  buttonRef: Ref<HTMLButtonElement>;
+  onFind: () => void;
+  onClear: () => void;
+  onStop: () => void;
+}) {
+  const reasonId = useId();
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl border border-sand bg-ivory p-3 sm:p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          ref={buttonRef}
+          type="button"
+          onClick={() => {
+            if (!bar.disabled) onFind();
+          }}
+          aria-disabled={bar.disabled || undefined}
+          aria-describedby={bar.reason ? reasonId : undefined}
+          className={buttonClasses("navy", "sm", cn("cursor-pointer px-4", bar.disabled && "cursor-not-allowed opacity-60"))}
+        >
+          <Icon name="users" size={16} className="shrink-0" />
+          {bar.label}
+        </button>
+        {bar.count > 0 && !bar.running && (
+          <button type="button" onClick={onClear} className={buttonClasses("outline", "sm", "cursor-pointer px-4")}>
+            {DISCOVERY_TEXT.clearTicks}
+          </button>
+        )}
+        {bar.running && (
+          <button type="button" onClick={onStop} className={buttonClasses("outline", "sm", "cursor-pointer px-4")}>
+            <Icon name="close" size={14} className="shrink-0" />
+            {DISCOVERY_TEXT.stop}
+          </button>
+        )}
+      </div>
+      {bar.reason && (
+        <p id={reasonId} className="text-[15px] text-slate">
+          {bar.reason}
+        </p>
+      )}
+      {bar.summary && <p className="text-[15px] font-semibold text-navy">{bar.summary}</p>}
+      {bar.leaveWarning && <p className="text-[15px] text-slate">{bar.leaveWarning}</p>}
+    </div>
+  );
+}
