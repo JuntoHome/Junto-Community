@@ -18,7 +18,7 @@ The developer guide for the Data Axle Translator. This file owns every Translato
 12. [Expected results](#expected-results)
 13. [How to add a new input format](#how-to-add-a-new-input-format)
 14. [Phase 2](#phase-2): [Overview](#overview), [Flow](#flow), [What is sent to the AI](#what-is-sent-to-the-ai), [Limits and failures](#limits-and-failures), [Run locally](#run-locally), [Simulate a failure](#simulate-a-failure), [Tests for the AI path](#tests-for-the-ai-path), [Promise to test](#promise-to-test), [QA run of the agent](#qa-run-of-the-agent), [Open items](#open-items)
-15. [Phase 3](#phase-3): [Contact discovery overview](#contact-discovery-overview), [Journey](#journey), [What is sent for contact discovery](#what-is-sent-for-contact-discovery), [Research steps](#research-steps), [Evidence and labels](#evidence-and-labels), [Next Best Option and the result](#next-best-option-and-the-result), [The discovery route](#the-discovery-route), [Results screen](#results-screen), [Excel with contacts](#excel-with-contacts), [Limits and cost](#limits-and-cost), [Tests for contact discovery](#tests-for-contact-discovery), [Phase 3 open items](#phase-3-open-items)
+15. [Phase 3](#phase-3): [Contact discovery overview](#contact-discovery-overview), [Journey](#journey), [What is sent for contact discovery](#what-is-sent-for-contact-discovery), [Research steps](#research-steps), [Evidence and labels](#evidence-and-labels), [Next Best Option and the result](#next-best-option-and-the-result), [The discovery route](#the-discovery-route), [Find contacts](#find-contacts), [Excel with contacts](#excel-with-contacts), [Limits and cost](#limits-and-cost), [Tests for contact discovery](#tests-for-contact-discovery), [Phase 3 open items](#phase-3-open-items)
 16. [How to change scoring](#how-to-change-scoring)
 17. [Troubleshooting](#troubleshooting)
 18. [Known limitations](#known-limitations)
@@ -262,7 +262,7 @@ The wizard holds two briefs (TR-16), so a brief is always confirmed before it is
 
 The Translator keeps everything for one session only (TR-28). Code: `ui/translator-session.tsx`, `ui/start-over.tsx`, `ui/log-error.ts`.
 
-- **Session-only data.** The file, its bytes, the parsed rows, the criteria form, the Criteria step's mode (chat or form, TR-43), both briefs, the pins and omits, the results and the export status live only in the wizard's React state. Nothing is written to `localStorage`, `sessionStorage`, IndexedDB, cookies or the Cache API, nothing goes in the URL, and nothing is sent to the server except Phase 2's two requests to the AI route, the interview and the intro draft ([What is sent to the AI](#what-is-sent-to-the-ai)). Refreshing or closing the page starts fresh on Upload. Going back to the tab may restore the page from the browser's back/forward cache; that is the same session in the same tab, and still nothing is written anywhere. There is no "leave page" warning.
+- **Session-only data.** The file, its bytes, the parsed rows, the criteria form, the Criteria step's mode (chat or form, TR-43), both briefs, the pins and omits, the results and the export status live only in the wizard's React state. Nothing is written to `localStorage`, `sessionStorage`, IndexedDB, cookies or the Cache API, nothing goes in the URL, and nothing is sent to the server except Phase 2's two requests to the AI route, the interview and the intro draft ([What is sent to the AI](#what-is-sent-to-the-ai)), and Phase 3's one request per business the user ticks and confirms in [Find contacts](#find-contacts). Refreshing or closing the page starts fresh on Upload. Going back to the tab may restore the page from the browser's back/forward cache; that is the same session in the same tab, and still nothing is written anywhere. The only "leave page" warning is Find contacts': while a run is going or contact results exist, the browser asks before leaving or reloading ([Find contacts](#find-contacts)). Find contacts' ticks, runs and results are wizard state too, so Start over and a new file clear them (and stop any search).
 - **Start over.** A **Start over** button sits under the step indicator once a workbook is loaded (Preview, Criteria, Results and Export, and Upload when it is reopened with a file loaded). Before results exist it clears straight away. Once results exist it first asks, on the page: `Start over?` / `This clears your file, criteria and shortlist. Download your file first if you need it.` with **Clear everything** and **Cancel** (Escape also cancels, and focus goes back to Start over). After clearing, the wizard is on Upload with nothing loaded, focus is on the Upload heading, and a live region announces `Everything was cleared.`
 - **How it clears.** `TranslatorSession` renders `<TranslatorWizard key={sessionKey} />` and Start over changes the key, so React throws the whole wizard away and mounts a new one. Nothing is cleared by hand, so state added later is cleared too. Keep every piece of Translator state inside the wizard (or its children). The session also owns the live region that announces "Everything was cleared.", so it survives the remount.
 - **A new workbook is a new session.** Choosing another file (upload, drop or Load sample) while a workbook is loaded starts a new session with that file, the same remount: the session passes the chosen files to the new wizard, which loads them on mount. So no criteria, brief, pins, omits or results from the old file carry over. If the new file is refused, the Upload step shows why and nothing from the old file is kept. An empty drop does nothing.
@@ -719,6 +719,8 @@ The shortlist on the Results step (TR-22). Code: `ui/results-table.tsx`, with `u
 | Why | The row's [`reasons`](#match-reasons), one per line, exactly as ranking wrote them, each with a decorative mark for its kind |
 | Actions | Details, Pin or Unpin, Omit and, with the AI on, Draft intro ([The intro panel](#the-intro-panel), TR-49): small buttons, two by two, so a row is as tall as its reasons |
 
+**With Find contacts on (TR-66)** the table has a tick box column first (no header text; screen readers hear "Find contacts"), and each tick box is named for its business: "Select Saguaro Metal Works for Find contacts". A row with no company name has a disabled tick box with the reason. Once a business has been searched, its status is under the company in the Company cell, with a mark and words (never colour alone): "Queued", "Searching: step 2 of 6 (Email trail)", "Contact found", "Next best option", "Not found" or "Couldn't search" with the reason, and View result, which opens its result card under the row like Details. Phone cards have the tick box at the top ("Find contacts"), the status under the person, and View result as a `<details>`. With discovery off there is no tick box and no status: the table is exactly as before. See [Find contacts](#find-contacts).
+
 **In Details, not in the table:** Contact (see the fallback order below) and Missing (`missingFields()` joined with ", ", or `None`). On a phone card they are in that card's Details too.
 
 A value the row doesn't have shows `Unknown`, in a muted style but as real text, so it doesn't rely on colour.
@@ -755,6 +757,8 @@ A value the row doesn't have shows `Unknown`, in a muted style but as real text,
 - The table has `min-w-208` (832 px), which keeps Why at least 160 px wide. The box is 844 px at a 1280 px window, so the table fits there; below that (1024 px, 768 px) the table scrolls inside its own box. The box is focusable, so keyboard users can scroll it, and an open Details row stays at the box's left edge. The page itself never scrolls sideways.
 
 To check: on the Results step, in DevTools, `const w = document.querySelector('table')?.parentElement; [w.scrollWidth, w.clientWidth, w.scrollWidth <= w.clientWidth]` returns `true` at 1280 px and wider. If a column is added, re-check this at 1280 px; the column widths leave no room to spare there. With Draft intro in the Actions column (TR-49) it still gives `[844, 844, true]` at 1280 px and `[988, 988, true]` at 1440 px: that button has less padding (`px-2`) and its label wraps onto two lines, inside a button still at least 44 px high.
+
+**With Find contacts on**, the tick box column takes 44 px, Company is `w-38` and Person `w-32` (16 px narrower each), and the table's `min-w-176`; Why gets 174 px at 1280 px and 320 px at 1440 px, and the check above still gives `true` at 1280 px and 1440 px, with result cards and Details open (TR-66, measured in Chrome on a box of the admin area's width; recheck on the admin page).
 
 **Accessibility.** Every button is at least 44 px high and names its record for screen readers ("Omit SYN-0001"). Focus after Pin, Unpin, Omit and Restore follows [Pin and omit](#pin-and-omit).
 
@@ -1670,7 +1674,7 @@ Not decided or not checked yet. Don't treat any of these as settled. The plain-l
 
 Today the Translator turns a business spreadsheet into a ranked shortlist with reasons, and Phase 2's chat sets up the search and drafts an intro message. What is still missing is **who to contact and how to reach them**: real Reference Solutions exports have no email column at all. Phase 3 adds a **Find contacts** step. On the ranked list, the user ticks the few businesses they care about (for example 5), and for each one the Translator researches the public web. For each business it then shows either a **contact found** (a person and an email, with the page it came from), a **next best option** (another way in, such as a department inbox, clearly labeled), or **not found**, always with the reason. The intro draft can then use the contact found, and everything goes into the Excel download. **Nothing is ever sent to the businesses, and nothing is stored on our server.**
 
-- **Status: In progress.** TR-56 wrote the rules, the code guide, this section and the draft privacy section. TR-57 checked OpenAI web search. TR-58 added the shapes, the six discovery fields and the limits (`src/features/translator/discovery/`), TR-60 the safe page fetcher and the page text reader, and TR-61 the evidence rules; nothing in the app uses them yet. The headings below are filled in by the ticket named under each.
+- **Status: In progress.** TR-56 wrote the rules, the code guide, this section and the draft privacy section. TR-57 checked OpenAI web search. TR-58 added the shapes, the six discovery fields and the limits (`src/features/translator/discovery/`), TR-60 the safe page fetcher and the page text reader, TR-61 the evidence rules, TR-62 to TR-64 the research and the result, TR-65 the route, and TR-66 the Find contacts screen on the Results step. The headings below are filled in by the ticket named under each.
 - **The map:** the roadmap, issue #134. It has the research loop, the stop rules, the exact words for labels and statuses, and the order of the tickets (TR-56 to TR-69, milestone "Data Axle Translator Phase 3").
 - **How to write the code:** [PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md). Every Phase 3 change follows it, and it links to [PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md) for the shared patterns.
 - **How OpenAI web search behaves:** [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md) (TR-57). Measured on 51 calls before any code: the exact query is kept on gpt-5.4-mini (with an instruction about quote marks), gpt-6.2-sol and gpt-6.3-astra, never on the gpt-4.1 models; one search per call with `max_tool_calls: 1`; the recommended model and tool settings; cost and time per call and per business; and the decisions for Jeel.
@@ -1687,7 +1691,7 @@ flowchart LR
   B --> C[Ranked shortlist]
   C --> D[User ticks a few businesses]
   D --> E[Confirm box shows exactly what will be sent]
-  E --> F[Research runs, one business at a time]
+  E --> F[Research runs, up to 3 businesses at a time]
   F --> G[One result card per business]
   G --> H[Draft intro uses the contact]
   G --> I[Excel download]
@@ -2047,13 +2051,59 @@ sequenceDiagram
 
 **What runs.** Named research, then the Next Best Option when the person's email wasn't accepted, then the result envelope ([Next Best Option and the result](#next-best-option-and-the-result)). **One time limit covers the business:** 120 seconds for both parts together; the Next Best Option gets only what named research left. The route's Vercel limit (`maxDuration`) is 150 seconds, so a business stopped at its limit still gets its result.
 
-**Limits per request:** one business; the business's own searches, pages, cost ($0.30) and time ([Limits and cost](#limits-and-cost)); the burst limit of 20 requests per admin per 10 minutes, in memory and per server instance. **The run's limits** (10 businesses and $3.00) are kept by the browser (TR-66): it sends one business at a time and starts no new one when the costs so far, plus one business's cap, would pass $3.00. There is no daily limit yet: it needs storage, and it comes when the Translator goes public.
+**Limits per request:** one business; the business's own searches, pages, cost ($0.30) and time ([Limits and cost](#limits-and-cost)); the burst limit of 20 requests per admin per 10 minutes, in memory and per server instance. **The run's limits** (10 businesses and $3.00) are kept by the browser (TR-66): it sends one request per business, at most 3 at once, and starts no new one when the costs so far, plus the cap of each business still searching and of the new one, would pass $3.00. There is no daily limit yet: it needs storage, and it comes when the Translator goes public.
 
 **Nothing is kept.** No cache, no database, no files: each request researches its business from the start. The only state is the rate limit's in-memory request times. The route logs only `translator_ai_discover_<code>` (`bad_request`, `rate_limited`, `timeout`, `cost_cap`, `upstream`, `server_error`), never the business, a query, a page or a result.
 
-### Results screen
+### Find contacts
 
-Filled in by TR-66.
+Built in TR-66. On the ranked shortlist the user ticks the few businesses they want contacts for, clicks **Find contacts**, sees exactly what will be sent, confirms, watches each business progress, and gets one result card per business. Code: the rules in `discovery/discovery-session.ts` (pure), the request in `discovery/post-discover.ts`, the hook `ui/discovery/use-discovery.ts` (held by `TranslatorWizard`) and the components in `ui/discovery/`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Picking: tick a business
+  Picking --> Confirming: Find contacts
+  Confirming --> Picking: Cancel
+  Confirming --> Running: Confirm
+  Running --> Finished: all done, or Stop
+  Finished --> Picking: tick more businesses
+  Finished --> Idle: Start over
+```
+
+**The flow.**
+
+1. **Tick.** Each shortlist row has a tick box ([Results table](#results-table)). At most 10 per run (`MAX_BUSINESSES_PER_RUN`); ticking an 11th is refused and the bar says "You can tick up to 10 businesses for one run. Untick one to choose another." A row with no company name can't be ticked. A tick on a row that leaves the shortlist (omitted, or out after a new brief) is dropped. Nothing can be ticked while a run is going.
+2. **Find contacts (N).** Above the table. Disabled, with the reason as text under it, at 0 ("Tick the businesses you want contacts for, then click Find contacts.") and while a run is going. **Clear ticks** unticks everything.
+3. **The confirm box,** a native `<dialog>`: "Find contacts for 3 businesses?", then, verbatim: "For each one, only these details are sent to our server and used in web searches: company, city, state, website, contact name, contact title. Nothing else from your file." and "Each business costs up to $0.30 in web searches. Up to 3 are searched at once.", then the ticked businesses in rank order ("1 Saguaro Metal Works"). **Cancel** (or Esc) and **Find contacts**. Focus starts on its heading and goes back to the Find contacts button when it closes.
+4. **Running.** One request per business to `/api/translator/discover` ([The discovery route](#the-discovery-route)), at most 3 at once (`DISCOVERY_LIMITS.run.businessesAtOnce`), in rank order. The request is `buildDiscoverRequest(row)`: exactly `{ business }`, the [six fields](#the-six-fields), built when the row was ticked. Each row shows its status as the progress lines arrive. **Stop** aborts every request: a business that was searching shows "Couldn't search: You stopped the run before this business finished.", one still queued "...before this business was searched."
+5. **Finished.** Each row shows its result and View result. The bar shows the run's cost from the results' `costUsd`: "About $0.42 for 3 businesses". Ticking more starts the next run; a business with a result runs again only when it is ticked again (its new result replaces the old one).
+
+**The result card** (`result-card.tsx`, from `resultCardView()`), one per business, opened from its row:
+
+| Kind | When | Shows |
+|---|---|---|
+| Contact found | The person's email was accepted (`targetStatus` accepted) | The person and role, the email, its label ("Officially published"), the source page and its date (or "Read" and the day we read it), what to do, and the explanation |
+| Next best option | Not accepted, but a route was established (`primaryRouteId`) | "Your contact, Dana Ruiz: not found" (or that the list has no contact name), then the route: its type ("General inbox"), value, scope ("Local route", "Firm route", "Corporate route"), label, source and what it is for (the next action) |
+| Not found | No established route | The person as not found and the reason, the explanation, for example "Stopped at the search limit before every step ran, so this isn't proof that no email exists." |
+
+Every card also lists "Other ways in" (the other established routes) and, apart, **Leads**, each marked "Lead, not verified" with its own next action, then what the business cost. Each route has **Copy email** (an email) or **Copy** (a page or a phone number); without clipboard access the value is selected for Ctrl+C. **Use for intro draft** comes with TR-67 (the card shows it only when the Results step passes the handler).
+
+**No links.** As in the [results table](#results-table), every value is plain text, never a link: emails, the source page address (selectable, so it can be copied) and phone numbers.
+
+**Failures.** A business whose request fails shows "Couldn't search" with the reason: the route's own message when it sent one, otherwise a fixed one ([Results step messages](#results-step-messages)). A logout (`401`), discovery switched off (`503`) or the rate limit (`429`) would fail every business, so the rest of the queue stops with the same reason; a business already searching finishes. Other failures (`400`, `403`, `413`, `500`, a reply that can't be read, a dropped connection) affect only that business.
+
+**The run's cost cap.** A business starts only when what the run spent, plus $0.30 for it and for each business still searching, stays within $3.00. Ten businesses at the $0.30 cap fit exactly, so in practice this never stops a run; if it ever did, the rest would show "Not searched: the run's cost limit ($3.00) was reached."
+
+**Leaving the page.** While a run is going or any contact result exists, leaving or reloading the page asks first (`beforeunload`; the browser shows its own words), because the results were paid for and live only in the page. The bar says "Contacts found here are lost if you leave or reload this page." Downloading them in the Excel file will clear the warning (TR-67). Links inside the app (the admin sidebar) don't trigger the browser's warning.
+
+**Turned off.** With `discoveryEnabled()` false (no key, `TRANSLATOR_AI=off` or `TRANSLATOR_DISCOVERY=off`, read on the server and passed down as a boolean), there are no tick boxes, no bar and no statuses: the Results step is exactly as before.
+
+**The demo file note.** When a ticked business's website is on a reserved test domain (`.example`, `.invalid`, `.test`, `example.com`), as in the Reference Solutions sample, the confirm box adds: "The demo file's businesses are made up, so the web search won't find them." The run still works. The 500-row synthetic sample has no website column, so it gets no note.
+
+**Accessibility.** One polite live region says when a business finishes ("Desert Fab Co: contact found", "Desert Fab Co: couldn't search") and when the run is stopped. Everything works by keyboard (native tick boxes and buttons, a native dialog). Statuses have a mark and words, never colour alone. At 375 px nothing scrolls sideways (checked in Chrome).
+
+**Nothing is stored.** Ticks, runs and results live in the wizard's React state only, keyed by record ID: no localStorage, sessionStorage, cookies or URL parameters. The server never sees the record ID; the browser matches each result to its row. Start over and a new file clear everything and abort any request.
 
 ### Excel with contacts
 
@@ -2115,7 +2165,7 @@ cost = (input tokens - cached) x input price
 - **Example,** T01's domain search on gpt-5.4-mini: 7,151 input tokens (2,432 cached), 149 output, one search: (4,719 x $0.75 + 2,432 x $0.075 + 149 x $4.50) / 1M + $0.01 = **$0.0144**.
 - **Prices** come from `limits.ts` through `pricesFor(model)`. A model with no prices there is priced at the dearest listed price of each kind, so the cap still holds.
 - **The cap is checked before each search** with the cost so far plus the dearest search so far, so a search as dear as any before it can't take the business past $0.30. Over it, research stops with the cost limit (`unresolved at the limit`).
-- **The cost is in the result** (`costUsd`), never logged. The run cap ($3.00) is kept by the browser (TR-66), because the route sees one business at a time and keeps nothing between requests ([The discovery route](#the-discovery-route)).
+- **The cost is in the result** (`costUsd`), never logged. The run cap ($3.00) is kept by the browser (TR-66), because the route sees one business per request and keeps nothing between requests ([The discovery route](#the-discovery-route)).
 
 ### Tests for contact discovery
 
@@ -2205,6 +2255,18 @@ The schema's other messages (unknown keys, wrong operator for a field, bad `prio
 | SYN-0002 can't be pinned because it doesn't meet your must-haves. | The record fails a must-have | `PIN_MESSAGES.failedMustHave`, `ranking/overrides.ts` |
 | SYN-0496 was unpinned because it no longer matches your criteria. (several: ... were unpinned because they no longer match your criteria.) | A brief change made pinned rows ineligible (`droppedPins`) | `ui/results-step.tsx` |
 | No matches for these criteria, with hints | The shortlist is empty | `diagnoseEmpty()`, `ranking/diagnose.ts`, shown by `ui/no-results.tsx` ([No-results helper](#no-results-helper)) |
+| Tick the businesses you want contacts for, then click Find contacts. | Find contacts with nothing ticked | `DISCOVERY_TEXT.noneTicked`, `discovery/discovery-session.ts` ([Find contacts](#find-contacts)) |
+| You can tick up to 10 businesses for one run. Untick one to choose another. | An 11th tick | `DISCOVERY_TEXT.overCap` |
+| This business has no company name in the file, so we can't look for its contacts. | A disabled tick box (screen readers) | `FIELDS_TEXT.noCompany`, `discovery/fields.ts` |
+| Couldn't search: Please log in as a JCA admin to find contacts. | The login expired (`401`); the rest of the queue stops | The route's message (`DISCOVER_ROUTE_TEXT`), else `DISCOVERY_TEXT.failure.sessionExpired` |
+| Couldn't search: Finding contacts is not available right now. | Discovery switched off on the server (`503`); the rest of the queue stops | The route's message, else `DISCOVERY_TEXT.failure.unavailable` |
+| Couldn't search: You've started a lot of contact searches. Wait a few minutes and try again. | Over 20 requests in 10 minutes (`429`); the rest of the queue stops | The route's message, else `DISCOVERY_TEXT.failure.rateLimited` |
+| Couldn't search: The request couldn't be read. Refresh the page and try again. | `400`, `403` or `413` | The route's message, else `DISCOVERY_TEXT.failure.badRequest` |
+| Couldn't search: Something went wrong on our side. Try again in a moment. | `500`, or an error line in the stream | The route's message, else `DISCOVERY_TEXT.failure.serverError` |
+| Couldn't search: The search's reply couldn't be read. Try again. | A line that isn't JSON or fails `discoverLineSchema` (the result included) | `DISCOVERY_TEXT.failure.badReply` |
+| Couldn't search: Couldn't reach our server. Check your connection and try again. | No response, or the stream ended without a result | `DISCOVERY_TEXT.failure.network` |
+| Couldn't search: You stopped the run before this business finished. (or ...was searched.) | Stop | `DISCOVERY_TEXT.failure.stopped`, `.notStarted` |
+| Couldn't search: Not searched: the run's cost limit ($3.00) was reached. | The next business could pass the run's cap | `DISCOVERY_TEXT.failure.budget` |
 
 ### Export step messages
 

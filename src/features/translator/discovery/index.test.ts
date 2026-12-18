@@ -66,8 +66,11 @@ it("the check would catch a forbidden import", () => {
   expect(importsOf(source)).toEqual(["../ai/client", "./fetch-page", "server-only", "openai"]);
 });
 
-it("index.ts exports only pure helpers, the words and the per-run cap", () => {
+it("index.ts exports only pure helpers, the words, the per-run cap, the screen's rules and postDiscover", () => {
   expect(Object.keys(discovery).sort()).toEqual([
+    "BUSINESSES_AT_ONCE",
+    "DISCOVERY_TEXT",
+    "DISCOVER_ROUTE",
     "EVIDENCE_LABEL_WORDS",
     "FIELDS_TEXT",
     "MAX_BUSINESSES_PER_RUN",
@@ -76,7 +79,24 @@ it("index.ts exports only pure helpers, the words and the per-run cap", () => {
     "ROUTE_SCOPE_WORDS",
     "ROUTE_TYPE_WORDS",
     "TARGET_STATUS_WORDS",
+    "buildDiscoverRequest",
+    "confirmItems",
+    "discoverOutcome",
+    "discoveryReducer",
+    "findContactsBar",
+    "initialDiscoveryState",
+    "isRunning",
+    "nextToStart",
     "pickDiscoveryFields",
+    "postDiscover",
+    "resultCardView",
+    "resultKind",
+    "rowDiscovery",
+    "runSummary",
+    "shouldWarnOnLeave",
+    "statusView",
+    "usesTestDomains",
   ]);
   expect(discovery.MAX_BUSINESSES_PER_RUN).toBe(10);
+  expect(discovery.BUSINESSES_AT_ONCE).toBe(3);
 });

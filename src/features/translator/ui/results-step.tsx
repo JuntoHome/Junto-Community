@@ -9,6 +9,14 @@ import { cn } from "@/lib/cn";
 import { canUseAi, diffBriefs, explainChange, type FileSummary, type IntroFields, limitNotice, REVISE_TEXT, SESSION_LIMIT_TEXT } from "../ai";
 import type { CriteriaForm } from "../criteria/from-form";
 import type { SearchBrief } from "../criteria/schema";
+import {
+  confirmItems,
+  findContactsBar,
+  isRunning,
+  rowDiscovery,
+  type ShownRow,
+  usesTestDomains,
+} from "../discovery";
 import type { MappingRow } from "../import/describe-mapping";
 import type { GroupedRecord } from "../normalize/duplicates";
 import type { ImportSummary } from "../normalize/summary";
@@ -21,13 +29,16 @@ import { ChipLine } from "./chat/chip-groups";
 import { IntroPanel } from "./chat/intro-panel";
 import type { IntroDrafts } from "./chat/use-intro-drafts";
 import { CountsSummary } from "./counts-summary";
+import { ConfirmDialog } from "./discovery/confirm-dialog";
+import { FindContactsBar } from "./discovery/find-contacts-bar";
+import type { Discovery } from "./discovery/use-discovery";
 import { errorText } from "./criteria-controls";
 import { CRITERIA_SUMMARY_HEADING_ID, CriteriaSummary, type CriteriaSummaryHandle } from "./criteria-summary";
 import { NoResults } from "./no-results";
 import { StatTiles } from "./stat-tiles";
 import { stepCard } from "./step-card";
 import { TopMatches } from "./top-matches";
-import { type IntroControls, ResultsTable, type ResultsView, type RowControls } from "./results-table";
+import { type DiscoveryRowControls, type IntroControls, ResultsTable, type ResultsView, type RowControls } from "./results-table";
 
 /** "SYN-0001", "SYN-0001 and SYN-0016", "SYN-0001, SYN-0016 and SYN-0021". */
 function joinIds(ids: readonly string[]): string {
@@ -120,6 +131,15 @@ const buttonKey = (list: OverrideList, action: OverrideAction, recordId: string)
  * as a modal dialog. The drafts live in the wizard (`introDrafts`); the confirmed brief's intent is
  * sent with each request. Closing the panel cancels a request in flight and puts focus back on
  * the button that opened it.
+ *
+ * With discovery on (`discovery` given, TR-66), each shortlist row has a tick box, and the
+ * Find contacts bar sits above the table: Find contacts (N), Clear ticks, Stop while a run is
+ * going, and the run's cost when it has finished. Find contacts opens the confirm box; its Find
+ * contacts starts the run, and Cancel or Esc closes it. Focus comes back to the Find contacts
+ * button either way. Each row then shows its status and, once there is a result, View result. A
+ * live region says when a business finishes. The state and the requests live in the wizard
+ * (`useDiscovery()`); every rule is in `discovery/discovery-session.ts`. Without `discovery` the
+ * step is exactly as before.
  */
 export function ResultsStep({
   aiEnabled,
@@ -144,7 +164,10 @@ export function ResultsStep({
   simulateAiFailure,
   onAiUnavailable,
   aiBudget,
+  discovery,
 }: {
+  /** Find contacts (TR-66), held by the wizard. Null when discovery is off: no tick boxes, no bar. */
+  discovery: Discovery | null;
   /** The session's AI request count (TR-51): at the limit the chat and Draft intro are disabled. */
   aiBudget: AiBudget;
   /** Why the AI went away this session (the route answered 503), or null (TR-50). */
@@ -245,7 +268,7 @@ export function ResultsStep({
 
   // Recomputed from the same `results` as the table, so the two always agree.
   const counts = useMemo(() => (results ? buildCounts(importSummary, results) : null), [importSummary, results]);
-  const shownRows = results?.shortlist ?? [];
+  const shownRows = useMemo(() => results?.shortlist ?? [], [results]);
   const omittedRows = results?.omittedRows ?? [];
   // Only worked out for an empty shortlist, from the same `results` as the counts.
   const diagnosis = useMemo(
@@ -300,6 +323,20 @@ export function ResultsStep({
       press({ list: view, action: "omit", recordId: id, index }, (current) => omit(current, id), TEXT.omitted(id));
     },
   };
+
+  // Find contacts (TR-66): the rows as shown, which the rules read every tick against.
+  const shown = useMemo<ShownRow[]>(() => shownRows.map((row) => ({ recordId: row.record.normalized.recordId, rank: row.rank })), [shownRows]);
+  const findButtonRef = useRef<HTMLButtonElement>(null);
+  const discoveryState = discovery?.state ?? null;
+  const discoveryControls: DiscoveryRowControls | undefined =
+    discovery && discoveryState
+      ? {
+          view: (row) => rowDiscovery(discoveryState, row),
+          onToggle: (row) => discovery.toggle(row, shown),
+          locked: isRunning(discoveryState) || discoveryState.confirming,
+        }
+      : undefined;
+  const toConfirm = discoveryState?.confirming ? confirmItems(discoveryState, shown) : [];
 
   // The part of "Your search" that is open, once there are results.
   const [panel, setPanel] = useState<SearchPanel | null>(null);
@@ -516,7 +553,16 @@ export function ResultsStep({
                   </h3>
                   {shownRows.length > 0 && <div className="max-md:hidden">{continueButton}</div>}
                 </div>
-                <ResultsTable rows={shownRows} mapping={mapping} controls={rowControls} intro={introControls} />
+                {discovery && discoveryState && shownRows.length > 0 && (
+                  <FindContactsBar
+                    bar={findContactsBar(discoveryState, shown)}
+                    buttonRef={findButtonRef}
+                    onFind={() => discovery.openConfirm(shown)}
+                    onClear={discovery.clearSelection}
+                    onStop={discovery.stop}
+                  />
+                )}
+                <ResultsTable rows={shownRows} mapping={mapping} controls={rowControls} intro={introControls} discovery={discoveryControls} />
               </section>
             </>
           )}
@@ -559,7 +605,28 @@ export function ResultsStep({
           <p role="status" className="sr-only">
             <span key={announcement.count}>{announcement.text}</span>
           </p>
+          {discoveryState && (
+            // Find contacts' own live region (TR-66): "Desert Fab Co: contact found".
+            <p role="status" aria-live="polite" className="sr-only">
+              <span key={discoveryState.announcement.count}>{discoveryState.announcement.text}</span>
+            </p>
+          )}
         </div>
+      )}
+      {discovery && discoveryState?.confirming && results && (
+        <ConfirmDialog
+          items={toConfirm}
+          demoNote={usesTestDomains(toConfirm)}
+          onCancel={() => {
+            discovery.cancelConfirm();
+            findButtonRef.current?.focus();
+          }}
+          onConfirm={() => {
+            // The box closes by unmounting; then focus goes back to Find contacts.
+            flushSync(() => discovery.confirm(shown));
+            findButtonRef.current?.focus();
+          }}
+        />
       )}
       {introDrafts && introOpen && results && (
         <IntroPanel

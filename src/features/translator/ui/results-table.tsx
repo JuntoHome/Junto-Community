@@ -4,15 +4,19 @@ import { useId, useState } from "react";
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { INTRO_PANEL_TEXT, type PickedIntro } from "../ai";
+import { DISCOVERY_TEXT, type RowDiscovery } from "../discovery";
 import type { MappingRow } from "../import/describe-mapping";
 import type { ShortlistRow } from "../ranking";
 import { MISSING_SEPARATOR } from "../ranking/missing";
+import { DiscoveryStatus } from "./discovery/discovery-status";
+import { ResultCard } from "./discovery/result-card";
 import { Lines, PinnedBadge, Reasons, type RowView, rowView, ScoreBar, Unknown, Value } from "./row-view";
 
 // Every string the results table shows. Plain language, no em-dashes.
 const TEXT = {
   caption: "Your shortlist",
   columns: {
+    select: DISCOVERY_TEXT.tickColumn,
     rank: "Rank",
     company: "Company",
     person: "Person",
@@ -50,6 +54,18 @@ export type IntroControls = {
    * limit message the Results step shows once, with this id.
    */
   limitMessageId: string | null;
+};
+
+/**
+ * Find contacts (TR-66), from the Results step. Given only when discovery is on, so with it off
+ * there are no tick boxes and no statuses, and the table is exactly as before.
+ */
+export type DiscoveryRowControls = {
+  /** `rowDiscovery()` for one row: its tick, whether it can be ticked, its status and result. */
+  view: (row: ShortlistRow) => RowDiscovery;
+  onToggle: (row: ShortlistRow) => void;
+  /** A run is going or the confirm box is open: no tick box can change. */
+  locked: boolean;
 };
 
 /** The two renderings of the shortlist. Only one is visible at a time. */
@@ -149,6 +165,55 @@ function DraftIntroButton({ view, intro, compact = false }: { view: RowView; int
   );
 }
 
+/**
+ * A row's Find contacts tick box (TR-66), named for its company ("Select Saguaro Metal Works for
+ * Find contacts"). A row with no company can't be ticked: disabled, with the reason. The label is
+ * at least 44 px square, so it is easy to hit. `withText` adds visible words (the phone cards).
+ */
+function TickBox({
+  view,
+  row,
+  info,
+  discovery,
+  withText = false,
+}: {
+  view: RowView;
+  row: ShortlistRow;
+  info: RowDiscovery;
+  discovery: DiscoveryRowControls;
+  withText?: boolean;
+}) {
+  const reasonId = useId();
+  return (
+    <label
+      className={cn(
+        "inline-flex min-h-11 cursor-pointer items-center gap-2 has-disabled:cursor-not-allowed",
+        withText ? "text-[15px] font-semibold text-navy has-disabled:text-muted" : "min-w-11 justify-center",
+      )}
+    >
+      <input
+        type="checkbox"
+        checked={info.ticked}
+        disabled={!info.canTick || discovery.locked}
+        onChange={() => discovery.onToggle(row)}
+        aria-label={DISCOVERY_TEXT.tickLabel(view.company ?? view.id)}
+        aria-describedby={info.canTick ? undefined : reasonId}
+        className="size-5 shrink-0 cursor-pointer accent-navy disabled:cursor-not-allowed"
+      />
+      {withText && <span aria-hidden="true">{DISCOVERY_TEXT.tickColumn}</span>}
+      {!info.canTick && (
+        <span id={reasonId} className="sr-only">
+          {DISCOVERY_TEXT.noCompany}
+        </span>
+      )}
+    </label>
+  );
+}
+
+/** A link-like button under a row's status that shows or hides its result card. */
+const resultToggle =
+  "mt-1 inline-flex min-h-9 cursor-pointer items-center rounded-md px-1 text-[15px] font-semibold text-navy underline underline-offset-2 hover:text-gold-text max-md:min-h-11";
+
 function PinOmitButtons({
   view,
   row,
@@ -202,7 +267,21 @@ const WIDE_ONLY = "max-xl:hidden";
 const TABLE_COLUMNS = [
   { key: "rank", width: "w-16" },
   { key: "company", width: "w-42" },
-  { key: "person", width: `w-36 ${WIDE_ONLY}` },
+  { key: "person", width: "w-36" },
+  { key: "score", width: "w-18" },
+  { key: "why", width: "" },
+  { key: "actions", width: "w-52" },
+] as const satisfies readonly { key: keyof typeof TEXT.columns; width: string }[];
+
+/**
+ * With Find contacts on (TR-66): the tick box column first, 44px, and Company and Person 16px
+ * narrower each, so Why keeps at least 160px at 1280px (174px; 320px at 1440px).
+ */
+const COLUMNS_WITH_TICKS = [
+  { key: "select", width: "w-11" },
+  { key: "rank", width: "w-16" },
+  { key: "company", width: "w-38" },
+  { key: "person", width: "w-32" },
   { key: "score", width: "w-18" },
   { key: "why", width: "" },
   { key: "actions", width: "w-52" },
@@ -226,6 +305,7 @@ export function ResultsTable({
   mapping,
   controls,
   intro,
+  discovery,
 }: {
   rows: readonly ShortlistRow[];
   /** `describeMapping()` for the loaded file, for the Missing column. */
@@ -233,21 +313,28 @@ export function ResultsTable({
   controls: RowControls;
   /** Draft intro (TR-49). Left out when the AI is off, so no button is shown. */
   intro?: IntroControls;
+  /** Find contacts (TR-66). Left out when discovery is off, so the table is as before. */
+  discovery?: DiscoveryRowControls;
 }) {
   const views = rows.map((row) => rowView(row, mapping));
+  const found = discovery ? rows.map((row) => discovery.view(row)) : null;
+  const columns = discovery ? COLUMNS_WITH_TICKS : TABLE_COLUMNS;
   const idPrefix = useId();
   // Record IDs of the table rows whose Details are open.
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  // Record IDs of the table rows whose result card is open (TR-66).
+  const [openResults, setOpenResults] = useState<ReadonlySet<string>>(() => new Set());
   const captionId = `${idPrefix}-caption`;
 
-  function toggle(id: string) {
-    setOpen((current) => {
+  function flip(set: typeof setOpen, id: string) {
+    set((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
   }
+  const toggle = (id: string) => flip(setOpen, id);
 
   return (
     <>
@@ -263,20 +350,20 @@ export function ResultsTable({
         tabIndex={0}
         className="relative hidden overflow-x-auto rounded-2xl border border-sand bg-white [contain:inline-size] md:block"
       >
-        <table className="w-full min-w-168 table-fixed text-left text-base">
+        <table className={cn("w-full table-fixed text-left text-base", discovery ? "min-w-176" : "min-w-168")}>
           <caption id={captionId} className="sr-only">
             {TEXT.caption}
           </caption>
           <colgroup>
-            {TABLE_COLUMNS.map((column) => (
-              <col key={column.key} className={column.width} />
+            {columns.map((column) => (
+              <col key={column.key} className={cn(column.width, column.key === "person" && WIDE_ONLY)} />
             ))}
           </colgroup>
           <thead className="border-b border-sand bg-ivory">
             <tr>
-              {TABLE_COLUMNS.map((column) => (
+              {columns.map((column) => (
                 <th key={column.key} scope="col" className={cn(th, column.key === "person" && WIDE_ONLY)}>
-                  {TEXT.columns[column.key]}
+                  {column.key === "select" ? <span className="sr-only">{TEXT.columns.select}</span> : TEXT.columns[column.key]}
                 </th>
               ))}
             </tr>
@@ -284,11 +371,19 @@ export function ResultsTable({
           {views.map((view, index) => {
             const row = rows[index];
             const detailsId = `${idPrefix}-details-${index}`;
+            const resultId = `${idPrefix}-result-${index}`;
             const isOpen = open.has(view.id);
+            const info = found?.[index];
+            const resultOpen = openResults.has(view.id);
             return (
-              // One tbody per record, so a row and its Details stay together.
+              // One tbody per record, so a row, its Details and its result stay together.
               <tbody key={view.id} className="border-b border-sand last:border-b-0">
                 <tr className="transition-colors hover:bg-panel">
+                  {discovery && info && (
+                    <td className="py-1.5 pl-1 align-top">
+                      <TickBox view={view} row={row} info={info} discovery={discovery} />
+                    </td>
+                  )}
                   <td className={`${td} text-lg font-semibold tracking-tight text-navy`}>{view.rank}</td>
                   <th scope="row" className={`${td} font-normal wrap-anywhere`}>
                     <span className="block font-semibold text-navy">
@@ -308,6 +403,23 @@ export function ResultsTable({
                     {view.pinned && (
                       <span className="mt-1.5 block">
                         <PinnedBadge />
+                      </span>
+                    )}
+                    {info?.status && (
+                      <span className="mt-2 block">
+                        <DiscoveryStatus status={info.status} />
+                        {info.result && (
+                          <button
+                            type="button"
+                            onClick={() => flip(setOpenResults, view.id)}
+                            aria-expanded={resultOpen}
+                            aria-controls={resultId}
+                            className={resultToggle}
+                          >
+                            {resultOpen ? DISCOVERY_TEXT.hideResult : DISCOVERY_TEXT.viewResult}
+                            <span className="sr-only"> {view.company ?? view.id}</span>
+                          </button>
+                        )}
                       </span>
                     )}
                   </th>
@@ -344,13 +456,22 @@ export function ResultsTable({
                   </td>
                 </tr>
                 <tr id={detailsId} hidden={!isOpen} className="bg-ivory">
-                  <td colSpan={TABLE_COLUMNS.length} className="px-3 py-4">
+                  <td colSpan={columns.length} className="px-3 py-4">
                     {/* Sticky, so it shows at the box's left edge even when the table is scrolled sideways. */}
                     <div className="sticky left-3 max-w-xl">
                       <DetailsContent view={view} intro={intro} />
                     </div>
                   </td>
                 </tr>
+                {info?.result && (
+                  <tr id={resultId} hidden={!resultOpen} className="bg-ivory">
+                    <td colSpan={columns.length} className="px-3 py-4">
+                      <div className="sticky left-3 max-w-2xl">
+                        <ResultCard company={view.company ?? view.id} view={info.result} />
+                      </div>
+                    </td>
+                  </tr>
+                )}
               </tbody>
             );
           })}
@@ -359,51 +480,71 @@ export function ResultsTable({
 
       {/* Phone: the same rows as stacked cards. */}
       <ol aria-label={TEXT.caption} className="flex flex-col gap-3 md:hidden">
-        {views.map((view, index) => (
-          <li key={view.id} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-sand bg-white p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
-                  <span>{TEXT.rank(view.rank)}</span>
-                  {view.pinned && <PinnedBadge />}
+        {views.map((view, index) => {
+          const info = found?.[index];
+          return (
+            <li key={view.id} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-sand bg-white p-4">
+              {discovery && info && (
+                <div className="-my-2 border-b border-sand pb-1">
+                  <TickBox view={view} row={rows[index]} info={info} discovery={discovery} withText />
                 </div>
-                <h4 className="text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-navy">
-                  <Value value={view.company} />
-                </h4>
-                <p className="text-[15px] wrap-anywhere text-muted">
-                  <Value value={view.location} />
+              )}
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                    <span>{TEXT.rank(view.rank)}</span>
+                    {view.pinned && <PinnedBadge />}
+                  </div>
+                  <h4 className="text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-navy">
+                    <Value value={view.company} />
+                  </h4>
+                  <p className="text-[15px] wrap-anywhere text-muted">
+                    <Value value={view.location} />
+                  </p>
+                </div>
+                <p className="flex w-16 shrink-0 flex-col items-end text-sm text-muted">
+                  {TEXT.columns.score}
+                  <span className="text-2xl leading-tight font-semibold tracking-tight text-navy">{view.score}</span>
+                  <ScoreBar score={view.score} className="mt-1 w-full" />
                 </p>
               </div>
-              <p className="flex w-16 shrink-0 flex-col items-end text-sm text-muted">
-                {TEXT.columns.score}
-                <span className="text-2xl leading-tight font-semibold tracking-tight text-navy">{view.score}</span>
-                <ScoreBar score={view.score} className="mt-1 w-full" />
+              <p className="text-[15px] wrap-anywhere text-ink">
+                <Value value={view.name} />
+                <span className="block text-muted">
+                  <Value value={view.title} />
+                </span>
               </p>
-            </div>
-            <p className="text-[15px] wrap-anywhere text-ink">
-              <Value value={view.name} />
-              <span className="block text-muted">
-                <Value value={view.title} />
-              </span>
-            </p>
-            <div className="border-t border-sand pt-3 text-[15px] text-ink">
-              <Reasons reasons={view.reasons} />
-            </div>
-            <details className="rounded-lg border border-sand">
-              <summary className="cursor-pointer px-3 py-2.5 text-[15px] font-semibold text-navy">
-                {TEXT.details}
-                <span className="sr-only"> {view.id}</span>
-              </summary>
-              <div className="border-t border-sand bg-ivory px-3 py-3 text-[15px]">
-                <DetailsContent view={view} />
+              {info?.status && <DiscoveryStatus status={info.status} />}
+              {info?.result && (
+                <details className="rounded-lg border border-sand">
+                  <summary className="cursor-pointer px-3 py-2.5 text-[15px] font-semibold text-navy">
+                    {DISCOVERY_TEXT.viewResult}
+                    <span className="sr-only"> {view.company ?? view.id}</span>
+                  </summary>
+                  <div className="border-t border-sand bg-ivory p-2">
+                    <ResultCard company={view.company ?? view.id} view={info.result} />
+                  </div>
+                </details>
+              )}
+              <div className="border-t border-sand pt-3 text-[15px] text-ink">
+                <Reasons reasons={view.reasons} />
               </div>
-            </details>
-            <div className={cn("grid gap-2", intro ? "grid-cols-3" : "grid-cols-2")}>
-              <PinOmitButtons view={view} row={rows[index]} index={index} rendering="cards" controls={controls} />
-              {intro && <DraftIntroButton view={view} intro={intro} compact />}
-            </div>
-          </li>
-        ))}
+              <details className="rounded-lg border border-sand">
+                <summary className="cursor-pointer px-3 py-2.5 text-[15px] font-semibold text-navy">
+                  {TEXT.details}
+                  <span className="sr-only"> {view.id}</span>
+                </summary>
+                <div className="border-t border-sand bg-ivory px-3 py-3 text-[15px]">
+                  <DetailsContent view={view} />
+                </div>
+              </details>
+              <div className={cn("grid gap-2", intro ? "grid-cols-3" : "grid-cols-2")}>
+                <PinOmitButtons view={view} row={rows[index]} index={index} rendering="cards" controls={controls} />
+                {intro && <DraftIntroButton view={view} intro={intro} compact />}
+              </div>
+            </li>
+          );
+        })}
       </ol>
     </>
   );
