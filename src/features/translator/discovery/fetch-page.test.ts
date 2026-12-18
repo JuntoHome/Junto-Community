@@ -1,13 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFakeWeb, parseWebWorld } from "../__fixtures__/fake-web";
 import {
+  FAKE_SITE_NOW as NOW,
+  fakeDns,
+  fakePageFetcher,
+  type FakeResponse,
+  fakeSite,
+  HTML,
+  OTHER_PUBLIC_V4,
+  page,
+  PUBLIC_V4,
+  redirect,
+  robots,
+} from "../__fixtures__/fake-site";
+import {
   createPageFetcher,
-  type DnsLookup,
   isPublicAddress,
   pinnedLookup,
   type PinnedRequest,
-  type RawResponse,
-  type ResolvedAddress,
   robotsAllows,
   robotsRulesFor,
   USER_AGENT,
@@ -17,69 +27,6 @@ import { PAGE_FETCH_CODES } from "./schema";
 
 const { fetching, time } = DISCOVERY_LIMITS;
 
-/** Every test runs here: a fake DNS, a fake site and a fixed clock. Nothing reaches the network. */
-const NOW = new Date("2026-12-01T12:00:00.000Z");
-const PUBLIC_V4 = "93.184.215.14";
-const OTHER_PUBLIC_V4 = "93.184.215.15";
-
-/** A fake DNS: each host's addresses. An unknown host fails as a real lookup does. */
-function fakeDns(table: Record<string, string[]>) {
-  const asked: string[] = [];
-  const lookup = vi.fn<DnsLookup>(async (host) => {
-    asked.push(host);
-    const addresses = table[host];
-    if (addresses === undefined) throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: "ENOTFOUND" });
-    return addresses.map((address): ResolvedAddress => ({ address, family: address.includes(":") ? 6 : 4 }));
-  });
-  return { lookup, asked };
-}
-
-type FakeResponse = {
-  status?: number;
-  headers?: Record<string, string>;
-  /** The body, as chunks. */
-  chunks?: (string | Uint8Array)[];
-};
-
-type SentRequest = { url: string; address: ResolvedAddress; headers: Record<string, string>; signal: AbortSignal };
-
-/**
- * A fake site, answered by the exact address. A `robots.txt` that isn't listed is a 404, as on
- * most sites; any other unlisted address fails the test.
- */
-function fakeSite(pages: Record<string, FakeResponse>) {
-  const sent: SentRequest[] = [];
-  const closed: string[] = [];
-  const request = vi.fn<PinnedRequest>(async ({ url, address, headers, signal }) => {
-    sent.push({ url: url.href, address, headers: { ...headers }, signal });
-    const page = pages[url.href] ?? (url.pathname === "/robots.txt" ? { status: 404 } : undefined);
-    if (page === undefined) throw new Error(`fake site: no page for ${url.href}`);
-    const lowerHeaders = Object.fromEntries(Object.entries(page.headers ?? {}).map(([key, value]) => [key.toLowerCase(), value]));
-    const response: RawResponse = {
-      status: page.status ?? 200,
-      header: (name) => lowerHeaders[name] ?? null,
-      body: (async function* () {
-        for (const chunk of page.chunks ?? []) yield typeof chunk === "string" ? new TextEncoder().encode(chunk) : chunk;
-      })(),
-      close: () => closed.push(url.href),
-    };
-    return response;
-  });
-  return { request, sent, closed };
-}
-
-const HTML = { "content-type": "text/html; charset=utf-8" };
-const page = (html: string, extra: FakeResponse = {}): FakeResponse => ({ status: 200, headers: HTML, chunks: [html], ...extra });
-const redirect = (location: string, status = 301): FakeResponse => ({ status, headers: { location } });
-const robots = (text: string): FakeResponse => ({ status: 200, headers: { "content-type": "text/plain" }, chunks: [text] });
-
-/** A fetcher over a fake DNS and a fake site. */
-function setup(pages: Record<string, FakeResponse>, dns: Record<string, string[]> = { "acme.example": [PUBLIC_V4] }) {
-  const { lookup, asked } = fakeDns(dns);
-  const site = fakeSite(pages);
-  const fetchPage = createPageFetcher({ lookup, request: site.request, now: () => NOW });
-  return { fetchPage, lookup, asked, ...site };
-}
 
 afterEach(() => {
   vi.useRealTimers();
@@ -88,7 +35,7 @@ afterEach(() => {
 
 describe("a page that passes every rule", () => {
   it("is read: final address, status, HTML and the time it was fetched", async () => {
-    const { fetchPage, sent } = setup({ "https://acme.example/contact": page("<p>Hello</p>") });
+    const { fetchPage, sent } = fakePageFetcher({ "https://acme.example/contact": page("<p>Hello</p>") });
     expect(await fetchPage("https://acme.example/contact")).toEqual({
       ok: true,
       finalUrl: "https://acme.example/contact",
@@ -101,7 +48,7 @@ describe("a page that passes every rule", () => {
   });
 
   it("connects only to the address it checked (DNS pinning)", async () => {
-    const { fetchPage, sent, lookup } = setup({ "https://acme.example/": page("ok") });
+    const { fetchPage, sent, lookup } = fakePageFetcher({ "https://acme.example/": page("ok") });
     await fetchPage("https://acme.example/");
     for (const request of sent) expect(request.address).toEqual({ address: PUBLIC_V4, family: 4 });
     // One lookup per request, and the request gets what that lookup answered.
@@ -109,25 +56,25 @@ describe("a page that passes every rule", () => {
   });
 
   it("prefers an IPv4 address when the host has both, all public", async () => {
-    const { fetchPage, sent } = setup({ "https://acme.example/": page("ok") }, { "acme.example": ["2606:4700:4700::1111", PUBLIC_V4] });
+    const { fetchPage, sent } = fakePageFetcher({ "https://acme.example/": page("ok") }, { "acme.example": ["2606:4700:4700::1111", PUBLIC_V4] });
     expect((await fetchPage("https://acme.example/")).ok).toBe(true);
     expect(sent.at(-1)?.address.address).toBe(PUBLIC_V4);
   });
 
   it("reads plain text pages", async () => {
-    const { fetchPage } = setup({ "https://acme.example/info.txt": page("Email jane@acme.example", { headers: { "content-type": "text/plain" } }) });
+    const { fetchPage } = fakePageFetcher({ "https://acme.example/info.txt": page("Email jane@acme.example", { headers: { "content-type": "text/plain" } }) });
     expect(await fetchPage("https://acme.example/info.txt")).toMatchObject({ ok: true, html: "Email jane@acme.example" });
   });
 
   it("decodes the body in its declared charset", async () => {
-    const { fetchPage } = setup({
+    const { fetchPage } = fakePageFetcher({
       "https://acme.example/": { status: 200, headers: { "content-type": "text/html; charset=windows-1252" }, chunks: [new Uint8Array([0x63, 0x61, 0x66, 0xe9])] },
     });
     expect(await fetchPage("https://acme.example/")).toMatchObject({ ok: true, html: "café" });
   });
 
   it("joins a body sent in many chunks", async () => {
-    const { fetchPage } = setup({ "https://acme.example/": page("", { chunks: ["<p>", "Hel", "lo</p>"] }) });
+    const { fetchPage } = fakePageFetcher({ "https://acme.example/": page("", { chunks: ["<p>", "Hel", "lo</p>"] }) });
     expect(await fetchPage("https://acme.example/")).toMatchObject({ ok: true, html: "<p>Hello</p>" });
   });
 });
@@ -148,14 +95,14 @@ describe("scheme, port and credentials: bad_url, before any DNS lookup", () => {
     "",
     `https://acme.example/${"a".repeat(DISCOVERY_LIMITS.sizes.urlChars)}`,
   ])("%s", async (url) => {
-    const { fetchPage, asked, request } = setup({});
+    const { fetchPage, asked, request } = fakePageFetcher({});
     expect(await fetchPage(url)).toEqual({ ok: false, code: "bad_url" });
     expect(asked).toEqual([]);
     expect(request).not.toHaveBeenCalled();
   });
 
   it("allows ports 80 and 443 on either scheme", async () => {
-    const { fetchPage } = setup({ "http://acme.example/": page("a"), "https://acme.example/": page("b") });
+    const { fetchPage } = fakePageFetcher({ "http://acme.example/": page("a"), "https://acme.example/": page("b") });
     expect((await fetchPage("http://acme.example:80/")).ok).toBe(true);
     expect((await fetchPage("https://acme.example:443/")).ok).toBe(true);
   });
@@ -175,7 +122,7 @@ describe("addresses: blocked_address", () => {
     ["a .internal host", "http://metadata.google.internal/"],
     ["a single-label host", "http://intranet/"],
   ])("refuses %s outright, with no DNS lookup", async (_name, url) => {
-    const { fetchPage, asked, request } = setup({});
+    const { fetchPage, asked, request } = fakePageFetcher({});
     expect(await fetchPage(url)).toEqual({ ok: false, code: "blocked_address" });
     expect(asked).toEqual([]);
     expect(request).not.toHaveBeenCalled();
@@ -215,24 +162,24 @@ describe("addresses: blocked_address", () => {
     ["Teredo", "2001:0:4136:e378::1"],
     ["IPv6 documentation", "2001:db8::1"],
   ])("refuses a host that resolves to %s (%s)", async (_name, address) => {
-    const { fetchPage, request } = setup({}, { "acme.example": [address] });
+    const { fetchPage, request } = fakePageFetcher({}, { "acme.example": [address] });
     expect(await fetchPage("https://acme.example/")).toEqual({ ok: false, code: "blocked_address" });
     expect(request).not.toHaveBeenCalled();
   });
 
   it("refuses a host that resolves to one public and one private address", async () => {
-    const { fetchPage, request } = setup({}, { "acme.example": [PUBLIC_V4, "10.0.0.5"] });
+    const { fetchPage, request } = fakePageFetcher({}, { "acme.example": [PUBLIC_V4, "10.0.0.5"] });
     expect(await fetchPage("https://acme.example/")).toEqual({ ok: false, code: "blocked_address" });
     expect(request).not.toHaveBeenCalled();
   });
 
   it("refuses a host whose name looks public but resolves to localhost", async () => {
-    const { fetchPage } = setup({}, { "localhost.acme.example": ["127.0.0.1"] });
+    const { fetchPage } = fakePageFetcher({}, { "localhost.acme.example": ["127.0.0.1"] });
     expect(await fetchPage("https://localhost.acme.example/")).toEqual({ ok: false, code: "blocked_address" });
   });
 
   it("calls a host DNS can't find, or that has no address, unreachable", async () => {
-    const { fetchPage } = setup({}, { "empty.example": [] });
+    const { fetchPage } = fakePageFetcher({}, { "empty.example": [] });
     expect(await fetchPage("https://missing.example/")).toEqual({ ok: false, code: "unreachable" });
     expect(await fetchPage("https://empty.example/")).toEqual({ ok: false, code: "unreachable" });
   });
@@ -263,7 +210,7 @@ describe("isPublicAddress", () => {
 
 describe("redirects", () => {
   it("follows a redirect, checking the new address again, and reports the final address", async () => {
-    const { fetchPage, sent } = setup(
+    const { fetchPage, sent } = fakePageFetcher(
       {
         "https://acme.example/old": redirect("https://www.acme.example/new"),
         "https://www.acme.example/new": page("moved"),
@@ -281,17 +228,17 @@ describe("redirects", () => {
   });
 
   it("resolves a relative Location against the page", async () => {
-    const { fetchPage } = setup({ "https://acme.example/a/b": redirect("../c?x=1", 302), "https://acme.example/c?x=1": page("ok") });
+    const { fetchPage } = fakePageFetcher({ "https://acme.example/a/b": redirect("../c?x=1", 302), "https://acme.example/c?x=1": page("ok") });
     expect(await fetchPage("https://acme.example/a/b")).toMatchObject({ ok: true, finalUrl: "https://acme.example/c?x=1" });
   });
 
   it.each([301, 302, 303, 307, 308])("follows a %s", async (status) => {
-    const { fetchPage } = setup({ "https://acme.example/a": redirect("/b", status), "https://acme.example/b": page("ok") });
+    const { fetchPage } = fakePageFetcher({ "https://acme.example/a": redirect("/b", status), "https://acme.example/b": page("ok") });
     expect((await fetchPage("https://acme.example/a")).ok).toBe(true);
   });
 
   it("refuses a redirect to a private address", async () => {
-    const { fetchPage, sent } = setup(
+    const { fetchPage, sent } = fakePageFetcher(
       { "https://acme.example/": redirect("https://evil.example/") },
       { "acme.example": [PUBLIC_V4], "evil.example": ["192.168.0.10"] },
     );
@@ -305,7 +252,7 @@ describe("redirects", () => {
     ["a file", "file:///etc/passwd", "bad_url"],
     ["another port", "https://acme.example:8443/", "bad_url"],
   ])("refuses a redirect to %s", async (_name, location, code) => {
-    const { fetchPage } = setup({ "https://acme.example/": redirect(location) });
+    const { fetchPage } = fakePageFetcher({ "https://acme.example/": redirect(location) });
     expect(await fetchPage("https://acme.example/")).toEqual({ ok: false, code });
   });
 
@@ -315,28 +262,28 @@ describe("redirects", () => {
         ...Array.from({ length }, (_, index) => [`https://acme.example/${index}`, redirect(`/${index + 1}`)]),
         [`https://acme.example/${length}`, page("end")],
       ]);
-    const ok = setup(chain(fetching.maxRedirects));
+    const ok = fakePageFetcher(chain(fetching.maxRedirects));
     expect(await ok.fetchPage("https://acme.example/0")).toMatchObject({ ok: true, finalUrl: `https://acme.example/${fetching.maxRedirects}` });
-    const tooMany = setup(chain(fetching.maxRedirects + 1));
+    const tooMany = fakePageFetcher(chain(fetching.maxRedirects + 1));
     expect(await tooMany.fetchPage("https://acme.example/0")).toEqual({ ok: false, code: "too_many_redirects" });
     // The last redirect isn't followed.
     expect(tooMany.sent.some((request) => request.url === `https://acme.example/${fetching.maxRedirects + 1}`)).toBe(false);
   });
 
   it("stops a redirect loop at the cap", async () => {
-    const { fetchPage } = setup({ "https://acme.example/a": redirect("/b"), "https://acme.example/b": redirect("/a") });
+    const { fetchPage } = fakePageFetcher({ "https://acme.example/a": redirect("/b"), "https://acme.example/b": redirect("/a") });
     expect(await fetchPage("https://acme.example/a")).toEqual({ ok: false, code: "too_many_redirects" });
   });
 
   it("treats a 3xx without a Location as an HTTP error", async () => {
-    const { fetchPage } = setup({ "https://acme.example/": { status: 302, headers: HTML } });
+    const { fetchPage } = fakePageFetcher({ "https://acme.example/": { status: 302, headers: HTML } });
     expect(await fetchPage("https://acme.example/")).toEqual({ ok: false, code: "http_error" });
   });
 });
 
 describe("robots.txt", () => {
   it("refuses a page robots.txt disallows for our user agent", async () => {
-    const { fetchPage, sent } = setup({
+    const { fetchPage, sent } = fakePageFetcher({
       "https://acme.example/robots.txt": robots("User-agent: JCA-Translator\nDisallow: /team\n"),
       "https://acme.example/team": page("never read"),
     });
@@ -345,12 +292,12 @@ describe("robots.txt", () => {
   });
 
   it("refuses a page robots.txt disallows for every agent", async () => {
-    const { fetchPage } = setup({ "https://acme.example/robots.txt": robots("User-agent: *\nDisallow: /\n") });
+    const { fetchPage } = fakePageFetcher({ "https://acme.example/robots.txt": robots("User-agent: *\nDisallow: /\n") });
     expect(await fetchPage("https://acme.example/contact")).toEqual({ ok: false, code: "robots" });
   });
 
   it("reads a page robots.txt allows", async () => {
-    const { fetchPage } = setup({
+    const { fetchPage } = fakePageFetcher({
       "https://acme.example/robots.txt": robots("User-agent: *\nDisallow: /private\n"),
       "https://acme.example/contact": page("ok"),
     });
@@ -358,7 +305,7 @@ describe("robots.txt", () => {
   });
 
   it("follows our own group over the * group", async () => {
-    const { fetchPage } = setup({
+    const { fetchPage } = fakePageFetcher({
       "https://acme.example/robots.txt": robots("User-agent: *\nDisallow: /\n\nUser-agent: jca-translator\nAllow: /\n"),
       "https://acme.example/contact": page("ok"),
     });
@@ -371,7 +318,7 @@ describe("robots.txt", () => {
     ["not plain text (an HTML page)", page("<h1>Not found</h1>")],
     ["too large", { status: 200, headers: { "content-type": "text/plain", "content-length": String(fetching.maxPageBytes + 1) } }],
   ])("allows the page when robots.txt is %s", async (_name, response) => {
-    const { fetchPage } = setup({ "https://acme.example/robots.txt": response as FakeResponse, "https://acme.example/contact": page("ok") });
+    const { fetchPage } = fakePageFetcher({ "https://acme.example/robots.txt": response as FakeResponse, "https://acme.example/contact": page("ok") });
     expect((await fetchPage("https://acme.example/contact")).ok).toBe(true);
   });
 
@@ -386,14 +333,14 @@ describe("robots.txt", () => {
   });
 
   it("reads robots.txt once per site, for many pages", async () => {
-    const { fetchPage, sent } = setup({ "https://acme.example/a": page("a"), "https://acme.example/b": page("b") });
+    const { fetchPage, sent } = fakePageFetcher({ "https://acme.example/a": page("a"), "https://acme.example/b": page("b") });
     await fetchPage("https://acme.example/a");
     await fetchPage("https://acme.example/b");
     expect(sent.filter((request) => request.url.endsWith("/robots.txt"))).toHaveLength(1);
   });
 
   it("reads robots.txt through the same safe path: a redirect to a private address isn't followed", async () => {
-    const { fetchPage, sent } = setup(
+    const { fetchPage, sent } = fakePageFetcher(
       { "https://acme.example/robots.txt": redirect("https://inside.example/robots.txt"), "https://acme.example/contact": page("ok") },
       { "acme.example": [PUBLIC_V4], "inside.example": ["10.0.0.1"] },
     );
@@ -402,7 +349,7 @@ describe("robots.txt", () => {
   });
 
   it("checks the robots.txt of the site a redirect leads to", async () => {
-    const { fetchPage } = setup(
+    const { fetchPage } = fakePageFetcher(
       {
         "https://acme.example/": redirect("https://shop.example/members"),
         "https://shop.example/robots.txt": robots("User-agent: *\nDisallow: /members\n"),
@@ -479,18 +426,18 @@ describe("the response", () => {
     ["XHTML served as XML", "application/xhtml+xml"],
     ["a type that only starts like HTML", "text/htmlx"],
   ])("refuses %s: wrong_type", async (_name, type) => {
-    const { fetchPage, closed } = setup({ "https://acme.example/file": { status: 200, headers: { "content-type": type }, chunks: ["x"] } });
+    const { fetchPage, closed } = fakePageFetcher({ "https://acme.example/file": { status: 200, headers: { "content-type": type }, chunks: ["x"] } });
     expect(await fetchPage("https://acme.example/file")).toEqual({ ok: false, code: "wrong_type" });
     expect(closed).toContain("https://acme.example/file");
   });
 
   it("refuses a body with no content type: wrong_type", async () => {
-    const { fetchPage } = setup({ "https://acme.example/file": { status: 200, chunks: ["x"] } });
+    const { fetchPage } = fakePageFetcher({ "https://acme.example/file": { status: 200, chunks: ["x"] } });
     expect(await fetchPage("https://acme.example/file")).toEqual({ ok: false, code: "wrong_type" });
   });
 
   it("refuses a body whose declared size is over the cap, without reading it", async () => {
-    const { fetchPage, closed } = setup({
+    const { fetchPage, closed } = fakePageFetcher({
       "https://acme.example/big": { status: 200, headers: { ...HTML, "content-length": String(fetching.maxPageBytes + 1) }, chunks: ["x"] },
     });
     expect(await fetchPage("https://acme.example/big")).toEqual({ ok: false, code: "too_big" });
@@ -524,18 +471,18 @@ describe("the response", () => {
   });
 
   it("reads a body of exactly the cap", async () => {
-    const { fetchPage } = setup({ "https://acme.example/": page("", { chunks: [new Uint8Array(fetching.maxPageBytes).fill(0x61)] }) });
+    const { fetchPage } = fakePageFetcher({ "https://acme.example/": page("", { chunks: [new Uint8Array(fetching.maxPageBytes).fill(0x61)] }) });
     expect(await fetchPage("https://acme.example/")).toMatchObject({ ok: true });
   });
 
   it.each([401, 402, 403])("calls a %s a login or paywall, and stops there", async (status) => {
-    const { fetchPage, sent } = setup({ "https://acme.example/members": { status, headers: HTML, chunks: ["Log in"] } });
+    const { fetchPage, sent } = fakePageFetcher({ "https://acme.example/members": { status, headers: HTML, chunks: ["Log in"] } });
     expect(await fetchPage("https://acme.example/members")).toEqual({ ok: false, code: "login_or_paywall" });
     expect(sent.at(-1)?.url).toBe("https://acme.example/members");
   });
 
   it.each([400, 404, 410, 429, 500, 503, 304, 100])("calls a %s an HTTP error", async (status) => {
-    const { fetchPage } = setup({ "https://acme.example/": { status, headers: HTML, chunks: ["x"] } });
+    const { fetchPage } = fakePageFetcher({ "https://acme.example/": { status, headers: HTML, chunks: ["x"] } });
     expect(await fetchPage("https://acme.example/")).toEqual({ ok: false, code: "http_error" });
   });
 });
@@ -592,7 +539,7 @@ describe("timeout", () => {
 
 describe("what is sent", () => {
   it("sends only the user agent, accept and accept-encoding: never a cookie or Authorization", async () => {
-    const { fetchPage, sent } = setup({
+    const { fetchPage, sent } = fakePageFetcher({
       // The site tries to set a cookie, then redirects: the cookie is never sent back.
       "https://acme.example/login-free": { status: 302, headers: { location: "/next", "set-cookie": "session=abc; Path=/" } },
       "https://acme.example/next": page("ok", { headers: { ...HTML, "set-cookie": "track=1" } }),
@@ -611,7 +558,7 @@ describe("what is sent", () => {
     expect(USER_AGENT).toMatch(/^JCA-Translator\/\d+\.\d+ /);
     expect(USER_AGENT).toContain("https://www.juntocommunity.org");
     expect(USER_AGENT).not.toMatch(/Mozilla|Chrome|Safari|Gecko/);
-    const { fetchPage, sent } = setup({ "https://acme.example/": page("ok") });
+    const { fetchPage, sent } = fakePageFetcher({ "https://acme.example/": page("ok") });
     await fetchPage("https://acme.example/");
     for (const request of sent) expect(request.headers["user-agent"]).toBe(USER_AGENT);
   });
@@ -660,7 +607,7 @@ describe("never throws, never logs", () => {
   });
 
   it("refuses input that isn't a string", async () => {
-    const { fetchPage } = setup({});
+    const { fetchPage } = fakePageFetcher({});
     for (const value of [undefined, null, 42, {}, ["https://acme.example/"]]) {
       expect(await fetchPage(value as unknown as string)).toEqual({ ok: false, code: "bad_url" });
     }
@@ -668,7 +615,7 @@ describe("never throws, never logs", () => {
 
   it("writes nothing to the console, whatever happens", async () => {
     const spies = (["log", "info", "warn", "error", "debug"] as const).map((method) => vi.spyOn(console, method).mockImplementation(() => {}));
-    const { fetchPage } = setup(
+    const { fetchPage } = fakePageFetcher(
       {
         "https://acme.example/ok": page("jane@acme.example"),
         "https://acme.example/redirect": redirect("https://inside.example/"),
@@ -747,7 +694,7 @@ describe("the same codes as the fake web (TR-59)", () => {
       if (fakePage.sizeBytes !== undefined) headers["content-length"] = String(fakePage.sizeBytes);
       pages[fakePage.url] = { status: fakePage.status, headers, chunks: [fakePage.html] };
     }
-    const { fetchPage } = setup(pages);
+    const { fetchPage } = fakePageFetcher(pages);
     for (const { url } of world.pages) {
       const [real, simulated] = [await fetchPage(url), await fake.fetchPage(url)];
       expect(real.ok ? "ok" : real.code, url).toBe(simulated.ok ? "ok" : simulated.code);

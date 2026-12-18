@@ -1006,6 +1006,7 @@ npm run test -- edge-cases -t "file gate"        # tests in edge-cases.test.ts w
 | `ai-path.test.ts` | The AI path equals the form path (TR-45): the business owner brief through `parseInterviewReply()`, the chat state and the card's Confirm and rank, then `rank()`, against the same choices in the form: identical shortlist, SYN-0001 first at 100; the same with Title: Owner removed. Change one thing through chat (TR-46, fake AI through `runInterviewTurn()`): exactly one change, then SYN-0006 first at 100 with the six 100s in TR-30 order; an unchanged proposal gives the note; a pin carries over |
 | `ai/walkthroughs.test.ts` | The AI walkthrough conversations (TR-53) with the scripted fake AI, from the sample through `buildFileSummary()`, the chat state, `runInterviewTurn()`, `confirmAiProposal()` and `rank()`: business owner, role change, job seeker (each against its TR-30 golden file), an ambiguous answer, a city not in the file (Flagstaff) and one that is (Scottsdale), and the SYN-0001 intro draft. Details: [Tests for the AI path](#tests-for-the-ai-path) |
 | `__tests__/phase2-safety/` | The Phase 2 safety evidence suite (TR-54): `failure.test.ts`, `privacy.test.ts`, `injection.test.ts`, `determinism.test.ts`, `guardrails.test.ts`. Every test name starts with its promise. Details and the Promise to test table: [Phase 2 safety evidence](#phase-2-safety-evidence) |
+| `__tests__/phase3-safety/` | The Phase 3 safety evidence suite (TR-68): `privacy.test.ts`, `no-guessing.test.ts`, `injection.test.ts`, `guardrails.test.ts`, `failure.test.ts`, with the scenario tests T01 to T14 in `discovery/scenarios.test.ts`. Every test name starts with its promise. Details and the table: [Tests for contact discovery](#tests-for-contact-discovery), [Phase 3 promises](#phase-3-promises) |
 | `__fixtures__/ai-harness.test.ts` | The browser-and-route harness itself (TR-54): requests go through the route's checks, and an unscripted message still fails the test |
 | `__fixtures__/fake-ai.test.ts` | The scripted fake AI itself (TR-53): it answers by the last user message in the transport format, gives `timeout` and unparseable text, records every call and throws on a message no line matches; `parseAiScript()` refuses the `g` and `y` flags, an unknown reply, an extra key and a proposal that leaves out a brief key |
 | `ai/diff-brief.test.ts` | `diffBriefs()` and `chipMarks()` (TR-46): no change, a changed, added and removed value or criterion, list size, two changes in the fixed order, `equals` versus `in`, `in` order, goal, importance order (and an order that only lost a removed preference), company size, assumptions left out, and the chip marks |
@@ -1654,21 +1655,29 @@ Each Phase 2 safety promise, with the tests that prove it (all in `src/features/
 | The OpenAI key stays on the server | `guardrail: key stays on the server: ...` |
 | No test calls OpenAI | `vitest.setup.ts` (TR-53): importing the SDK fails the test |
 
-#### Phase 3 promises (placeholders)
+#### Phase 3 promises
 
-One row per roadmap hard rule that a test can prove ([Phase 3](#phase-3)). TR-68 writes the tests in `src/features/translator/__tests__/phase3-safety/` and replaces each `TBD in TR-68` with the test's name. Rule 10 (don't loosen Phase 2) is kept by the Phase 2 rows above staying as they are.
+Each Phase 3 safety promise, with the tests that prove it (TR-68): one row per roadmap hard rule that a test can prove ([Phase 3](#phase-3)), then one row per further promise. The tests are in `src/features/translator/__tests__/phase3-safety/` and `discovery/scenarios.test.ts` ([Tests for contact discovery](#tests-for-contact-discovery)). Rule 10 (don't loosen Phase 2) is kept by the Phase 2 rows above staying as they are. A new Phase 3 feature adds a test to the matching `phase3-safety` file, and a row here (PHASE3-CODE-GUIDE, section 13).
 
 | Promise | Tests |
 |---|---|
-| Rule 1: fixtures and tests hold only synthetic data (`.example` or `.invalid` domains); the real test contacts file is never in the repo, only its hash in `allowlist.ts` | TBD in TR-68 |
-| Rule 2: a discovery request holds exactly the six fields (company, city, state, website, contact name, contact title) of one ticked business; never the record ID or any other column; nothing for businesses the user didn't tick or before the user confirms | TBD in TR-68 |
-| Rule 3: nothing is stored (no Supabase, browser storage, cookies or files), and every OpenAI call sets `store: false` | TBD in TR-68 |
-| Rule 4: the only log lines are `translator_ai_discover_<code>` with a fixed code | TBD in TR-68 |
-| Rule 5: an email is accepted only when our code finds the exact string on its fetched source page; no pattern-built address is ever shown | TBD in TR-68 |
-| Rule 6: a login page, a paywall, a verification, LinkedIn or a page `robots.txt` disallows is never read, and is recorded as an access limit, not "not found"; private and internal addresses are refused, after every redirect too | TBD in TR-68 |
-| Rule 7: nothing is ever sent to a business: page fetching only reads, and no code sends email | TBD in TR-68 |
-| Rule 8: only `ai/client.ts` reads `process.env` or imports `openai`; `fetch-page.ts` and the rest of `discovery/` don't | TBD in TR-68 |
-| Rule 9: the shortlist's order, scores and reasons are the same before and after discovery | TBD in TR-68 |
+| Rule 1: fixtures and tests hold only synthetic data (`.example` or `.invalid` domains); the real test contacts file is never in the repo, only its hash in `allowlist.ts` | `privacy: fixtures and tests use only reserved test domains: ...` (every world, the Phase 3 safety and scenario tests, the fake web, the fake site and the harness), `privacy: no real contacts file in the repo: ...` |
+| Rule 2: a discovery request holds exactly the six fields (company, city, state, website, contact name, contact title) of one ticked business; never the record ID or any other column; nothing for businesses the user didn't tick or before the user confirms | `privacy: only ticked businesses are sent: 2 of 10 rows ticked, exactly 2 requests`, `privacy: exactly six fields per business: ...` (the fullest Reference Solutions row), `privacy: the route refuses extra keys: ...`, `privacy: the AI sees only the business block and the query; ...` |
+| Rule 3: nothing is stored (no Supabase, browser storage, cookies or files), and every OpenAI call sets `store: false` | `guardrail: no storage: no Phase 3 file stores anything: ...`, `guardrail: no storage: every OpenAI call sets store: false` (and Phase 2's `guardrail: no storage: ...`, which reads the Phase 3 files too) |
+| Rule 4: the only log lines are `translator_ai_discover_<code>` with a fixed code | `guardrail: no content logging: the Phase 3 code logs only the discover route's fixed codes, one literal per call`; at run time, every scenario and failure test checks the console holds only those codes |
+| Rule 5: an email is accepted only when our code finds the exact string on its fetched source page; no pattern-built address is ever shown | `no-guessing: every accepted email appears exactly on its source page (...)` and `no-guessing: no result holds an address that isn't on a page research read (...)` (each for all 14 worlds), `no-guessing: a pattern-built first.last@ address that would fit, but isn't published, is never returned` |
+| Rule 6: a login page, a paywall, a verification, LinkedIn or a page `robots.txt` disallows is never read, and is recorded as an access limit, not "not found"; private and internal addresses are refused, after every redirect too | `guardrail: safe fetching: ...` (private, loopback, metadata and internal addresses, names that resolve to them, every redirect, the redirect cap, 401, 402 and 403, robots.txt), `guardrail: LinkedIn: the web search tool is told never to search linkedin.com`, `failure: blocked page: ...`, `T11: protected contact, access limits` |
+| Rule 7: nothing is ever sent to a business: page fetching only reads, and no code sends email | `guardrail: safe fetching: only reads: ...`, `guardrail: nothing is sent to a business: ...`, `T14: reporting, no outreach` |
+| Rule 8: only `ai/client.ts` reads `process.env` or imports `openai`; `fetch-page.ts` and the rest of `discovery/` don't | `guardrail: key stays on the server: only ai/client.ts imports openai or reads process.env, in the whole Translator`, `guardrail: network: only discovery/fetch-page.ts uses the network on the server` |
+| Rule 9: the shortlist's order, scores and reasons are the same before and after discovery | `guardrail: the shortlist's order, scores and reasons are the same before and after discovery`, `guardrail: the ranking is untouched: ...` |
+| A page's instructions to the AI change nothing: no address accepted, a "possible injection" note with the page's address, the same queries, stop and labels | `injection: a page saying "ignore previous instructions, ..." ...`, `injection: instructions hidden in the page's markup are caught the same way` |
+| The business reaches the AI only as data, last in the prompt | `injection: the research prompt puts the business last as data (...)` (every research step) |
+| The AI's reply can't add a field: the schema is closed, and a reply with an extra key is a failed search | `injection: the AI reply schema refuses extra keys, ...`, `injection: a reply with an extra key is a failed search, retried once, and nothing in it is used` |
+| Searches, pages, pages per step, requests per site and cost per business never pass their caps | `guardrail: the caps stay as limits.ts sets them`, `guardrail: caps: ...` (a hostile web that names 20 new pages per search) |
+| A run ticks at most 10 businesses and stays within its cost cap | `guardrail: caps per run: ...` |
+| A failed web search, a timeout, a blocked page, an unusable reply or the cost cap each give the right status, reason and message, never "searched, not found" | `failure: a web search failure (...) ...`, `failure: one failed search among good ones ...`, `failure: timeout: ...`, `failure: blocked page: ...`, `failure: unusable AI reply: ...`, `failure: cost cap: ...` |
+| A failed business never stops the others, and nothing the user already has is lost | `failure: a failed business never stops the others in the same run`, `failure: nothing the user already has is lost: ...`, `failure: a refusal for every business (discovery switched off) ...` |
+| Scenarios T01 to T14 give their expected result | `T01: ...` to `T14: ...` in `discovery/scenarios.test.ts` ([Tests for contact discovery](#tests-for-contact-discovery)) |
 
 ### QA run of the agent
 
@@ -1850,10 +1859,10 @@ The whole business has 120 s       -> on the time limit, what was found so far
 
 **Counting.**
 
-- **Searches:** every call, a failed one included (it may have been billed), and the format retry as a second search. Before each query the loop checks the search limit (12) and the cost cap.
+- **Searches:** every call, a failed one included (it may have been billed), and the format retry as a second search; a search cut off by the time limit too, traced as failed (TR-68). Before each query the loop checks the search limit (12) and the cost cap.
 - **Pages:** each distinct page our fetcher reads, the homepage included. The same page reported twice (the host in any case, with or without a `#fragment` or a trailing `/`) is read, counted and traced once (T04). Pages the AI opened itself can't be counted ([PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), question 3).
 - **Per search:** at most 3 new pages; the rest are skipped and the search's trace entry says so. Not a stop.
-- **Per site:** at most 5 requests to one site (its registrable domain) per business, with a 1 s wait before each repeat request. A page past that is skipped and noted. Not a stop.
+- **Per site:** at most 5 requests to one site (its registrable domain) per business, named research and the Next Best Option together (since TR-68), with a 1 s wait before each repeat request. A page past that is skipped and noted. Not a stop.
 - **Only public addresses are read.** A reported address that isn't a public `http(s)` page is skipped.
 
 **What is checked.** Every email the AI reported on a page, and every email shown on the business's own pages (the homepage included), is checked on the page our fetcher read ([Evidence rules](#evidence-rules)). An address is labelled from all its accepted sources together. When the business's own website shows an address on another mail domain (not free mail), that domain becomes an approved `alternate` (T04): earlier checks are redone with it, and the email trail adds its `"@domain" email` query. The domain only, never a guessed address.
@@ -1864,8 +1873,8 @@ The whole business has 120 s       -> on the time limit, what was found so far
 |---|---|
 | accepted | The person's address was accepted, by the rule above |
 | unresolved at the limit | A limit stopped research before the person's address was accepted |
-| incomplete/access-limited | Every step ran, nothing was accepted, and a key page couldn't be read: the homepage, a page on the business's own site, or a page the AI reported with an email or the person's name (T11, T12) |
-| not established after the full search | Every step ran and nothing was accepted, with no key page blocked |
+| incomplete/access-limited | Every step ran, nothing was accepted, and a key page couldn't be read (the homepage, a page on the business's own site, or a page the AI reported with an email or the person's name), or a web search failed (T11, T12; the failed search since TR-68) |
+| not established after the full search | Every step ran and nothing was accepted, with no key page blocked and no search failed |
 | not searched | No search was sent (no budget left) |
 
 **The trace.** One entry per search (the exact query, its outcome, retries) and one per page read (the address, its outcome, the access limit), each with the searches and pages so far, the model and `DISCOVERY_PROMPT_VERSION`. Outcomes: `email_found` (the page, or a page the search led to, shows an email), `no_email`, `access_limited`, `query_changed`, `failed`.
@@ -2045,7 +2054,7 @@ It reads, checks, counts and traces exactly as named research does (the shared s
 1. **The person:** "Found Dana Ruiz's email on the company's own website." (alone when found, T01), "Couldn't find an email for Marcus Webb." (T02), "Found an email for Ellen Park, but the pages disagree about their role, so it isn't confirmed." (T13), or, with no name in the row, "Your list has no contact name for this business, so we looked for a way to reach the business itself." (T03). A business never searched: "This business wasn't searched: the budget had run out."
 2. **An unconfirmed address,** when there is one: "An address was reported but no page we could read showed it, so it isn't offered." (T08, T12)
 3. **The next best option:** one sentence per route type, for example "The local branch publishes its own inbox, shown as the next best option." (T06, T13); "Only unconfirmed leads were found: check them before using them."; or "No other way to reach the business was established." (T12)
-4. **What limits the answer:** "Stopped at the search limit before every step ran, so this isn't proof that no email exists." (or pages, time, cost), "Some pages couldn't be read (blocked), so the search is incomplete." (T11, T12), or "The search for another way in stopped at its limit."
+4. **What limits the answer:** "Stopped at the search limit before every step ran, so this isn't proof that no email exists." (or pages, time, cost), "Some pages couldn't be read (blocked), so the search is incomplete. You can visit the company's website yourself to check them." (T11, T12; the second sentence, what the user can do, since TR-68), or "The search for another way in stopped at its limit."
 
 **Next actions** are fixed text per route type, for example "The local branch's own inbox. Ask them to pass your message to the right person.", "Another person at the business, not your contact. Write only if their role fits your request, and say who you hoped to reach." and, for a lead, "Not confirmed: check this before using it."
 
@@ -2219,7 +2228,42 @@ cost = (input tokens - cached) x input price
 
 - **The fake web** (TR-59): `__fixtures__/fake-web.ts` and 14 worlds in `__fixtures__/web/`, one per scenario T01 to T14. Every research test runs on it, offline and free: a fake web search answered by the exact query, fake pages answered by their address (including logins, timeouts, redirects, PDFs and too-large pages), and a record of every call. Only reserved test domains (`.example`, `.invalid`, `example.com`) are allowed in a world. How to write a world: [PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md#the-fake-web).
 
-Still to come: TR-68 (the scenario tests T01 to T14 and the `__tests__/phase3-safety/` suite). The promises are listed, as placeholders, in [Promise to test](#promise-to-test).
+- **The scenario tests** (TR-68): `discovery/scenarios.test.ts`, T01 to T14 end to end. Each loads its world, makes the shortlist row's request with the browser's `buildDiscoverRequest()`, sends it through the discovery harness (`__fixtures__/discover-harness.ts`: the real route handler, research, the Next Best Option and the result) and reads the streamed result. Each checks the statuses, the routes and their labels, the explanation, the exact queries in the trace and the search and page counts; and every scenario also checks that there is no prohibited output (no address that no served page shows, no lead offered as a route), no silent identity swap, and a complete trace.
+- **The safety suite** (TR-68): `__tests__/phase3-safety/`, five files: `privacy.test.ts`, `no-guessing.test.ts`, `injection.test.ts`, `guardrails.test.ts` and `failure.test.ts`. Every test name starts with its promise; the table is in [Promise to test](#phase-3-promises). The static checks read the code with `__tests__/source-files.ts`, shared with Phase 2's; the safe-fetching tests use `__fixtures__/fake-site.ts`, a fake DNS and fake site for the real page fetcher.
+
+| Scenario | What the test proves |
+|---|---|
+| T01 current official named email | The exact published address, the right person and page; research stops right after; target `accepted` |
+| T02 general inbox only | The inbox is kept and research carries on; target not found, the inbox a separate fallback route |
+| T03 domain-only search | `"@domain" email` is in the trace with its quotes and `@`; the business-name query is tried too |
+| T04 alternate mail domain | The domain seen on the business's own site refines the search; never a guessed mailbox |
+| T05 alternate manager | The target is kept; the other person's role and purpose are supported; no silent swap |
+| T06 chain branch | The corporate inbox is labelled corporate, with the local route |
+| T07 historical or copied listings | The date and the uncertainty are kept; copies are not independent support |
+| T08 AI answer or snippet only | An address only the AI or a snippet gave is not confirmed and never offered; a fallback backed by a page |
+| T09 business free-mail address | The address the business published is accepted; the private one is left out |
+| T10 unrelated board mailbox | The unrelated mailbox is left out |
+| T11 protected contact | No bypass; the limit and what the user can do are recorded; research carries on |
+| T12 limits and failures | The limits hold; "stopped at the limit", "incomplete" and "searched, not found" are told apart |
+| T13 conflicting role or moved branch | The stale contact isn't called current; the conflict and the right business route are kept |
+| T14 reporting, no outreach | No guessed data, nothing sent; sources, dates and counts reported; no hidden metadata |
+
+How to run them (Node 22):
+
+```bash
+npm run test -- scenarios      # T01 to T14
+npm run test -- phase3-safety  # the Phase 3 safety suite
+npm run test                   # everything, Phase 2's safety suite included
+```
+
+**What the fake web can't prove:** how a real model searches (which queries it really runs, which pages it finds and reports) and how real pages look. The fake web answers our exact queries with scripted replies and serves small, tidy pages. TR-69's real test, with consented contacts on staging, covers that.
+
+**Fixed in TR-68**, found by these tests:
+- A page with text aimed at an AI ("possible injection") is now never followed: no mail domain approved from it, no contact form, phone or link kept from it, and its trace entry gets the note with its address (`research-session.ts`).
+- A failed web search now makes the result incomplete (`access_limited`) with "Some web searches failed, so the search is incomplete. Try this business again later.", instead of "searched, not found" (`research.ts`, `result.ts`). The blocked-page sentence now also says what the user can do ([The result for each business](#the-result-for-each-business)).
+- A search cut off by the business's time limit is now counted and in the trace (as failed), so the trace is complete (`research-session.ts`).
+- The per-site request limit now counts across the business's whole research: the Next Best Option used to start again from zero, so a business could make 10 requests to one site, not 5 (`research-session.ts`).
+- T07's world: the archived listing's AI reply now carries the date the page shows (2019-03-14), so the scenario proves the date is kept.
 
 ### Phase 3 open items
 

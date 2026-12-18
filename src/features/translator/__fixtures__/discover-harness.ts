@@ -1,7 +1,19 @@
 import type { FetchFn } from "../ai/post-ai";
+import {
+  type DiscoveryAction,
+  discoveryReducer,
+  type DiscoveryState,
+  discoverOutcome,
+  nextToStart,
+  type TickableRow,
+} from "../discovery/discovery-session";
 import { handleDiscoverRequest, type DiscoverRouteDeps } from "../discovery/handle-discover-request";
-import type { DiscoveryInput, ResultEnvelope } from "../discovery/types";
-import { createFakeWeb, FAKE_WEB_NOW, type FakeWeb, loadWebWorld, type WebWorld } from "./fake-web";
+import { postDiscover } from "../discovery/post-discover";
+import type { DiscoveryInput, ResultEnvelope, WebSearchCall } from "../discovery/types";
+import { matchKey } from "../normalize/match-key";
+import type { Category } from "../normalize/types";
+import { createFakeWeb, EMPTY_SEARCH_REPLY, FAKE_WEB_NOW, type FakeWeb, loadWebWorld, type WebWorld } from "./fake-web";
+import { fullRsRecord } from "./rs-row";
 
 /**
  * The browser and the discovery route together, without a server (TR-65), so a test can follow a
@@ -16,6 +28,11 @@ import { createFakeWeb, FAKE_WEB_NOW, type FakeWeb, loadWebWorld, type WebWorld 
  *   `settled()` waits until every line is recorded.
  * - The route's dependencies can be changed between requests (`deps`): log out, switch discovery
  *   off, hit the rate limit.
+ * - `rowFor()` makes a shortlist row for a world's business, `runDiscovery()` runs a confirmed run
+ *   as `useDiscovery()` does, and `NOTHING_FOUND_SEARCH` is a web where nothing is found (TR-68).
+ * - `researchWorld()` researches a world's business and gives the harness and the result (TR-68).
+ * - `emailsIn()` and `servedPages()` let a test check that every address in a result was on a
+ *   page the fake web served (TR-68).
  *
  * Test-only. App code must never import anything from __fixtures__.
  */
@@ -122,13 +139,120 @@ export function createDiscoverHarness(world: WebWorld, overrides: Partial<Discov
 }
 
 /**
+ * Researches `world`'s own business through the real route on its fake web, and gives the harness
+ * (its record of every request, search and page) and the result envelope. Throws when the route
+ * gives no result line. For the safety tests (TR-68).
+ */
+export async function researchWorld(
+  world: WebWorld,
+  overrides: Partial<DiscoverRouteDeps> = {},
+): Promise<{ harness: DiscoverHarness; result: ResultEnvelope }> {
+  const harness = createDiscoverHarness(world, overrides);
+  const { lines } = await harness.discover(world.business);
+  const line = lines.find((l) => (l as { type: string }).type === "result") as { result: ResultEnvelope } | undefined;
+  if (!line) throw new Error(`No result for ${world.description.slice(0, 3)}`);
+  return { harness, result: line.result };
+}
+
+/**
  * The result envelope the real route gives for the fake-web world `name` (`t01-official-email`),
  * researched for the world's own business. For the screen's and the export's tests (TR-66, TR-67).
  */
 export async function worldResult(name: string): Promise<ResultEnvelope> {
-  const world = loadWebWorld(name);
-  const { lines } = await createDiscoverHarness(world).discover(world.business);
-  const line = lines.find((l) => (l as { type: string }).type === "result") as { result: ResultEnvelope } | undefined;
-  if (!line) throw new Error(`No result for ${name}`);
-  return line.result;
+  return (await researchWorld(loadWebWorld(name))).result;
+}
+
+/** A web search where every query finds nothing (one search, no tokens), so research runs every step without a script. */
+export const NOTHING_FOUND_SEARCH: WebSearchCall = async (request) => ({
+  ok: true,
+  raw: JSON.stringify(EMPTY_SEARCH_REPLY),
+  searchesUsed: 1,
+  queriesRun: [request.query],
+  sources: [],
+  usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 },
+});
+
+/** A display value as the normalize step gives it (a category's shape, which also fits plain text). */
+const shown = (value: string | null): Category =>
+  value === null ? { known: false, reason: "blank", original: null } : { known: true, original: value, value, key: matchKey(value) };
+
+/**
+ * A shortlist row for `business`, as the Results step holds it: the fullest invented Reference
+ * Solutions record (`fullRsRecord()`: phone, email, address, ZIP, NAICS, executives and an IUSA
+ * Number), with record ID `recordId` and the six fields set to `business`'s. So a test can tick
+ * it, send it with `buildDiscoverRequest()`, and check that nothing but the six fields left.
+ */
+export function rowFor(business: DiscoveryInput, recordId: string, rank = 1): TickableRow {
+  const base = fullRsRecord().normalized;
+  return {
+    rank,
+    record: {
+      normalized: {
+        ...base,
+        recordId,
+        company: shown(business.company),
+        city: shown(business.city),
+        state: shown(business.state),
+        website: shown(business.website),
+        name: shown(business.contactName),
+        title: shown(business.contactTitle),
+      },
+    },
+  };
+}
+
+/**
+ * Does what `useDiscovery()` does after Confirm: starts `nextToStart()`'s business (up to three at
+ * once) through `postDiscover()` on the harness's `fetch`, and dispatches each progress line and
+ * outcome, until nothing is queued or searching. Gives the final state.
+ */
+export async function runDiscovery(harness: DiscoverHarness, start: DiscoveryState): Promise<DiscoveryState> {
+  let state = start;
+  const dispatch = (action: DiscoveryAction) => {
+    state = discoveryReducer(state, action);
+  };
+  let requestId = 0;
+  const running = new Set<Promise<void>>();
+  for (;;) {
+    const recordId = nextToStart(state);
+    const entry = recordId === null ? undefined : state.runs[recordId];
+    if (recordId !== null && entry?.status === "queued") {
+      const id = ++requestId;
+      dispatch({ type: "start", recordId, requestId: id });
+      const task: Promise<void> = postDiscover(harness.fetch, entry.request, new AbortController().signal, (p) =>
+        dispatch({ type: "progress", recordId, requestId: id, ...p }),
+      ).then((result) => {
+        running.delete(task);
+        if (result.kind !== "aborted") dispatch({ ...discoverOutcome(result), recordId, requestId: id });
+      });
+      running.add(task);
+      continue;
+    }
+    if (running.size === 0) return state;
+    await Promise.race(running);
+  }
+}
+
+/** Every email address written in `text`, lowercased, once each. A bare `@domain` (as in a query) is not an address. */
+export function emailsIn(text: string): string[] {
+  return [...new Set((text.match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi) ?? []).map((email) => email.toLowerCase()))];
+}
+
+/**
+ * The HTML the fake web served for every page `web` read, redirects followed, by the address read.
+ * What a result's addresses may come from: nothing else reached research but the AI's own reports.
+ */
+export function servedPages(world: WebWorld, web: FakeWeb): Map<string, string> {
+  const served = new Map<string, string>();
+  for (const call of web.calls) {
+    if (call.kind !== "page") continue;
+    let url: string | undefined = call.url;
+    for (let hop = 0; url !== undefined && hop <= 10; hop += 1) {
+      const page = world.pages.find((item) => item.url === url);
+      if (page === undefined) break;
+      served.set(page.url, page.html);
+      url = page.redirectTo;
+    }
+  }
+  return served;
 }

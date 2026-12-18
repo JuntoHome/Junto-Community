@@ -1,23 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { createDiscoverHarness } from "../__fixtures__/discover-harness";
-import { EMPTY_SEARCH_REPLY, loadWebWorld } from "../__fixtures__/fake-web";
+import { createDiscoverHarness, NOTHING_FOUND_SEARCH, runDiscovery } from "../__fixtures__/discover-harness";
+import { loadWebWorld } from "../__fixtures__/fake-web";
 import { fullRsRecord } from "../__fixtures__/rs-row";
 import type { FetchFn } from "../ai/post-ai";
 import type { Text } from "../normalize/types";
-import {
-  buildDiscoverRequest,
-  type DiscoveryAction,
-  discoveryReducer,
-  type DiscoveryState,
-  discoverOutcome,
-  initialDiscoveryState,
-  nextToStart,
-  type ShownRow,
-  type TickableRow,
-} from "./discovery-session";
+import { buildDiscoverRequest, discoveryReducer, initialDiscoveryState, type ShownRow, type TickableRow } from "./discovery-session";
 import { DISCOVER_ROUTE, type DiscoveryProgress, postDiscover } from "./post-discover";
 import type { DiscoverRequest } from "./request-schema";
-import type { ResultEnvelope, WebSearchCall } from "./types";
+import type { ResultEnvelope } from "./types";
 
 const T01 = loadWebWorld("t01-official-email");
 const REQUEST: DiscoverRequest = { business: T01.business };
@@ -244,52 +234,14 @@ describe("through the discovery harness: the browser and the real route together
   });
   const shown: ShownRow[] = rows.map((r) => ({ recordId: r.record.normalized.recordId, rank: r.rank }));
 
-  /** A web where every search finds nothing, so research runs every step without a scripted query. */
-  const nothingFound: WebSearchCall = async (request) => ({
-    ok: true,
-    raw: JSON.stringify(EMPTY_SEARCH_REPLY),
-    searchesUsed: 1,
-    queriesRun: [request.query],
-    sources: [],
-    usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 },
-  });
-
-  /** Does what `useDiscovery()` does: starts `nextToStart()`'s business, up to three at once, until the run ends. */
-  async function runAll(harness: ReturnType<typeof createDiscoverHarness>, start: DiscoveryState) {
-    let state = start;
-    const dispatch = (action: DiscoveryAction) => {
-      state = discoveryReducer(state, action);
-    };
-    let requestId = 0;
-    const running = new Set<Promise<void>>();
-    for (;;) {
-      const recordId = nextToStart(state);
-      const entry = recordId === null ? undefined : state.runs[recordId];
-      if (recordId !== null && entry?.status === "queued") {
-        const id = ++requestId;
-        dispatch({ type: "start", recordId, requestId: id });
-        const task: Promise<void> = postDiscover(harness.fetch, entry.request, new AbortController().signal, (p) =>
-          dispatch({ type: "progress", recordId, requestId: id, ...p }),
-        ).then((result) => {
-          running.delete(task);
-          if (result.kind !== "aborted") dispatch({ ...discoverOutcome(result), recordId, requestId: id });
-        });
-        running.add(task);
-        continue;
-      }
-      if (running.size === 0) return state;
-      await Promise.race(running);
-    }
-  }
-
   it("privacy: ticking 3 rows sends exactly 3 requests, each with only the 6 fields; the unticked rows send nothing", async () => {
-    const harness = createDiscoverHarness(T01, { webSearch: nothingFound });
+    const harness = createDiscoverHarness(T01, { webSearch: NOTHING_FOUND_SEARCH });
     let state = initialDiscoveryState;
     for (const r of [rows[4], rows[0], rows[2]]) state = discoveryReducer(state, { type: "toggle", row: r, shown });
     state = discoveryReducer(state, { type: "open-confirm", shown });
     state = discoveryReducer(state, { type: "confirm", shown });
 
-    state = await runAll(harness, state);
+    state = await runDiscovery(harness, state);
     await harness.settled();
 
     expect(harness.bodies).toHaveLength(3);
@@ -312,11 +264,11 @@ describe("through the discovery harness: the browser and the real route together
   });
 
   it("a refused request (discovery switched off) stops the queue: one request, the rest not sent", async () => {
-    const harness = createDiscoverHarness(T01, { webSearch: nothingFound, discoveryEnabled: () => false });
+    const harness = createDiscoverHarness(T01, { webSearch: NOTHING_FOUND_SEARCH, discoveryEnabled: () => false });
     let state = initialDiscoveryState;
     for (const r of rows.slice(0, 4)) state = discoveryReducer(state, { type: "toggle", row: r, shown });
     state = discoveryReducer(discoveryReducer(state, { type: "open-confirm", shown }), { type: "confirm", shown });
-    state = await runAll(harness, state);
+    state = await runDiscovery(harness, state);
     // Three start at once; each is refused with 503, and none queued after them is sent.
     expect(harness.bodies).toHaveLength(3);
     for (const id of ["90000001", "90000002", "90000003", "90000004"]) {

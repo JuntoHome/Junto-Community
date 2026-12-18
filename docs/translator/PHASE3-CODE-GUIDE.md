@@ -109,7 +109,8 @@ src/
                               and fake pages, and web/, the 14 worlds (see section 13)
     __tests__/
       phase2-safety/          (existing) Never skipped or loosened (roadmap rule 10)
-      phase3-safety/          planned (TR-68). The Phase 3 safety evidence suite
+      phase3-safety/          (TR-68) The Phase 3 safety evidence suite: privacy, no-guessing,
+                              injection, guardrails and failure. Never skipped or loosened
 ```
 
 - **Next to every new file, its test file:** `fields.ts` and `fields.test.ts`.
@@ -447,15 +448,16 @@ For TR-58 and TR-63.
 Every test runs with `npm run test`, offline, with no key. No committed test calls OpenAI or fetches a real page.
 
 - **The fake web** (TR-59, `__fixtures__/fake-web.ts`): a fake `webSearch` that answers by the exact query our code writes, and fake pages for `fetchPage`, including blocked pages, pages without the email, conflicting pages and a general inbox. Strict: an unscripted query or address throws. Use it for every research test; never create a second fake. How to write a world: [The fake web](#the-fake-web) below.
-- **The scenario tests T01 to T14** (TR-68): whole runs on the fake web, from the six fields to the result envelope, each checking the statuses, labels, routes, sources and cost.
+- **The scenario tests T01 to T14** (TR-68, `discovery/scenarios.test.ts`): whole runs on the fake web, from the six fields to the result envelope, each checking the statuses, labels, routes, sources and cost. Run them with `npm run test -- scenarios`.
 - **The Phase 3 safety evidence suite,** `__tests__/phase3-safety/` (TR-68): one file per kind of promise, every test name starting with its promise, and a row for each in the README's [Promise to test](README.md#promise-to-test) Phase 3 block. Run it with `npm run test -- phase3-safety`.
-- **When to add a promise test** to `phase3-safety/` (and fill in its row in the README):
+- **Every new Phase 3 feature adds a test to the matching `phase3-safety` file,** and a row to the README's Promise to test Phase 3 table. Which file:
   - something new is sent to `/api/translator/discover`, to OpenAI or to a web page: a privacy test;
   - a new way for research to fail or stop: a failure test;
   - a new place where page text or search results reach the AI, or a new field in the evidence JSON: an injection test;
-  - a new rule that accepts an email or sets a label or status: an evidence test;
+  - a new rule that accepts an email or sets a label or status: a no-guessing test;
   - a new limit or cap, or a page-fetching rule: a guardrail test.
 - **No test imports the OpenAI SDK.** `vitest.setup.ts` makes that fail, as in Phase 2.
+- **Helpers to reuse, never copy:** `__fixtures__/discover-harness.ts` (the route with the fake web behind it, `rowFor()`, `runDiscovery()`, `researchWorld()`, `servedPages()`), `__fixtures__/fake-site.ts` (a fake DNS and site for the real page fetcher) and `__tests__/source-files.ts` (the static checks' file reading, `consoleUses()` and `importedModules()`).
 
 ### The fake web
 

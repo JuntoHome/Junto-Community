@@ -197,8 +197,10 @@ describe("researchBusiness: limits", () => {
     const pending = researchBusiness(T01.business, depsFor(web, { webSearch, limits: { timeMs: 5_000 } }));
     await vi.advanceTimersByTimeAsync(5_000);
     const result = await pending;
-    expect(result).toMatchObject({ targetStatus: "unresolved_at_limit", reasonForStop: "time_limit", limitsHit: ["time"], searchesUsed: 1 });
-    expect(result.trace.map((entry) => entry.query ?? entry.url)).toEqual(["https://saguaro-metal.example", T01_BASE[0]]);
+    // The search cut off by the limit was sent, so it is counted and traced as a failed search (TR-68).
+    expect(result).toMatchObject({ targetStatus: "unresolved_at_limit", reasonForStop: "time_limit", limitsHit: ["time"], searchesUsed: 2 });
+    expect(result.trace.map((entry) => entry.query ?? entry.url)).toEqual(["https://saguaro-metal.example", T01_BASE[0], hang]);
+    expect(result.trace.at(-1)).toMatchObject({ outcome: "failed", retries: 0, searchesSoFar: 2 });
     const callsAtLimit = web.calls.length;
     const traceAtLimit = structuredClone(result.trace);
     // The hanging call's own 20 s limit ends it later: nothing else is sent, and the result doesn't change.

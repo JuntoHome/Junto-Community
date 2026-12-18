@@ -25,7 +25,7 @@
 import type { DEPARTMENT_LOCAL_PARTS } from "./evidence-check";
 import { DISCOVERY_LIMITS } from "./limits";
 import { rankRoutes, type CandidateSource, type NextBestOption, type RouteCandidate } from "./next-best-option";
-import type { NamedResearch } from "./research";
+import { isFailedSearch, type NamedResearch } from "./research";
 import { LIMIT_KINDS, resultEnvelopeSchema } from "./schema";
 import type { ContactRoute, DiscoveryInput, Evidence, LimitKind, PathwayStatus, ResultEnvelope, RouteType } from "./types";
 
@@ -73,7 +73,10 @@ export const RESULT_TEXT = Object.freeze({
     time: "Stopped at the time limit before every step ran, so this isn't proof that no email exists.",
     cost: "Stopped at the cost limit before every step ran, so this isn't proof that no email exists.",
   } satisfies Record<LimitKind, string>,
-  accessLimited: "Some pages couldn't be read (blocked), so the search is incomplete.",
+  /** What the user can do themselves is part of it: we never get past a login or robots.txt (T11, TR-68). */
+  /** A search failed even after its retry (TR-68): that step wasn't done. */
+  searchesFailed: "Some web searches failed, so the search is incomplete. Try this business again later.",
+  accessLimited: "Some pages couldn't be read (blocked), so the search is incomplete. You can visit the company's website yourself to check them.",
   nextBestLimit: "The search for another way in stopped at its limit.",
   nextAction: {
     target: "Write to your contact at this address.",
@@ -188,7 +191,10 @@ function explain(named: NamedResearch, nextBest: NextBestOption | null, candidat
   else sentences.push(RESULT_TEXT.noRoute);
 
   if (named.limitsHit.length > 0) sentences.push(RESULT_TEXT.limit[named.limitsHit[0]]);
-  else if (named.targetStatus === "access_limited") sentences.push(RESULT_TEXT.accessLimited);
+  else if (named.targetStatus === "access_limited") {
+    if (named.accessLimits.some((page) => page.keyPage)) sentences.push(RESULT_TEXT.accessLimited);
+    if (named.trace.some(isFailedSearch)) sentences.push(RESULT_TEXT.searchesFailed);
+  }
   else if ((nextBest?.limitsHit.length ?? 0) > 0) sentences.push(RESULT_TEXT.nextBestLimit);
   return sentences.join(" ");
 }
