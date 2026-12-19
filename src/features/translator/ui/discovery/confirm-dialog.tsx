@@ -78,11 +78,12 @@ export function ConfirmDialog({
 
         {demoNote && <p className="rounded-lg border border-peach-border bg-peach-soft p-3 text-base text-peach-text">{TEXT.demoNote}</p>}
 
-        <div className="flex flex-wrap justify-end gap-3">
-          <button type="button" onClick={() => dialogRef.current?.close()} className={buttonClasses("outline", "md", "cursor-pointer")}>
+        {/* Phones: full-width buttons, with Find contacts on top. */}
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:flex-wrap sm:justify-end">
+          <button type="button" onClick={() => dialogRef.current?.close()} className={buttonClasses("outline", "md", "cursor-pointer max-sm:w-full")}>
             {TEXT.cancel}
           </button>
-          <button type="button" onClick={onConfirm} className={buttonClasses("navy", "md", "cursor-pointer")}>
+          <button type="button" onClick={onConfirm} className={buttonClasses("navy", "md", "cursor-pointer max-sm:w-full")}>
             {TEXT.find}
           </button>
         </div>

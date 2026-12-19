@@ -2,7 +2,8 @@ import { cn } from "@/lib/cn";
 
 const fieldClasses = cn(
   "rounded-md border border-field bg-white px-4 text-base text-ink transition-colors",
-  "hover:border-slate focus:border-navy focus:outline-none aria-invalid:border-red-700",
+  // A focused field gets a navy border and a soft gold ring, the same as the chat box, so it is easy to spot.
+  "hover:border-slate focus:border-navy focus:ring-3 focus:ring-gold/50 focus:outline-none aria-invalid:border-red-700",
 );
 
 /** Text inputs on light backgrounds (admin forms). */

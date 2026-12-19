@@ -8,7 +8,7 @@
   --color-green: #3f6b3e;
   --color-green-dark: #2f5230;
   --color-gold: #e0960e;
-  --color-gold-text: #b4740a;
+  --color-gold-text: #9c6408; /* 4.9:1 on white, 4.7:1 on ivory (BUILD_SPEC: text at least 4.5:1) */
   --color-gold-light: #f2d9a6;
   --color-ivory: #fbf8f1;
   --color-sand: #e7e1d3;

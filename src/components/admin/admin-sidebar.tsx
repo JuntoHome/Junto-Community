@@ -18,7 +18,8 @@ const accountButton =
 export function AdminSidebar({ email, onNavigate }: { email: string; onNavigate?: () => void }) {
   return (
     <div className="flex min-h-full flex-col">
-      <div className="px-4 pt-6 pb-6">
+      {/* In the slide-out menu (onNavigate given) the Close button sits top right: keep the brand clear of it. */}
+      <div className={cn("px-4 pt-6 pb-6", onNavigate && "pr-16")}>
         <AdminBrand onDark onNavigate={onNavigate} />
       </div>
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import type { Link } from "@/lib/content/types";
@@ -14,10 +14,16 @@ export function MobileMenu({ links, cta }: { links: Link[]; cta: Link | null }) 
   const open = openedOn === pathname;
   const close = () => setOpenedOn(null);
   const panelId = useId();
+  const button = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpenedOn(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpenedOn(null);
+      // Escape from inside the menu would otherwise leave focus on a hidden link.
+      button.current?.focus();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
@@ -25,6 +31,7 @@ export function MobileMenu({ links, cta }: { links: Link[]; cta: Link | null }) 
   return (
     <div className="xl:hidden">
       <button
+        ref={button}
         type="button"
         onClick={() => setOpenedOn(open ? null : pathname)}
         aria-expanded={open}

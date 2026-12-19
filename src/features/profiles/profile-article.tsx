@@ -121,7 +121,7 @@ export function ProfileArticle({ profile, page }: { profile: Profile; page: WhoC
   return (
     <Container className="py-10 md:py-16 lg:py-20">
       <article className="mx-auto flex max-w-180 flex-col">
-        <Link href={PROFILES_PATH} className="w-fit text-[15px] font-semibold">
+        <Link href={PROFILES_PATH} className="inline-flex min-h-11 items-center w-fit text-[15px] font-semibold">
           ← {page.backLinkLabel}
         </Link>
 
@@ -194,7 +194,7 @@ export function ProfileArticle({ profile, page }: { profile: Profile; page: WhoC
 
         <UsefulLinks links={profile.links} title={sections.links} />
 
-        <Link href={PROFILES_PATH} className="mt-10 w-fit text-[15px] font-semibold md:mt-12">
+        <Link href={PROFILES_PATH} className="mt-10 inline-flex min-h-11 items-center w-fit text-[15px] font-semibold md:mt-12">
           ← {page.backLinkLabel}
         </Link>
       </article>
