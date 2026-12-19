@@ -26,7 +26,7 @@ For the one business you choose: its company name, industry, city, state, contac
 
 **What is sent.** For each business you tick: its company name, city, state, website, contact name and contact title. Nothing else from the row: no record IDs, phone numbers, emails or addresses.
 
-**The web search.** JCA's server asks OpenAI's web search to look for the business and its contact. **The searches include the company name and the person's name**, so OpenAI and the search services it uses see them.
+**The web search.** JCA's server asks OpenAI's web search to look for the business and its contact. OpenAI receives all six details of the business, and **the searches include the company name and the person's name** (and the city, state and website), so OpenAI and the search services it uses see them.
 
 **Public pages only.** JCA's server opens public web pages to check that an email address really appears there. It never logs in, never gets past a paywall or a "prove you're human" check, never reads LinkedIn, and skips pages a website asks robots not to read. The website sees a visit from JCA's server, not from you.
 

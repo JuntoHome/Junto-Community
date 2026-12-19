@@ -4,7 +4,7 @@ The hands-on check of the Data Axle Translator on staging (TR-32, [issue #32](ht
 
 Use it again before each release of the Translator. The automated tests (`npm run test`) cover the logic; this list covers what only a person can see: the real site, real browsers, the downloaded files and how the screens behave.
 
-**Fictional data only.** Use the two sample buttons or the files named below. Never upload a real Data Axle or Reference Solutions file, even to see it refused.
+**Fictional data only.** Use the two sample buttons or the files named below. Never upload a real Data Axle or Reference Solutions file, even to see it refused. The one exception is section 16: the test file of the contacts who agreed to be researched (TR-69), used only there and under its rules.
 
 ## Before you start
 
@@ -230,16 +230,51 @@ Runs like section 14, with the AI on too. Background: [README.md](README.md#exce
 | 15.10 | Search one more business, then reload | The warning is back until you download again |
 | 15.11 | Take a screenshot of the Shortlist sheet's contact columns and of the Contacts sheet | For the PR |
 
+## 16. Phase 3: real test with the consented contacts
+
+Runs on the `translator` preview only, with discovery on, by someone who has the test file (TR-69, [issue #148](https://github.com/JuntoHome/Junto-Community/issues/148)). The file holds 3 to 4 real people who agreed in writing to be researched, approved by Paul. It is not in git: only its hash is in `import/allowlist.ts`, so the file gate accepts it. Sections 14 and 15 prove the screen with made-up businesses that can't be found; this section is the only check against the real web. Background: [README.md](README.md#staging-test).
+
+**Rules for this section.**
+
+- Write "Contact A" to "Contact D" everywhere. No name, company, email, website or search text in the issue, the PR, a bug report or a screenshot. Blur or crop a screenshot, or don't take one.
+- Never send anything to the contacts. Whether a found email is correct is confirmed through Jeel.
+- The downloaded Excel holds the contacts: keep it on your machine and delete it when the test is written up.
+- A full run costs up to $0.30 per contact. Don't repeat it without a reason.
+
+| # | Do | Expected |
+|---|---|---|
+| 16.1 | Upload the test file | It is accepted (not "Only the JCA synthetic demo workbook can be used..."). Preview shows one row per contact, none left out |
+| 16.2 | Continue, choose a goal, add no must-haves, Confirm and rank | Every contact is on the shortlist |
+| 16.3 | Tick every row, Find contacts | The dialog names the six fields and the cost, and lists the businesses. It does not show "The demo file's businesses are made up..." |
+| 16.4 | Open DevTools, Network, then Find contacts in the dialog. Open the requests to `/api/translator/discover` | One request per contact, each body only `{"business":{...}}` with the six fields. Note the time each request took |
+| 16.5 | When all finish, open each result | For each contact, write down: the kind (Contact found, Next best option, Not found), the evidence label of the main route, and the cost on the card. The source page shown really shows that address when you open it yourself in another tab |
+| 16.6 | Ask Jeel whether each found email is correct | Correct, wrong, or can't be confirmed, per contact |
+| 16.7 | On a Contact found card, Use for intro draft, Write draft. Open the request to `/api/translator/ai` | Six fields, the found name and role, no email. The draft has no email, phone or website in it |
+| 16.8 | Continue to export, Download Excel, open the Contacts sheet | One row per route and lead. Write down Searches used and Pages read for each contact. Every Source URL is a page you could open in 16.5 |
+| 16.9 | In Vercel, open the preview deployment's logs for the time of the run and filter on `translator` | The only Translator lines are `translator_ai_discover_<code>` and `translator_ai_<code>`. No name, email, address of a page or search text anywhere |
+| 16.10 | Start over, Clear everything. Delete the downloaded Excel | Back on Upload, nothing left on the page |
+
+Record the run like this (it goes into the README's [Staging test](README.md#staging-test), with no personal data):
+
+```
+| Contact | Outcome | Evidence label | Email correct? | Searches | Pages | Cost | Time | Notes |
+|---|---|---|---|---|---|---|---|---|
+| A | | | | | | | | |
+| B | | | | | | | | |
+| C | | | | | | | | |
+| D | | | | | | | | |
+```
+
 
 ## Reporting bugs
 
-Open one GitHub issue per bug, in milestone "Data Axle Translator Phase 1", with:
+Open one GitHub issue per bug, in the milestone of the phase it belongs to ("Data Axle Translator Phase 1", "Phase 2" or "Phase 3"), with:
 
 - **Title:** what is wrong, in one line.
 - **Where:** staging, browser and version, or phone model; the `translator` commit.
 - **Steps:** numbered, from the start (for example "Load sample, then ...").
 - **Expected** and **Actual:** quote the message exactly.
-- **Screenshot:** fictional data only, nothing else on screen.
+- **Screenshot:** fictional data only, nothing else on screen. For a bug found in section 16, no screenshot and no details of the contact: say "Contact B".
 
 ## Posting the results
 
@@ -262,7 +297,11 @@ Tested by <name> on Chrome <version>, Safari <version>, <phone and browser>.
 | 9 Reference Solutions layout | | n/a | n/a | |
 | 10 Session, privacy, refresh | | n/a | n/a | |
 | 11 Phone and accessibility | | n/a | | |
+| 12 Phase 2: when the AI fails | | n/a | n/a | |
+| 13 Phase 2: export with AI criteria and intro drafts | | | n/a | |
 | 14 Phase 3: Find contacts screen | | | | |
+| 15 Phase 3: intro with a found contact, Excel | | | n/a | |
+| 16 Phase 3: real test with the consented contacts | | n/a | n/a | |
 
 Bugs opened: #<n>, #<n> (or "none").
 Skipped and why: ...

@@ -2,7 +2,7 @@
 
 How to write the Translator's Phase 3 code (contact discovery). Every Phase 3 ticket follows this guide.
 
-- **Status:** written in TR-56, before any Phase 3 code. TR-58 built the first files of `discovery/` (the shapes, the six fields, the limits and the index), TR-60 the page fetcher and the page text reader, TR-61 the evidence check, TR-62 the research steps, the research prompt, one research step and the web search call in `ai/client.ts`, TR-63 and TR-64 the research loop and the result, TR-65 the route, and TR-66 the Find contacts screen that calls it. Every file still marked "planned (TR-xx)" below is built by that ticket, which then brings its line here in line with the code.
+- **Status:** built. Every Phase 3 code ticket, TR-56 to TR-68, is merged into `translator`; TR-69 (the real test on staging and the final docs) brought this guide in line with the code. Who built which file: TR-56 the rules and this guide; TR-57 the web search check ([PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md)); TR-58 `schema.ts`, `types.ts`, `fields.ts`, `limits.ts` and `index.ts`; TR-59 `__fixtures__/fake-web.ts` and the 14 worlds in `__fixtures__/web/`; TR-60 `fetch-page.ts` and `page-text.ts`; TR-61 `evidence-check.ts`; TR-62 `steps.ts`, `instructions.ts`, `reply-schema.ts`, `run-step.ts`, and `discoveryEnabled()`, `discoveryModel()` and `createWebSearchCall()` in `ai/client.ts`; TR-63 `research.ts` and `cost.ts`; TR-64 `research-session.ts`, `next-best-option.ts`, `result.ts` and `extractContactChannels()`; TR-65 `request-schema.ts`, `handle-discover-request.ts`, the route, `ai/http.ts` and `__fixtures__/discover-harness.ts`; TR-66 `discovery-session.ts`, `post-discover.ts` and `ui/discovery/`; TR-67 `export/contacts-rows.ts`, the contact columns in `export/shortlist-rows.ts` and the found contact in `ai/intro.ts`; TR-68 `scenarios.test.ts`, `__tests__/phase3-safety/`, `__tests__/source-files.ts` and `__fixtures__/fake-site.ts`; TR-69 the test contacts file's hash in `import/allowlist.ts`.
 - **The map:** the roadmap, issue #134 ("Phase 3 roadmap: contact discovery (start here)"). It holds the journey, the research loop, the stop rules, the exact words for labels and statuses, and the ticket order. Where the roadmap and the approved plan (v4) differ, the roadmap wins.
 - **Rules:** the hard rules are in [../../CLAUDE.md](../../CLAUDE.md) and in the roadmap's section 7. What Phase 3 is and what it sends: [README.md](README.md#phase-3). In plain language: [AI-PRIVACY.md](AI-PRIVACY.md#finding-contacts).
 - **Shared patterns come from Phase 2.** One capability per file, pure logic, the thin route, the fake AI, the safety suite: [PHASE2-CODE-GUIDE.md](PHASE2-CODE-GUIDE.md). This guide says only what is new or different. When the two seem to disagree, ask before you build.
@@ -51,7 +51,8 @@ src/
       fetch-page.ts           (TR-60) Server only: createPageFetcher(), safe page fetching. The only
                               file that fetches web pages. First line: import "server-only"
       page-text.ts            (TR-60) extractPageText(): HTML to visible text, and the emails in
-                              that text with how each was written and the text around it
+                              that text with how each was written and the text around it. TR-64
+                              added extractContactChannels(): forms, phones and contact links
       evidence-check.ts       (TR-61) checkEvidence(): accept, lead, access-limit or reject an email
                               against its fetched page; classifyMailbox(), sameBusinessDomain(),
                               labelFor() (the evidence label of one address) and findInjection()
@@ -87,6 +88,8 @@ src/
                               DISCOVERY_TEXT
       post-discover.ts        (TR-66) postDiscover(): the one request to the route, its NDJSON read
                               line by line, every outcome classified (like ai/post-ai.ts)
+      scenarios.test.ts       (TR-68) T01 to T14 end to end on the fake web. The one test file
+                              here with no source file of its own
       index.ts                (TR-58, grows with each ticket) What the UI may import: types, pure
                               helpers, the screen's rules and postDiscover(), never fetch-page.ts.
                               index.test.ts checks its import graph
@@ -106,8 +109,13 @@ src/
                               contacts-rows.ts, the Contacts sheet; workbook.ts lays out Contacts
                               and Intro drafts with one addTableSheet()
     __fixtures__/             (existing) TR-59 adds the fake web: fake-web.ts, a fake web search
-                              and fake pages, and web/, the 14 worlds (see section 13)
+                              and fake pages, and web/, the 14 worlds (see section 13). TR-62 added
+                              instructions/discovery-<stage>.txt, the six research prompts;
+                              TR-65 discover-harness.ts, the real route handler on the fake web;
+                              TR-68 fake-site.ts, a fake DNS and site for the real page fetcher
     __tests__/
+      source-files.ts         (TR-68) The app's source files, for the static checks of both
+                              safety suites
       phase2-safety/          (existing) Never skipped or loosened (roadmap rule 10)
       phase3-safety/          (TR-68) The Phase 3 safety evidence suite: privacy, no-guessing,
                               injection, guardrails and failure. Never skipped or loosened

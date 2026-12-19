@@ -2000,7 +2000,7 @@ Set in TR-64: `discovery/next-best-option.ts` (the other routes in) and `discove
 | business profiles | `"{company}" {city} {state} phone` |
 | business profiles | `"{company}" {city} {state} email` |
 
-3. **Its own budget:** 5 searches and 15 pages, on top of named research's, and its own requests per site. The **cost cap is shared**: it gets what named research left of the $0.30. So is the **time limit**: the route gives it what named research left of the business's 120 s (TR-65). A query or page named research already used is never sent or read again. Its trace entries follow named research's, with the counts carrying on.
+3. **Its own budget:** 5 searches and 15 pages, on top of named research's. The limit of 5 requests to one site is shared with named research (TR-68), and the **cost cap is shared**: it gets what named research left of the $0.30. So is the **time limit**: the route gives it what named research left of the business's 120 s (TR-65). A query or page named research already used is never sent or read again. Its trace entries follow named research's, with the counts carrying on.
 
 It reads, checks, counts and traces exactly as named research does (the shared session), and it never changes the target status.
 
@@ -2037,7 +2037,7 @@ It reads, checks, counts and traces exactly as named research does (the shared s
 | Evidence | At most 30: one item per route and page, each with the page's title and address, its date, when we read it, what it proves and the text around the value. Every route keeps at least its first page |
 | Trace | Named research's entries, then the Next Best Option's |
 | Stop reason, limits hit | Named research's stop reason; the limits either part hit |
-| Explanation | Two to four short sentences (below) |
+| Explanation | One to five short sentences (below) |
 | Cost, model, prompt version | Both parts' cost together |
 
 **Pathway status:**
