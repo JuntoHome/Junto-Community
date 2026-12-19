@@ -306,6 +306,21 @@ describe("extractContactChannels (TR-64)", () => {
     expect(form?.context).toContain("Your message");
   });
 
+  it.each([
+    ["a site search (its action)", '<form action="/en-IN/Search" method="get"><input type="text" name="q"><button>Go</button></form>'],
+    ["a site search (role)", '<form role="search"><textarea name="q"></textarea></form>'],
+    ["a search action, even with a message box", '<form action="/site-search?x=1"><textarea></textarea></form>'],
+    ["a newsletter signup (an email box only)", '<form action="/subscribe"><label>Your email</label><input type="email"><button>Sign up</button></form>'],
+    ["a page-wide wrapper form with text inputs only (ASP.NET)", '<form method="post" action="./c937" id="form1"><input type="text" name="search"><p>Our offices</p></form>'],
+  ])("ignores %s: a contact form needs a message box (TR-68 real-web check)", (_name, html) => {
+    expect(channels(html).form).toBeNull();
+  });
+
+  it("finds a contact form inside a page-wide wrapper form when it has a message box", () => {
+    const { form } = channels('<form id="form1" action="./x"><h2>Contact us</h2><label>Message<textarea></textarea></label></form>');
+    expect(form?.context).toContain("Contact us");
+  });
+
   it("ignores a form with no box to type in (a search button), and a hidden form", () => {
     expect(channels('<form><input type="hidden" name="x"><button>Go</button></form>').form).toBeNull();
     expect(channels('<form style="display:none"><textarea></textarea></form>').form).toBeNull();

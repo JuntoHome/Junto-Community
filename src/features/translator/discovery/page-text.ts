@@ -20,7 +20,8 @@
  * page's text is data, never instructions.
  *
  * Capability (TR-64): `extractContactChannels(html, pageUrl)` gives the other ways in a page
- * offers, by the same visibility rules: a contact form (a visible `<form>` with a text box), phone
+ * offers, by the same visibility rules: a contact form (a visible `<form>` with a message box, a
+ * `<textarea>`, that isn't a site search), phone
  * numbers (`tel:` links and US numbers written in the text), and links to contact pages (link
  * text or path with a word such as contact, about, team, staff, location, store or office). Each
  * form and phone keeps the visible text around it, for the evidence. The research decides which
@@ -329,8 +330,15 @@ export type ContactChannels = {
   links: string[];
 };
 
-/** Inputs a visitor can type a message or their details into. A missing type is a text box. */
-const TEXT_BOX_TYPES = new Set(["", "text", "email", "tel"]);
+/**
+ * True when a `<form>` is a site search: `role="search"`, or an action whose path names search.
+ * A search box is never a contact form, whatever it holds.
+ */
+function isSearchForm(form: Element): boolean {
+  const role = (attribute(form, "role") ?? "").trim().toLowerCase();
+  const action = (attribute(form, "action") ?? "").split(/[?#]/)[0].toLowerCase();
+  return role === "search" || /(^|[/._-])search([/._-]|$)/.test(action);
+}
 
 /**
  * A US phone number as written: `(602) 555-0142`, `602-555-0142`, `602.555.0142`, `+1 602 555 0142`.
@@ -377,7 +385,8 @@ function isContactLink(text: string, url: URL): boolean {
  */
 export function extractContactChannels(html: string, pageUrl: string): ContactChannels {
   const builder = new TextBuilder();
-  type OpenForm = { start: number; textBox: boolean };
+  /** `messageBox`: the form holds a `<textarea>`, a box to write a message in. */
+  type OpenForm = { start: number; messageBox: boolean; search: boolean };
   const forms: { start: number; end: number }[] = [];
   const openForms: OpenForm[] = [];
   const tels: { value: string; start: number; end: number }[] = [];
@@ -398,7 +407,7 @@ export function extractContactChannels(html: string, pageUrl: string): ContactCh
       const { node, start, form, tel, href } = step;
       if (form !== null) {
         openForms.pop();
-        if (form.textBox) forms.push({ start: form.start, end: builder.length });
+        if (form.messageBox && !form.search) forms.push({ start: form.start, end: builder.length });
       }
       if (tel !== null) tels.push({ value: tel, start, end: builder.length });
       if (href !== null) anchors.push({ href, start, end: builder.length });
@@ -415,11 +424,10 @@ export function extractContactChannels(html: string, pageUrl: string): ContactCh
     if (isHidden(element)) continue;
     if (BLOCKS.has(element.tagName)) builder.space();
 
-    const type = (attribute(element, "type") ?? "").trim().toLowerCase();
-    if (openForms.length > 0 && (element.tagName === "textarea" || (element.tagName === "input" && TEXT_BOX_TYPES.has(type)))) {
-      openForms[openForms.length - 1].textBox = true;
-    }
-    const form = element.tagName === "form" ? { start: builder.length, textBox: false } : null;
+    // A contact form needs a message box (TR-68 real-web check): a form with only text inputs was a
+    // site search, a newsletter signup or a page-wide wrapper form (ASP.NET's form1) on real sites.
+    if (openForms.length > 0 && element.tagName === "textarea") openForms[openForms.length - 1].messageBox = true;
+    const form = element.tagName === "form" ? { start: builder.length, messageBox: false, search: isSearchForm(element) } : null;
     if (form !== null) openForms.push(form);
     const href = element.tagName === "a" ? attribute(element, "href") : null;
     const tel = href !== null ? telNumber(href) : null;

@@ -255,8 +255,11 @@ describe("researchBusiness: pages", () => {
     expect(result.targetStatus).not.toBe("accepted");
   });
 
-  it("gives each page a key without case in the host, a fragment or a trailing slash", () => {
+  it("gives each page a key without case in the host or the path, a fragment or a trailing slash", () => {
     expect(pageKey("https://Saguaro-Metal.example/contact/#top")).toBe("https://saguaro-metal.example/contact");
+    // The same page written two ways on a real site (TR-68 real-web check); the query keeps its case.
+    expect(pageKey("https://saguaro-metal.example/About-Us/Contact")).toBe(pageKey("https://saguaro-metal.example/about-us/contact"));
+    expect(pageKey("https://saguaro-metal.example/a?ID=Ab")).toBe("https://saguaro-metal.example/a?ID=Ab");
     expect(pageKey("https://saguaro-metal.example/")).toBe("https://saguaro-metal.example");
     expect(pageKey("https://saguaro-metal.example/a?b=1")).toBe("https://saguaro-metal.example/a?b=1");
     expect(pageKey("https://localhost/contact")).toBeNull();
