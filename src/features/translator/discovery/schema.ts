@@ -156,6 +156,7 @@ export type EvidenceParty = (typeof EVIDENCE_PARTIES)[number];
 export const PAGE_FETCH_CODES = [
   "bad_url",
   "blocked_address",
+  "blocked_site",
   "robots",
   "too_many_redirects",
   "too_big",

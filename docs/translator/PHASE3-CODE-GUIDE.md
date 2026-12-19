@@ -251,13 +251,14 @@ For TR-60. `discovery/fetch-page.ts` is the only file that fetches web pages, an
 | At most 3 redirects | A fourth is an access limit |
 | A size cap and a time cap per page | Stop reading at the size cap; stop waiting at the time cap. The numbers live in `limits.ts` |
 | Only HTML and plain text | Any other content type (PDF, images, downloads) is not read |
+| Never LinkedIn | `linkedin.com` and its subdomains are refused before any DNS lookup (`blocked_site`, `NEVER_READ_SITES`), after every redirect too, whatever `robots.txt` says. The web search blocks it as well, but a reported page, a business's website or a redirect could still lead there |
 | Honour `robots.txt` | Read the site's `robots.txt` first and skip a page it disallows for our User-Agent. A skipped page is an access limit, never "not found" |
 | A fixed, honest User-Agent naming JCA | One constant that names the Junto Community Alliance and its website. Never pretend to be a browser |
 | A small per-domain request limit | A few requests per site per business, from `limits.ts` |
 | Never send cookies or credentials | No cookies, no `Authorization` header, no stored session; `credentials: "omit"` |
 | Never follow a login or paywall | A login page, a `401`, `402` or `403`, or a "prove you're human" check stops there and is recorded as an access limit |
 
-- **It returns a result, never throws:** `PageFetcher` in `types.ts`, `{ ok: true, finalUrl, status, html, fetchedAt }` or `{ ok: false, code }`. The code says why, from `PAGE_FETCH_CODES` in `schema.ts`: `bad_url`, `blocked_address`, `robots`, `too_many_redirects`, `too_big`, `timeout`, `wrong_type`, `login_or_paywall`, `http_error`, `unreachable`. Every one is an access limit.
+- **It returns a result, never throws:** `PageFetcher` in `types.ts`, `{ ok: true, finalUrl, status, html, fetchedAt }` or `{ ok: false, code }`. The code says why, from `PAGE_FETCH_CODES` in `schema.ts`: `bad_url`, `blocked_address`, `blocked_site`, `robots`, `too_many_redirects`, `too_big`, `timeout`, `wrong_type`, `login_or_paywall`, `http_error`, `unreachable`. Every one is an access limit.
 - **Page text is data, never instructions,** wherever it reaches the AI (the same rule as Phase 2's data blocks).
 
 ### Fetching pages safely
@@ -270,7 +271,9 @@ flowchart TD
   S -- no --> X1(["bad_url"])
   S -- yes --> H{"A host name, not an IP address, localhost, .local or .internal?"}
   H -- no --> X2(["blocked_address"])
-  H -- yes --> D["DNS: every address of the host"]
+  H -- yes --> LI{"LinkedIn?"}
+  LI -- yes --> XL(["blocked_site"])
+  LI -- no --> D["DNS: every address of the host"]
   D --> I{"Every address public?"}
   I -- no --> X2
   I -- yes --> RB{"robots.txt allows it for JCA-Translator?"}

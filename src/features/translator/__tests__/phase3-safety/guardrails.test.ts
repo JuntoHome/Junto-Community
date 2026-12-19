@@ -16,6 +16,7 @@ import {
   type ShownRow,
   type TickableRow,
 } from "../../discovery/discovery-session";
+import { NEVER_READ_SITES } from "../../discovery/fetch-page";
 import { DISCOVERY_LIMITS } from "../../discovery/limits";
 import type { PageFetcher, ResultEnvelope, WebSearchCall, WebSearchUsage } from "../../discovery/types";
 import { rank } from "../../ranking";
@@ -28,7 +29,8 @@ import { consoleUses, importedModules, readSource, repoPath, stripComments, tran
  *   businesses and cost per run. A hostile web (every search names 20 new pages) can't push any
  *   of them past `limits.ts`;
  * - safe fetching: private, loopback and cloud metadata addresses are refused, before any request
- *   and after every redirect; a login, a paywall and a page robots.txt disallows are never read;
+ *   and after every redirect; a login, a paywall, LinkedIn and a page robots.txt disallows are
+ *   never read;
  * - static checks on the Phase 3 code (`discovery/`, `ui/discovery/` and the discover route): only
  *   the route's fixed log codes, no storage, only `ai/client.ts` reads `process.env` or imports
  *   `openai`, only `discovery/fetch-page.ts` uses the network on the server, page fetching only
@@ -264,6 +266,34 @@ describe("guardrail: safe fetching", () => {
   it.each([401, 402, 403])("guardrail: safe fetching: a %i is a login or paywall, never read", async (status) => {
     const { fetchPage } = fakePageFetcher({ "https://acme.example/members": page("<p>secret@acme.example</p>", { status }) });
     expect(await fetchPage("https://acme.example/members")).toEqual({ ok: false, code: "login_or_paywall" });
+  });
+
+  /**
+   * An address on a never-read site, built from NEVER_READ_SITES so the tests follow the list.
+   * Built by setting the host, because privacy.test.ts allows only reserved test domains after
+   * "https://" in these files, and LinkedIn is the site being refused, not data.
+   */
+  const onNeverReadSite = (site: string, subdomain: string, path: string) => {
+    const url = new URL(path, "https://acme.example");
+    url.hostname = `${subdomain}.${site}`;
+    return url.href;
+  };
+
+  it.each(NEVER_READ_SITES.flatMap((site) => [onNeverReadSite(site, "www", "/in/someone"), onNeverReadSite(site, "uk", "/company/acme")]))(
+    "guardrail: LinkedIn: the page fetcher never reads %s, with no DNS lookup and no request",
+    async (url) => {
+      const { fetchPage, asked, request } = fakePageFetcher({}, { [new URL(url).hostname]: [PUBLIC_V4] });
+      expect(await fetchPage(url)).toEqual({ ok: false, code: "blocked_site" });
+      expect(asked).toEqual([]);
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+
+  it("guardrail: LinkedIn: a redirect to LinkedIn is refused, and LinkedIn is never asked", async () => {
+    const [site] = NEVER_READ_SITES;
+    const { fetchPage, sent } = fakePageFetcher({ "https://acme.example/team": redirect(onNeverReadSite(site, "www", "/company/acme")) });
+    expect(await fetchPage("https://acme.example/team")).toEqual({ ok: false, code: "blocked_site" });
+    expect(sent.some((sentRequest) => new URL(sentRequest.url).hostname.endsWith(site))).toBe(false);
   });
 
   it("guardrail: safe fetching: a page robots.txt disallows is never asked for", async () => {

@@ -15,6 +15,7 @@ import {
 } from "../__fixtures__/fake-site";
 import {
   createPageFetcher,
+  isNeverReadSite,
   isPublicAddress,
   pinnedLookup,
   type PinnedRequest,
@@ -182,6 +183,37 @@ describe("addresses: blocked_address", () => {
     const { fetchPage } = fakePageFetcher({}, { "empty.example": [] });
     expect(await fetchPage("https://missing.example/")).toEqual({ ok: false, code: "unreachable" });
     expect(await fetchPage("https://empty.example/")).toEqual({ ok: false, code: "unreachable" });
+  });
+});
+
+describe("LinkedIn: blocked_site", () => {
+  it.each([
+    ["its home page", "https://linkedin.com/"],
+    ["a profile", "https://www.linkedin.com/in/someone"],
+    ["a country subdomain", "https://uk.linkedin.com/company/acme"],
+    ["upper case and a trailing dot", "HTTPS://WWW.LINKEDIN.COM./in/someone"],
+  ])("refuses %s outright, with no DNS lookup and no robots.txt", async (_name, url) => {
+    const { fetchPage, asked, request } = fakePageFetcher({}, { "linkedin.com": [PUBLIC_V4], "www.linkedin.com": [PUBLIC_V4] });
+    expect(await fetchPage(url)).toEqual({ ok: false, code: "blocked_site" });
+    expect(asked).toEqual([]);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("refuses a redirect to LinkedIn, and never asks it for anything", async () => {
+    const { fetchPage, sent } = fakePageFetcher(
+      { "https://acme.example/team": redirect("https://www.linkedin.com/company/acme") },
+      { "acme.example": [PUBLIC_V4], "www.linkedin.com": [PUBLIC_V4] },
+    );
+    expect(await fetchPage("https://acme.example/team")).toEqual({ ok: false, code: "blocked_site" });
+    expect(sent.some((request) => request.url.includes("linkedin.com"))).toBe(false);
+  });
+
+  it("matches LinkedIn and its subdomains only, not names that merely contain it", () => {
+    expect(isNeverReadSite("linkedin.com")).toBe(true);
+    expect(isNeverReadSite("de.linkedin.com")).toBe(true);
+    expect(isNeverReadSite("notlinkedin.com")).toBe(false);
+    expect(isNeverReadSite("linkedin.com.acme.example")).toBe(false);
+    expect(isNeverReadSite("acme.example")).toBe(false);
   });
 });
 
@@ -652,6 +684,7 @@ describe("the same codes as the fake web (TR-59)", () => {
     expect(PAGE_FETCH_CODES).toEqual([
       "bad_url",
       "blocked_address",
+      "blocked_site",
       "robots",
       "too_many_redirects",
       "too_big",

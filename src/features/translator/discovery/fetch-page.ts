@@ -12,6 +12,8 @@ import "server-only";
  *    of `parsePublicUrl()`, `schema.ts`); then every address DNS gives for it must be public
  *    (`blocked_address`). The connection then goes to the checked address only (DNS pinning), so
  *    a second DNS answer can't swap in a private one.
+ *    Sites we never read, whatever their `robots.txt` says, are refused before any DNS lookup
+ *    (`blocked_site`): LinkedIn (`NEVER_READ_SITES`).
  * 3. The site's `robots.txt` allows the page for our user agent (`robots`). Read once per site
  *    per fetcher, through this same safe path; a `robots.txt` that can't be read allows the page.
  * 4. One GET with a fixed, honest user agent: no cookies, no `Authorization`, never a login.
@@ -306,6 +308,19 @@ const nodeRequest: PinnedRequest = ({ url, address, headers, signal }) =>
 type Refused = { ok: false; code: PageFetchCode };
 const refuse = (code: PageFetchCode): Refused => ({ ok: false, code });
 
+/**
+ * Sites never read, on any subdomain (`www.`, `uk.`): LinkedIn, whose terms forbid automated
+ * reading (TR-57 question 7). The web search already blocks it (`ai/client.ts`), but a page the AI
+ * reports, a business's own website or a redirect can still lead there, so the fetcher refuses it too.
+ */
+export const NEVER_READ_SITES: readonly string[] = ["linkedin.com"];
+
+/** True when `hostname` is one of `NEVER_READ_SITES` or a subdomain of one; any case, a trailing dot ignored. */
+export function isNeverReadSite(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return NEVER_READ_SITES.some((site) => host === site || host.endsWith(`.${site}`));
+}
+
 /** Statuses that mean a login, a payment or a "prove you're human" check: never gone past. */
 const LOGIN_OR_PAYWALL_STATUSES = new Set([401, 402, 403]);
 /** Redirect statuses, followed only when they carry a `Location`. */
@@ -376,6 +391,7 @@ export function createPageFetcher(deps: Partial<PageFetcherDeps> = {}): PageFetc
     if (url.username !== "" || url.password !== "") return refuse("bad_url");
     if (url.port !== "" && url.port !== "80" && url.port !== "443") return refuse("bad_url");
     if (isIpHost(url.hostname) || parsePublicUrl(url.href) === null) return refuse("blocked_address");
+    if (isNeverReadSite(url.hostname)) return refuse("blocked_site");
     const addresses = await lookup(url.hostname);
     if (addresses.length === 0) return refuse("unreachable");
     if (!addresses.every(({ address }) => isPublicAddress(address))) return refuse("blocked_address");
