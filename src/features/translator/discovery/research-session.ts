@@ -217,8 +217,11 @@ const addUsage = (a: WebSearchUsage, b: WebSearchUsage): WebSearchUsage => ({
 const realWait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * One page's key: the address with the host in lower case, no fragment and no trailing slash, so
- * the same page reported twice is read once. Null for an address `parsePublicUrl()` refuses.
+ * One page's key: the address with the host and the path in lower case, no fragment and no
+ * trailing slash, so the same page reported twice is read once. The path's case is ignored since
+ * TR-68's real-web check: business sites answer `/About-Us/Contact` and `/about-us/contact` with
+ * the same page, which was read and offered twice. The query keeps its case. Null for an address
+ * `parsePublicUrl()` refuses.
  */
 export function pageKey(url: string): string | null {
   if (!/^https?:\/\//i.test(url.trim())) return null;
@@ -226,7 +229,7 @@ export function pageKey(url: string): string | null {
   if (parsed === null) return null;
   const { url: address, host } = parsed;
   const port = address.port === "" ? "" : `:${address.port}`;
-  return `${address.protocol}//${host}${port}${address.pathname.replace(/\/+$/, "")}${address.search}`;
+  return `${address.protocol}//${host}${port}${address.pathname.replace(/\/+$/, "").toLowerCase()}${address.search}`;
 }
 
 /** The lower of each limit and its override. */
