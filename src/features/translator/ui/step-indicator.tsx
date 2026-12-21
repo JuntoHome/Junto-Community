@@ -7,7 +7,8 @@ import { isStepAvailable, STEPS, type StepId } from "./steps";
  * tick and can be reopened; steps whose earlier steps aren't done yet are disabled.
  *
  * On a phone only the current step shows its label, so the row always fits; the others keep
- * theirs for screen readers.
+ * theirs for screen readers. The other pills are narrower there (36px, still easy to tap at 44px
+ * tall), so the current label shows in full even at 320px instead of being cut to "Re...".
  */
 export function StepIndicator({
   current,
@@ -20,7 +21,7 @@ export function StepIndicator({
 }) {
   return (
     <nav aria-label="Translator steps">
-      <ol className="flex gap-1 rounded-full border border-sand/80 bg-white p-1 shadow-soft">
+      <ol className="flex gap-0.5 rounded-full border border-sand/80 bg-white p-1 shadow-soft sm:gap-1">
         {STEPS.map((step, i) => {
           const isCurrent = step.id === current;
           const isDone = done.has(step.id);
@@ -33,9 +34,9 @@ export function StepIndicator({
                 disabled={!available}
                 aria-current={isCurrent ? "step" : undefined}
                 className={cn(
-                  "flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-2.5 text-[15px] transition-colors sm:px-3",
+                  "flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-1.5 text-[15px] transition-colors sm:px-3",
                   isCurrent
-                    ? "bg-navy font-semibold text-white shadow-sm"
+                    ? "bg-navy px-2.5 font-semibold text-white shadow-sm"
                     : available
                       ? "cursor-pointer font-medium text-navy hover:bg-mist"
                       : "cursor-not-allowed text-subtle",

@@ -56,7 +56,7 @@ Registration is **not** built here. Eventbrite handles registration, attendee da
 | `green` | `#3F6B3E` | Eyebrows, icons, Join button |
 | `green-dark` | `#2F5230` | Headings on green tint |
 | `gold` | `#E0960E` | Register buttons, badges (navy text on gold) |
-| `gold-text` | `#B4740A` | Gold used as text on light backgrounds |
+| `gold-text` | `#9C6408` | Gold used as text on light backgrounds (was `#B4740A`, 3.9:1 on white; darkened to pass 4.5:1 on white and ivory) |
 | `gold-light` | `#F2D9A6` | Headline accent on navy |
 | `ivory` | `#FBF8F1` | Page background |
 | `sand` | `#E7E1D3` | Borders, dividers |

@@ -167,7 +167,7 @@ export function ValuePicker({
                 <label htmlFor={ids.search} className="sr-only">
                   {TEXT.filter}
                 </label>
-                <div className="flex items-center gap-2 rounded-xl border border-field px-3 focus-within:border-navy">
+                <div className="flex items-center gap-2 rounded-xl border border-field px-3 focus-within:border-navy focus-within:ring-2 focus-within:ring-gold/50">
                   <Icon name="filter" size={16} className="shrink-0 text-subtle" />
                   <input
                     id={ids.search}

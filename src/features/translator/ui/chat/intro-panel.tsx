@@ -120,11 +120,12 @@ export function IntroPanel({
 
         <section className="flex flex-col gap-3 rounded-lg border border-sand bg-ivory p-4">
           <p className="font-semibold text-navy">{TEXT.whatIsSent}</p>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-base">
+          {/* One column on phones, so a value has the full width and doesn't break mid-word. */}
+          <dl className="grid gap-x-6 gap-y-0.5 text-base sm:grid-cols-[auto_1fr] sm:gap-y-1.5">
             {FIELD_ORDER.map((field) => (
               <div key={field} className="contents">
                 <dt className="font-semibold text-slate">{TEXT.labels[field]}</dt>
-                <dd className="min-w-0 wrap-break-word">
+                <dd className="min-w-0 wrap-break-word max-sm:mb-2">
                   {intro[field] ?? <span className="text-subtle italic">{TEXT.notInFile}</span>}
                 </dd>
               </div>

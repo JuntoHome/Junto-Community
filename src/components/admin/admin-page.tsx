@@ -35,11 +35,11 @@ export function AdminPage({
   return (
     <div className="mx-auto w-full max-w-6xl px-5 py-8 md:px-8 md:py-10 xl:px-12">
       {back && (
-        <Link href={back.href} className="text-[15px] font-semibold">
+        <Link href={back.href} className="inline-flex min-h-11 items-center text-[15px] font-semibold">
           ← {back.label}
         </Link>
       )}
-      <header className={cn("flex flex-wrap items-end justify-between gap-x-8 gap-y-5", back && "mt-5")}>
+      <header className={cn("flex flex-wrap items-end justify-between gap-x-8 gap-y-5", back && "mt-3")}>
         <div className="max-w-180">
           {eyebrow && <Eyebrow>{eyebrow}</Eyebrow>}
           <h1 className={cn("font-serif text-3xl leading-tight font-bold text-navy md:text-4xl", eyebrow && "mt-2")}>
