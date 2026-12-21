@@ -36,6 +36,9 @@
   --color-peach-border: #f2d9b4;
   --color-peach-text: #7a4a0c;
 
+  /* Wider than Tailwind's 2xl: the admin content is at its widest from here (the Translator's results table). */
+  --breakpoint-3xl: 106rem;
+
   --font-sans: var(--font-public-sans), system-ui, sans-serif;
   --font-serif: var(--font-fraunces), Georgia, serif;
 

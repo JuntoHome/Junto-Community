@@ -4,19 +4,23 @@ import { cn } from "@/lib/cn";
 import type { StatusView } from "../../discovery";
 
 /**
- * Each status's mark: a shape as well as a colour, and the words beside it, so a status never
- * relies on colour alone. Decorative: the words say it.
+ * Each status's chip: a shape as well as a colour, and the words inside it, so a status never
+ * relies on colour alone. The mark is decorative: the words say it.
  */
-const MARKS: Record<StatusView["kind"], { mark: ReactNode; className: string }> = {
-  queued: { mark: "…", className: "bg-ivory text-slate" },
-  searching: {
-    mark: <span className="block size-2 animate-pulse rounded-full bg-current motion-reduce:animate-none" />,
-    className: "bg-mist text-navy",
+const TONES: Record<StatusView["kind"], { mark: ReactNode; chip: string }> = {
+  queued: {
+    mark: <Icon name="clock" size={13} />,
+    chip: "border-sand bg-ivory text-slate",
   },
-  found: { mark: <Icon name="check" size={12} />, className: "bg-sage text-green" },
-  "next-best": { mark: "↪", className: "bg-peach-soft text-peach-text" },
-  "not-found": { mark: "–", className: "bg-ivory text-slate" },
-  failed: { mark: "!", className: "bg-red-50 text-red-800" },
+  searching: {
+    // A small spinner; with reduced motion it is a still ring.
+    mark: <span className="block size-3 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin" />,
+    chip: "border-fog bg-mist text-navy",
+  },
+  found: { mark: <Icon name="check" size={13} strokeWidth={2.75} />, chip: "border-sage-border bg-sage text-green" },
+  "next-best": { mark: <Icon name="arrowRight" size={13} strokeWidth={2.5} />, chip: "border-peach-border bg-peach-soft text-peach-text" },
+  "not-found": { mark: <span className="block h-0.5 w-2.5 rounded-full bg-current" />, chip: "border-sand bg-white text-slate" },
+  failed: { mark: <Icon name="alert" size={13} strokeWidth={2.5} />, chip: "border-red-200 bg-red-50 text-red-800" },
 };
 
 /**
@@ -25,19 +29,22 @@ const MARKS: Record<StatusView["kind"], { mark: ReactNode; className: string }> 
  * only: the words come from `statusView()`.
  */
 export function DiscoveryStatus({ status, className }: { status: StatusView; className?: string }) {
-  const { mark, className: markClass } = MARKS[status.kind];
+  const { mark, chip } = TONES[status.kind];
   return (
-    <span className={cn("flex min-w-0 items-start gap-2 text-[15px]", className)}>
+    <span className={cn("flex min-w-0 flex-col items-start gap-1", className)}>
       <span
-        aria-hidden="true"
-        className={cn("mt-0.5 flex size-[18px] shrink-0 items-center justify-center rounded-full text-xs font-bold", markClass)}
+        className={cn(
+          // A pill on one line; a rounded box (not a squashed pill) when a narrow column wraps it.
+          "inline-flex max-w-full items-center gap-1.5 rounded-[14px] border py-1 pr-3 pl-2 text-sm leading-tight font-semibold",
+          chip,
+        )}
       >
-        {mark}
+        <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center">
+          {mark}
+        </span>
+        <span className="min-w-0 wrap-anywhere">{status.text}</span>
       </span>
-      <span className="min-w-0 wrap-anywhere">
-        <span className="font-semibold text-ink">{status.text}</span>
-        {status.detail && <span className="block text-muted">{status.detail}</span>}
-      </span>
+      {status.detail && <span className="block text-[15px] wrap-anywhere text-muted">{status.detail}</span>}
     </span>
   );
 }

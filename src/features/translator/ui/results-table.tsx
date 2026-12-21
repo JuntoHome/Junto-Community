@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { buttonClasses } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
 import { INTRO_PANEL_TEXT, type PickedIntro } from "../ai";
 import { DISCOVERY_TEXT, type IntroContact, type RowDiscovery } from "../discovery";
@@ -124,10 +125,11 @@ function DetailsContent({
 }
 
 /**
- * A row's buttons: small, two by two, so a row is as tall as its reasons. Taller on a touch screen.
+ * A row's buttons: small, two by two (in one row from 1696px up), so a row is as tall as its
+ * reasons. Taller on a touch screen.
  */
 const action =
-  "inline-flex min-h-9 w-full min-w-0 cursor-pointer items-center justify-center rounded-lg border border-sand bg-white px-2 text-center text-sm leading-tight font-semibold text-navy transition-colors hover:border-navy hover:bg-mist disabled:cursor-not-allowed disabled:opacity-60 max-md:min-h-11 pointer-coarse:min-h-11";
+  "inline-flex min-h-9 w-full min-w-0 3xl:w-auto 3xl:px-2.5 cursor-pointer items-center justify-center rounded-lg border border-sand bg-white px-2 text-center text-sm leading-tight font-semibold text-navy transition-colors hover:border-navy hover:bg-mist disabled:cursor-not-allowed disabled:opacity-60 max-md:min-h-11 pointer-coarse:min-h-11";
 
 /** "Use for intro draft" on one row's result card (TR-67), when the AI is on. */
 function introForCard(intro: IntroControls | undefined, row: ShortlistRow): UseForIntro | undefined {
@@ -219,7 +221,7 @@ function TickBox({
 
 /** A link-like button under a row's status that shows or hides its result card. */
 const resultToggle =
-  "mt-1 inline-flex min-h-9 cursor-pointer items-center rounded-md px-1 text-[15px] font-semibold text-navy underline underline-offset-2 hover:text-gold-text max-md:min-h-11";
+  "inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg px-2 -ml-2 text-[15px] font-semibold text-navy underline-offset-2 transition-colors hover:bg-mist hover:underline max-md:min-h-11";
 
 function PinOmitButtons({
   view,
@@ -273,29 +275,34 @@ const WIDE_ONLY = "max-xl:hidden";
 
 const TABLE_COLUMNS = [
   { key: "rank", width: "w-16" },
-  { key: "company", width: "w-42" },
-  { key: "person", width: "w-36" },
+  { key: "company", width: "w-42 3xl:w-60" },
+  { key: "person", width: "w-36 3xl:w-44" },
   { key: "score", width: "w-18" },
   { key: "why", width: "" },
-  { key: "actions", width: "w-52" },
+  { key: "actions", width: "w-52 3xl:w-80" },
 ] as const satisfies readonly { key: keyof typeof TEXT.columns; width: string }[];
 
 /**
  * With Find contacts on (TR-66): the tick box column first, 44px, and Company and Person 16px
  * narrower each, so Why keeps at least 160px at 1280px (174px; 320px at 1440px).
+ *
+ * From 1696px up (`3xl`, globals.css) the box is at its widest (about 1240px), enough to give
+ * Company, Person and Actions more room: names stay on one line and a row's buttons sit in one
+ * row, so rows are shorter. Why keeps about 330px, so a reason still fits on one line. Below
+ * that, Why needs the room more.
  */
 const COLUMNS_WITH_TICKS = [
   { key: "select", width: "w-11" },
   { key: "rank", width: "w-16" },
-  { key: "company", width: "w-38" },
-  { key: "person", width: "w-32" },
+  { key: "company", width: "w-38 3xl:w-56" },
+  { key: "person", width: "w-32 3xl:w-40" },
   { key: "score", width: "w-18" },
   { key: "why", width: "" },
-  { key: "actions", width: "w-52" },
+  { key: "actions", width: "w-52 3xl:w-80" },
 ] as const satisfies readonly { key: keyof typeof TEXT.columns; width: string }[];
 
 const th = "px-3 py-2.5 text-[13px] font-bold tracking-[0.08em] text-muted uppercase";
-const td = "px-3 py-3 align-top";
+const td = "px-3 py-2.5 align-top";
 
 /**
  * The shortlist (TR-22): a table from `md` up and stacked cards below it, both built from the
@@ -413,7 +420,8 @@ export function ResultsTable({
                       </span>
                     )}
                     {info?.status && (
-                      <span className="mt-2 block">
+                      // The status and View result share a line when the cell is wide enough.
+                      <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                         <DiscoveryStatus status={info.status} />
                         {info.result && (
                           <button
@@ -425,6 +433,11 @@ export function ResultsTable({
                           >
                             {resultOpen ? DISCOVERY_TEXT.hideResult : DISCOVERY_TEXT.viewResult}
                             <span className="sr-only"> {view.company ?? view.id}</span>
+                            <Icon
+                              name="chevronDown"
+                              size={16}
+                              className={cn("shrink-0 transition-transform motion-reduce:transition-none", resultOpen && "rotate-180")}
+                            />
                           </button>
                         )}
                       </span>
@@ -446,7 +459,7 @@ export function ResultsTable({
                     <Reasons reasons={view.reasons} />
                   </td>
                   <td className={td}>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-2 gap-2 3xl:flex 3xl:flex-wrap 3xl:gap-1.5">
                       <button
                         type="button"
                         onClick={() => toggle(view.id)}
@@ -463,7 +476,7 @@ export function ResultsTable({
                   </td>
                 </tr>
                 <tr id={detailsId} hidden={!isOpen} className="bg-ivory">
-                  <td colSpan={columns.length} className="px-3 py-4">
+                  <td colSpan={columns.length} className="px-3 py-3">
                     {/* Sticky, so it shows at the box's left edge even when the table is scrolled sideways. */}
                     <div className="sticky left-3 max-w-xl">
                       <DetailsContent view={view} intro={intro} />
@@ -472,8 +485,8 @@ export function ResultsTable({
                 </tr>
                 {info?.result && (
                   <tr id={resultId} hidden={!resultOpen} className="bg-ivory">
-                    <td colSpan={columns.length} className="px-3 py-4">
-                      <div className="sticky left-3 max-w-2xl">
+                    <td colSpan={columns.length} className="px-3 py-3">
+                      <div className="sticky left-3">
                         <ResultCard company={view.company ?? view.id} view={info.result} intro={introForCard(intro, row)} />
                       </div>
                     </td>
