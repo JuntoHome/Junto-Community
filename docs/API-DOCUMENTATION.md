@@ -211,7 +211,7 @@ type DiscoverLine =
 - **The result line** holds the result envelope (`resultEnvelopeSchema`, [translator/README.md](translator/README.md#the-result-for-each-business)), checked before it is sent.
 - **An error line** ends the stream when something fails after it started (a bug, or a result that fails its check): `server_error`, "Something went wrong on our side. Try again in a moment.", logged as `translator_ai_discover_server_error`.
 - **A limit is not an error.** A business stopped at its time or cost limit still gets its result line, which says so; the route logs `translator_ai_discover_timeout` or `translator_ai_discover_cost_cap`. When every search call failed, the result line is still sent, and `translator_ai_discover_upstream` is logged.
-- **A browser that goes away** stops getting lines; research ends within its own limits.
+- **A browser that goes away** (the stream is cancelled or the request aborted: Stop, or leaving the page) stops the research at once, as at the time limit: nothing more is sent to the web search or read, no result or error line is sent, and nothing is logged.
 
 **Logging:** only `console.error("translator_ai_discover_<code>")` with one of the fixed codes above. Never the body, the business, a query, a page, a URL or the result.
 

@@ -7,7 +7,7 @@ import type { ExportSource } from "../export/criteria-rows";
 import { type CriteriaForm, EMPTY_CRITERIA_FORM } from "../criteria/from-form";
 import type { SearchBrief } from "../criteria/schema";
 import { briefToFormState } from "../criteria/to-form";
-import { type SearchedBusiness, searchedBusinesses } from "../discovery";
+import { type FailedBusiness, failedBusinesses, type SearchedBusiness, searchedBusinesses, stillSearching } from "../discovery";
 import type { WorkbookFileInput } from "../import/check-file";
 import { describeMapping } from "../import/describe-mapping";
 import type { GatedWorkbook } from "../import/file-gate";
@@ -35,6 +35,8 @@ import { UploadStep } from "./upload-step";
 
 /** No business searched: Find contacts is off or wasn't used. */
 const NOTHING_SEARCHED: Readonly<Record<string, SearchedBusiness>> = Object.freeze({});
+/** No business failed: Find contacts is off, wasn't used, or every search finished. */
+const NOTHING_FAILED: Readonly<Record<string, FailedBusiness>> = Object.freeze({});
 
 /**
  * A workbook that passed every check: the gated file and bytes, plus what the import made of
@@ -137,6 +139,11 @@ export function TranslatorWizard({
   const discoveryState = discovery.state;
   const searched = useMemo(
     () => (discoveryEnabled ? searchedBusinesses(discoveryState) : NOTHING_SEARCHED),
+    [discoveryEnabled, discoveryState],
+  );
+  // The businesses Find contacts couldn't search, for the Excel file ("Couldn't search").
+  const failed = useMemo(
+    () => (discoveryEnabled ? failedBusinesses(discoveryState) : NOTHING_FAILED),
     [discoveryEnabled, discoveryState],
   );
   // Counts workbook attempts, so a slow check can't override a newer choice.
@@ -459,6 +466,8 @@ export function TranslatorWizard({
               briefOrigin={briefOrigin}
               introDrafts={introDrafts.drafts}
               searched={searched}
+              failed={failed}
+              stillSearching={discoveryEnabled ? stillSearching(discoveryState) : 0}
               onDownloaded={discovery.downloaded}
             />
           ) : (

@@ -8,9 +8,11 @@
  * ID), the request for one business, which business starts next, and every word the screen shows.
  * Rules:
  * - **Ticking.** At most `MAX_BUSINESSES_PER_RUN` at once; ticking one more is refused with a
- *   notice. A row with no company can't be ticked. Only rows in the shortlist as shown can be
+ *   notice, also announced in the live region. A row with no company can't be ticked. Only rows in the shortlist as shown can be
  *   ticked: each action that reads the ticks gets the shown rows and drops the others first. A row
- *   with a finished result runs again only when it is ticked again and confirmed.
+ *   with a finished result runs again only when it is ticked again and confirmed. Try again (a
+ *   failed row) and Search again (an incomplete or unsearched result) tick the row and open the
+ *   confirm box, which marks a business searched before.
  * - **Running.** Confirm queues the ticked rows in rank order; `nextToStart()` starts them,
  *   `DISCOVERY_LIMITS.run.businessesAtOnce` at a time, and never past the run's cost cap. Nothing
  *   can be ticked while a run is going. Each request has its own `requestId`: a line for another
@@ -88,8 +90,15 @@ export const DISCOVERY_TEXT = Object.freeze({
     /** Verbatim, as agreed in TR-66. The six fields, nothing else. */
     whatIsSent:
       "For each one, only these details are sent to our server and used in web searches: company, city, state, website, contact name, contact title. Nothing else from your file.",
-    costNote: `Each business costs up to ${usd(cost.businessCapUsd)} in web searches. Up to ${BUSINESSES_AT_ONCE} are searched at once.`,
+      /** "Each business costs up to $0.30 in web searches, so up to $0.90 for these 3. Up to 3 are searched at once." */
+    costNote: (count: number) =>
+      `Each business costs up to ${usd(cost.businessCapUsd)} in web searches, so up to ${usd(count * cost.businessCapUsd)} for ${count === 1 ? "this one" : `these ${count}`}. Up to ${BUSINESSES_AT_ONCE} are searched at once.`,
     demoNote: "The demo file's businesses are made up, so the web search won't find them.",
+    /** "2 of these businesses have no website in your file, ..." */
+    noWebsite: (count: number, total: number) =>
+      `${count === total ? (total === 1 ? "This business has" : "These businesses have") : `${count} of these businesses have`} no website in your file, so their own website can't be read and a contact is less likely to be found.`,
+    /** Under a business that already has a result. */
+    searchedBefore: "Searched before: its result will be replaced, and it costs again.",
     listLabel: "Businesses",
     /** "1 Saguaro Metal Works" */
     item: (rank: number, company: string) => `${rank} ${company}`,
@@ -105,9 +114,20 @@ export const DISCOVERY_TEXT = Object.freeze({
       `Searching: step ${step} of ${of} (${sentence(RESEARCH_STAGE_WORDS[stage])})`,
     found: "Contact found",
     nextBest: "Next best option",
+    /** Only unverified leads: no route to use first. */
+    leadsOnly: "Leads only",
+    /** A limit, a blocked page or a failed web search stopped it: not proof that nothing exists. */
+    incomplete: "Search incomplete",
+    /** The budget ran out before any web search. */
+    notSearched: "Not searched",
+    /** Only after the full search. */
     notFound: "Not found",
     failed: "Couldn't search",
   },
+  /** On a failed row: tick it again and open the confirm box. */
+  tryAgain: "Try again",
+  /** On an incomplete or unsearched result: the same. */
+  searchAgain: "Search again",
   viewResult: "View result",
   hideResult: "Hide result",
 
@@ -119,7 +139,7 @@ export const DISCOVERY_TEXT = Object.freeze({
     unavailable: "Finding contacts is not available right now.",
     rateLimited: "You've started a lot of contact searches. Wait a few minutes and try again.",
     badRequest: "The request couldn't be read. Refresh the page and try again.",
-    stopped: "You stopped the run before this business finished.",
+    stopped: "You stopped the run before this business finished. Searches it had already made may still be charged.",
     notStarted: "You stopped the run before this business was searched.",
     budget: `Not searched: the run's cost limit (${usd(cost.runCapUsd)}) was reached.`,
   },
@@ -127,6 +147,10 @@ export const DISCOVERY_TEXT = Object.freeze({
   card: {
     /** "Your contact, Dana Ruiz: not found" */
     contactNotFound: (name: string) => `Your contact, ${name}: not found`,
+    /** "Your contact, Dana Ruiz: search incomplete" */
+    contactIncomplete: (name: string) => `Your contact, ${name}: search incomplete`,
+    /** "Your contact, Dana Ruiz: not searched" */
+    contactNotSearched: (name: string) => `Your contact, ${name}: not searched`,
     noContactName: "Your list has no contact name for this business.",
     yourContact: "Your contact",
     nextBestRoute: "Next best option",
@@ -193,6 +217,8 @@ export type DiscoveryState = {
 
 export type DiscoveryAction =
   | { type: "toggle"; row: TickableRow; shown: readonly ShownRow[] }
+  /** Try again or Search again on one row: ticks it and opens the confirm box. */
+  | { type: "retry"; row: TickableRow; shown: readonly ShownRow[] }
   | { type: "clear-selection" }
   | { type: "open-confirm"; shown: readonly ShownRow[] }
   | { type: "cancel-confirm" }
@@ -253,6 +279,13 @@ function pruneTicks(state: DiscoveryState, shown: readonly ShownRow[]): Discover
 }
 
 const announce = (state: DiscoveryState, text: string): DiscoveryState["announcement"] => ({ text, count: state.announcement.count + 1 });
+
+/** One more tick refused: the notice by the button, and the same words in the live region, so it is heard wherever the row is. */
+const overCap = (state: DiscoveryState): DiscoveryState => ({
+  ...state,
+  notice: DISCOVERY_TEXT.overCap,
+  announcement: announce(state, DISCOVERY_TEXT.overCap),
+});
 
 /** The company of a run's business, for labels. */
 function companyOf(entry: BusinessRun): string {
@@ -317,8 +350,19 @@ export function discoveryReducer(state: DiscoveryState, action: DiscoveryAction)
       }
       const request = buildDiscoverRequest(action.row);
       if (request === null) return current;
-      if (Object.keys(current.ticked).length >= MAX_TICKED) return { ...current, notice: DISCOVERY_TEXT.overCap };
+      if (Object.keys(current.ticked).length >= MAX_TICKED) return overCap(current);
       return { ...current, ticked: { ...current.ticked, [id]: request }, notice: null };
+    }
+
+    case "retry": {
+      if (isRunning(state) || state.confirming) return state;
+      const current = pruneTicks(state, action.shown);
+      const id = recordIdOf(action.row);
+      if (!action.shown.some((row) => row.recordId === id)) return current;
+      const request = buildDiscoverRequest(action.row);
+      if (request === null) return current;
+      if (!(id in current.ticked) && Object.keys(current.ticked).length >= MAX_TICKED) return overCap(current);
+      return { ...current, ticked: { ...current.ticked, [id]: request }, confirming: true, notice: null };
     }
 
     case "clear-selection":
@@ -447,13 +491,25 @@ export function discoverOutcome(outcome: Exclude<PostDiscoverResult, { kind: "ab
 // What the screen shows
 // ---------------------------------------------------------------------------------------------
 
-/** The three kinds of result. */
-export type ResultKind = "found" | "next-best" | "not-found";
+/** The kinds of result. */
+export type ResultKind = "found" | "next-best" | "leads-only" | "incomplete" | "not-searched" | "not-found";
 
-/** Contact found: the person's email was accepted. Next best option: another route. Not found: neither. */
+/** True when the person's search didn't run to the end: a limit, a blocked key page or a failed web search. */
+const searchIncomplete = (result: ResultEnvelope) =>
+  result.targetStatus === "unresolved_at_limit" || result.targetStatus === "access_limited" || result.limitsHit.length > 0;
+
+/**
+ * Contact found: the person's email was accepted. Next best option: another route to use first.
+ * Without either: Not searched (the budget ran out first), Search incomplete (a limit, a blocked
+ * page or a failed search: never proof that nothing exists), Leads only (only unverified leads),
+ * or Not found, which is said only after the full search.
+ */
 export function resultKind(result: ResultEnvelope): ResultKind {
   if (result.targetStatus === "accepted") return "found";
-  return result.primaryRouteId === null ? "not-found" : "next-best";
+  if (result.primaryRouteId !== null) return "next-best";
+  if (result.targetStatus === "not_searched") return "not-searched";
+  if (searchIncomplete(result)) return "incomplete";
+  return result.leadIds.length > 0 ? "leads-only" : "not-found";
 }
 
 /** A row's status, as words and a kind (for its mark: never colour alone). */
@@ -464,12 +520,22 @@ export type StatusView = {
   detail: string | null;
 };
 
+const RESULT_STATUS_WORDS: Readonly<Record<ResultKind, string>> = Object.freeze({
+  found: DISCOVERY_TEXT.status.found,
+  "next-best": DISCOVERY_TEXT.status.nextBest,
+  "leads-only": DISCOVERY_TEXT.status.leadsOnly,
+  incomplete: DISCOVERY_TEXT.status.incomplete,
+  "not-searched": DISCOVERY_TEXT.status.notSearched,
+  "not-found": DISCOVERY_TEXT.status.notFound,
+});
+
 function statusOfResult(result: ResultEnvelope): StatusView {
   const kind = resultKind(result);
-  const words = DISCOVERY_TEXT.status;
-  const text = kind === "found" ? words.found : kind === "next-best" ? words.nextBest : words.notFound;
-  return { kind, text, detail: null };
+  return { kind, text: RESULT_STATUS_WORDS[kind], detail: null };
 }
+
+/** The status words of a result, as the row shows them ("Next best option"): for the Excel file (TR-67). */
+export const resultStatusText = (result: ResultEnvelope): string => statusOfResult(result).text;
 
 /** A business run's status. */
 export function statusView(entry: BusinessRun): StatusView {
@@ -500,16 +566,28 @@ export type RowDiscovery = {
   status: StatusView | null;
   /** The result card, once there is a result. */
   result: ResultCardView | null;
+  /** "Try again" (a failed row) or "Search again" (an incomplete or unsearched result), or null. */
+  retry: string | null;
 };
+
+/** The retry button's words for a row's status, or null when it has none. */
+function retryLabel(status: StatusView | null): string | null {
+  if (status?.kind === "failed") return DISCOVERY_TEXT.tryAgain;
+  if (status?.kind === "incomplete" || status?.kind === "not-searched") return DISCOVERY_TEXT.searchAgain;
+  return null;
+}
 
 export function rowDiscovery(state: DiscoveryState, row: DiscoverySource): RowDiscovery {
   const id = recordIdOf(row);
   const entry = state.runs[id];
+  const status = entry ? statusView(entry) : null;
+  const canTick = pickDiscoveryFields(row).ok;
   return {
     ticked: id in state.ticked,
-    canTick: pickDiscoveryFields(row).ok,
-    status: entry ? statusView(entry) : null,
+    canTick,
+    status,
     result: entry?.status === "done" ? resultCardView(entry.result, entry.contactName) : null,
+    retry: canTick ? retryLabel(status) : null,
   };
 }
 
@@ -549,15 +627,20 @@ export function runSummary(state: DiscoveryState): string | null {
   return done.length === 0 ? null : DISCOVERY_TEXT.runCost(spentUsd(state), done.length);
 }
 
-/** One business in the confirm box. */
-export type ConfirmItem = { recordId: string; rank: number; company: string; business: DiscoveryInput };
+/** One business in the confirm box. `searchedBefore`: it has a result, which a new search replaces. */
+export type ConfirmItem = { recordId: string; rank: number; company: string; business: DiscoveryInput; searchedBefore: boolean };
 
 /** The confirm box's list: the ticked rows that are shown, in rank order, with exactly what is sent. */
 export function confirmItems(state: DiscoveryState, shown: readonly ShownRow[]): ConfirmItem[] {
   return tickedShown(state, shown).map(({ recordId, rank }) => {
     const { business } = state.ticked[recordId];
-    return { recordId, rank, company: business.company, business };
+    return { recordId, rank, company: business.company, business, searchedBefore: state.runs[recordId]?.status === "done" };
   });
+}
+
+/** How many of the businesses have no website to research from (the synthetic layout has none). */
+export function withoutWebsite(items: readonly { business: DiscoveryInput }[]): number {
+  return items.filter(({ business }) => business.website === null).length;
 }
 
 /** A host under a domain reserved for tests and examples (RFC 2606, RFC 6761). */
@@ -578,6 +661,11 @@ export function shouldWarnOnLeave(state: DiscoveryState): boolean {
   return isRunning(state) || Object.entries(state.runs).some(([id, entry]) => entry.status === "done" && state.saved[id] !== entry.result);
 }
 
+/** Businesses of the run still queued or searching: the Export step says their results aren't in the file yet. */
+export function stillSearching(state: DiscoveryState): number {
+  return Object.values(state.runs).filter((entry) => entry.status === "queued" || entry.status === "searching").length;
+}
+
 /** One searched business, as the Excel file gets it (TR-67): its company and its result. */
 export type SearchedBusiness = { company: string; result: ResultEnvelope };
 
@@ -588,6 +676,18 @@ export function searchedBusinesses(state: DiscoveryState): Readonly<Record<strin
     if (entry.status === "done") searched[id] = { company: entry.company, result: entry.result };
   }
   return searched;
+}
+
+/** One business Find contacts couldn't search, as the Excel file gets it: its company and why. */
+export type FailedBusiness = { company: string; reason: string };
+
+/** Every business whose latest run failed or was stopped, by record ID: the Excel file lists them as "Couldn't search". */
+export function failedBusinesses(state: DiscoveryState): Readonly<Record<string, FailedBusiness>> {
+  const failed: Record<string, FailedBusiness> = {};
+  for (const [id, entry] of Object.entries(state.runs)) {
+    if (entry.status === "failed") failed[id] = { company: entry.company, reason: entry.message };
+  }
+  return failed;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -675,11 +775,11 @@ export type RouteView = {
 
 export type ResultCardView = {
   kind: ResultKind;
-  /** "Contact found", "Next best option" or "Not found". */
+  /** "Contact found", "Next best option", "Leads only", "Search incomplete", "Not searched" or "Not found". */
   heading: string;
   /** The route to use first (the person's own for Contact found), or null. */
   primary: RouteView | null;
-  /** For Next best option and Not found: the person in the row, shown as not found. */
+  /** Unless Contact found: the person in the row, shown as not found, search incomplete or not searched. */
   person: string | null;
   /** The other established routes. */
   others: RouteView[];
@@ -708,9 +808,19 @@ function routeView(route: ContactRoute, result: ResultEnvelope): RouteView {
   };
 }
 
+/** The line about the person in the row, for a result that didn't accept their email. */
+function personLine(result: ResultEnvelope, contactName: string | null): string {
+  const { card } = DISCOVERY_TEXT;
+  if (contactName === null) return card.noContactName;
+  if (result.targetStatus === "not_searched") return card.contactNotSearched(contactName);
+  if (searchIncomplete(result)) return card.contactIncomplete(contactName);
+  return card.contactNotFound(contactName);
+}
+
 /**
- * The card for one result. The person in the row is shown as "not found" unless their email was
- * accepted; another person or inbox is only ever the next best option, never in their place.
+ * The card for one result. The person in the row is shown as "not found" (or "search incomplete",
+ * "not searched") unless their email was accepted; another person or inbox is only ever the next
+ * best option, never in their place.
  */
 export function resultCardView(result: ResultEnvelope, contactName: string | null): ResultCardView {
   const kind = resultKind(result);
@@ -721,8 +831,7 @@ export function resultCardView(result: ResultEnvelope, contactName: string | nul
     kind,
     heading: statusOfResult(result).text,
     primary,
-    person:
-      kind === "found" ? null : contactName === null ? DISCOVERY_TEXT.card.noContactName : DISCOVERY_TEXT.card.contactNotFound(contactName),
+    person: kind === "found" ? null : personLine(result, contactName),
     others: views(result.otherRouteIds),
     leads: views(result.leadIds),
     explanation: result.explanation,

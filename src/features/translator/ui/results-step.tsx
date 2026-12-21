@@ -27,6 +27,7 @@ import {
   rowDiscovery,
   type ShownRow,
   usesTestDomains,
+  withoutWebsite,
 } from "../discovery";
 import type { MappingRow } from "../import/describe-mapping";
 import type { GroupedRecord } from "../normalize/duplicates";
@@ -191,7 +192,7 @@ export function ResultsStep({
   aiEnabled: boolean;
   /** The intro drafts (TR-49), held by the wizard. Null when the AI is off: no Draft intro buttons. */
   introDrafts: IntroDrafts | null;
-  /** The workbook's layout id, for the file summary the chat sends. */
+  /** The workbook's layout id, for the file summary the chat sends and Find contacts' demo note. */
   layout: FileSummary["layout"];
   /** Confirm and rank on the chat's card: confirms `brief` and re-ranks (TR-46). */
   onConfirmRevision: (brief: SearchBrief, firstRequest: string | null) => void;
@@ -358,6 +359,7 @@ export function ResultsStep({
       ? {
           view: (row) => rowDiscovery(discoveryState, row),
           onToggle: (row) => discovery.toggle(row, shown),
+          onRetry: (row) => discovery.retry(row, shown),
           locked: isRunning(discoveryState) || discoveryState.confirming,
         }
       : undefined;
@@ -641,7 +643,9 @@ export function ResultsStep({
       {discovery && discoveryState?.confirming && results && (
         <ConfirmDialog
           items={toConfirm}
-          demoNote={usesTestDomains(toConfirm)}
+          // The synthetic layout's businesses are all made up, and it has no website to check.
+          demoNote={usesTestDomains(toConfirm) || layout === "synthetic"}
+          noWebsite={withoutWebsite(toConfirm)}
           onCancel={() => {
             discovery.cancelConfirm();
             findButtonRef.current?.focus();

@@ -149,13 +149,17 @@ const routeGrid = "grid gap-2 @3xl:grid-cols-2";
 const TONE: Record<ResultCardView["kind"], { accent: string; primary: string }> = {
   found: { accent: "bg-green", primary: "border-sage-border bg-sage/50" },
   "next-best": { accent: "bg-gold", primary: "border-peach-border bg-peach-soft/60" },
+  "leads-only": { accent: "bg-peach-border", primary: "border-sand bg-ivory" },
+  incomplete: { accent: "bg-fog", primary: "border-sand bg-ivory" },
+  "not-searched": { accent: "bg-sand", primary: "border-sand bg-ivory" },
   "not-found": { accent: "bg-sand", primary: "border-sand bg-ivory" },
 };
 
 /**
  * One business's result (TR-66), opened from its row: Contact found (the person, their email, its
  * label, source and date), Next best option (the route, what it is for, local or corporate, its
- * label and source, with the person shown as not found) or Not found (the reason). Leads are
+ * label and source, with the person shown as not found), or, with no route to use first, Leads
+ * only, Search incomplete, Not searched or Not found (the reason). Leads are
  * listed apart, marked "Lead, not verified". Every value is plain text, never a link (README, "No
  * links in results"). Render only: everything comes from `resultCardView()`.
  *

@@ -85,6 +85,7 @@ it("index.ts exports only pure helpers, the words, the per-run cap, the screen's
     "confirmItems",
     "discoverOutcome",
     "discoveryReducer",
+    "failedBusinesses",
     "findContactsBar",
     "initialDiscoveryState",
     "introContactOf",
@@ -94,13 +95,16 @@ it("index.ts exports only pure helpers, the words, the per-run cap, the screen's
     "postDiscover",
     "resultCardView",
     "resultKind",
+    "resultStatusText",
     "routeSource",
     "rowDiscovery",
     "runSummary",
     "searchedBusinesses",
     "shouldWarnOnLeave",
     "statusView",
+    "stillSearching",
     "usesTestDomains",
+    "withoutWebsite",
   ]);
   expect(discovery.MAX_BUSINESSES_PER_RUN).toBe(10);
   expect(discovery.BUSINESSES_AT_ONCE).toBe(3);

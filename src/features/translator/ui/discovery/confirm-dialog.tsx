@@ -12,19 +12,24 @@ const TEXT = DISCOVERY_TEXT.confirm;
  * the intro panel, so the page behind it is inert and focus stays inside. Focus starts on its
  * heading; Esc and Cancel close it, and the Results step puts focus back on Find contacts.
  *
- * It lists the ticked businesses in rank order, states the six fields that are sent for each and
- * that they are used in web searches, and, for the demo files, that their made-up businesses won't
- * be found. Render only: the list and the note come from `confirmItems()` and `usesTestDomains()`.
+ * It lists the ticked businesses in rank order (marking any searched before, whose result is
+ * replaced), states the six fields that are sent for each and that they are used in web searches,
+ * the most the run can cost, how many have no website, and, for the demo files, that their
+ * made-up businesses won't be found. Render only: the list and the notes come from
+ * `confirmItems()`, `withoutWebsite()` and `usesTestDomains()`.
  */
 export function ConfirmDialog({
   items,
   demoNote,
+  noWebsite,
   onCancel,
   onConfirm,
 }: {
   items: readonly ConfirmItem[];
   /** Show the demo file note. */
   demoNote: boolean;
+  /** How many of `items` have no website (`withoutWebsite()`): a note when any. */
+  noWebsite: number;
   /** Esc or Cancel. */
   onCancel: () => void;
   /** Find contacts. The Results step closes the box by unmounting it. */
@@ -73,7 +78,7 @@ export function ConfirmDialog({
             <p id={ids.sent} className="font-semibold text-navy">
               {TEXT.whatIsSent}
             </p>
-            <p className="text-slate">{TEXT.costNote}</p>
+            <p className="text-slate">{TEXT.costNote(items.length)}</p>
           </div>
         </section>
 
@@ -90,13 +95,22 @@ export function ConfirmDialog({
                 >
                   {item.rank}
                 </span>
-                <span aria-hidden="true" className="min-w-0 font-semibold wrap-anywhere text-ink">
-                  {item.company}
+                <span aria-hidden="true" className="flex min-w-0 flex-col">
+                  <span className="font-semibold wrap-anywhere text-ink">{item.company}</span>
+                  {item.searchedBefore && <span className="text-[15px] text-muted">{TEXT.searchedBefore}</span>}
                 </span>
+                {item.searchedBefore && <span className="sr-only">{TEXT.searchedBefore}</span>}
               </li>
             ))}
           </ol>
         </div>
+
+        {noWebsite > 0 && (
+          <p className="flex gap-2.5 rounded-xl border border-sand bg-ivory p-3 text-base text-slate">
+            <Icon name="info" size={20} className="mt-0.5 shrink-0 text-muted" />
+            <span className="min-w-0">{TEXT.noWebsite(noWebsite, items.length)}</span>
+          </p>
+        )}
 
         {demoNote && (
           <p className="flex gap-2.5 rounded-xl border border-peach-border bg-peach-soft p-3 text-base text-peach-text">

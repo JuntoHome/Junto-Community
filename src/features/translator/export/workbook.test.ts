@@ -9,7 +9,7 @@ import { SAMPLE_PATH } from "../__fixtures__/records";
 import { chatReducer, firstUserMessage, initialChatState, type IntroDraft, introReducer, initialIntroState, pickIntroFields, PROMPT_VERSION } from "../ai";
 import { BUSINESS_OWNER_BRIEF } from "../criteria/examples";
 import type { SearchBrief } from "../criteria/schema";
-import type { ResultEnvelope, SearchedBusiness } from "../discovery";
+import type { FailedBusiness, ResultEnvelope, SearchedBusiness } from "../discovery";
 import { confirmedFromAi, INITIAL_BRIEF_ORIGIN, savedInSummary, type BriefOrigin } from "../ui/brief-origin";
 import type { ExportBriefOrigin } from "./criteria-rows";
 import { SYNTHETIC_NOTE } from "./labels";
@@ -76,7 +76,13 @@ function writeDrafts(result: Pipeline, entries: { recordId: string; aiText: stri
 
 type Searched = Record<string, SearchedBusiness>;
 
-async function exportFile(result: Pipeline, origin: ExportBriefOrigin, introDrafts: Drafts = {}, searched: Searched = {}) {
+async function exportFile(
+  result: Pipeline,
+  origin: ExportBriefOrigin,
+  introDrafts: Drafts = {},
+  searched: Searched = {},
+  failed: Record<string, FailedBusiness> = {},
+) {
   const bytes = await buildWorkbook(result.rankResult, result.mapping, {
     counts: result.counts,
     source: SOURCE,
@@ -84,6 +90,7 @@ async function exportFile(result: Pipeline, origin: ExportBriefOrigin, introDraf
     origin,
     introDrafts,
     searched,
+    failed,
   });
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(bytes);
@@ -375,31 +382,69 @@ describe("export with Find contacts results (TR-67)", () => {
     expect(sheet.getCell(4, 16).alignment?.wrapText).toBe(true);
   });
 
-  it("no business searched: no Contacts sheet, and the three Shortlist columns are there but empty", async () => {
+  const EMPTY = {
+    "Find contacts result": null,
+    "Contact status": null,
+    "Found contact": null,
+    "Found route type": null,
+    "Found email": null,
+  };
+
+  it("no business searched: no Contacts sheet, and the five Shortlist columns are there but empty", async () => {
     const { workbook } = await exportFile(result, FORM);
     expect(sheetNames(workbook)).toEqual([SHORTLIST_SHEET_NAME, CRITERIA_SHEET_NAME]);
-    const headers = (workbook.getWorksheet(SHORTLIST_SHEET_NAME)!.getRow(3).values as unknown[]).slice(-3);
-    expect(headers).toEqual(["Contact status", "Found contact", "Found email"]);
-    expect(shortlistRow(workbook, "SYN-0006")).toMatchObject({ "Contact status": null, "Found contact": null, "Found email": null });
+    const headers = (workbook.getWorksheet(SHORTLIST_SHEET_NAME)!.getRow(3).values as unknown[]).slice(-5);
+    expect(headers).toEqual(Object.keys(EMPTY));
+    expect(shortlistRow(workbook, "SYN-0006")).toMatchObject(EMPTY);
   });
 
-  it("fills the three Shortlist columns for searched rows only", async () => {
+  it("an inbox to use first is named by its route type, so it never reads as the person's own email", async () => {
+    const inbox = await worldResult("t02-general-inbox");
+    const { workbook } = await exportFile(result, FORM, {}, { "SYN-0006": { company: "Synthetic Company 0006", result: inbox } });
+    expect(shortlistRow(workbook, "SYN-0006")).toMatchObject({
+      "Find contacts result": "Next best option",
+      "Contact status": "Not established after the full search",
+      "Found contact": null,
+      "Found route type": "General inbox",
+      "Found email": "info@cholla-freight.example",
+    });
+  });
+
+  it("a business that couldn't be searched says so in the Shortlist, and has a row with why on Contacts", async () => {
+    const { workbook } = await exportFile(result, FORM, {}, {}, { "SYN-0006": { company: "Synthetic Company 0006", reason: "You stopped the run." } });
+    expect(sheetNames(workbook)).toEqual([SHORTLIST_SHEET_NAME, CRITERIA_SHEET_NAME, CONTACTS_SHEET_NAME]);
+    expect(shortlistRow(workbook, "SYN-0006")).toMatchObject({ ...EMPTY, "Find contacts result": "Couldn't search" });
+    const sheet = workbook.getWorksheet(CONTACTS_SHEET_NAME)!;
+    expect(sheet.rowCount).toBe(4);
+    expect([1, 2, 3, 4, 16, 17].map((column) => sheet.getCell(4, column).value)).toEqual([
+      1,
+      "SYN-0006",
+      "Synthetic Company 0006",
+      "Couldn't search",
+      "You stopped the run.",
+      null,
+    ]);
+  });
+
+  it("fills the Shortlist's contact columns for searched rows only", async () => {
     const { workbook } = await exportFile(result, FORM, {}, {
       "SYN-0006": { company: "Synthetic Company 0006", result: found },
       "SYN-0001": { company: "Synthetic Company 0001", result: nothing },
     });
     expect(shortlistRow(workbook, "SYN-0006")).toMatchObject({
+      "Find contacts result": "Contact found",
       "Contact status": "Accepted",
       "Found contact": "Dana Ruiz (Owner)",
       "Found email": "dana@saguaro-metal.example",
     });
     expect(shortlistRow(workbook, "SYN-0001")).toMatchObject({
+      "Find contacts result": "Search incomplete",
       "Contact status": "Incomplete/access-limited",
       "Found contact": null,
       "Found email": null,
     });
     const unsearched = result.rankResult.shortlist[1].record.normalized.recordId;
-    expect(shortlistRow(workbook, unsearched)).toMatchObject({ "Contact status": null, "Found contact": null, "Found email": null });
+    expect(shortlistRow(workbook, unsearched)).toMatchObject(EMPTY);
   });
 
   it("a source title and a person starting with = stay text, and no sheet's XML has a formula", async () => {

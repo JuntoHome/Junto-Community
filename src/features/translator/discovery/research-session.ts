@@ -105,6 +105,11 @@ export type ResearchDeps = {
   wait?: (ms: number) => Promise<void>;
   /** The free-mail domains. `FREE_MAIL_DOMAINS` unless given (tests pass a reserved test domain). */
   freeMailDomains?: readonly string[];
+  /**
+   * The route's: aborted when the browser goes away (Stop, leaving the page). Research then stops
+   * as it does at the time limit: nothing more is sent or read, so a stopped business stops costing.
+   */
+  signal?: AbortSignal;
 };
 
 /** One page an address was checked on. */
@@ -615,9 +620,17 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
     return result.ok ? readSources(stage, result.sources, entry) : null;
   };
 
-  /** Runs `work` inside the time limit. On the limit: "time_limit", and nothing more is sent or read. */
-  const run = <R extends string>(work: () => Promise<R>): Promise<R | "time_limit"> =>
-    withTimeout<R | "time_limit", "time_limit">(
+  /**
+   * Runs `work` inside the time limit. On the limit: "time_limit", and nothing more is sent or read.
+   * An abort (`deps.signal`: the browser went away) ends it the same way, at once.
+   */
+  const run = <R extends string>(work: () => Promise<R>): Promise<R | "time_limit"> => {
+    const { signal } = deps;
+    if (signal?.aborted) {
+      over = true;
+      return Promise.resolve("time_limit" as const);
+    }
+    const timed = withTimeout<R | "time_limit", "time_limit">(
       work().catch((error: unknown) => {
         if (error === TIME_UP) return "time_limit" as const;
         throw error;
@@ -628,6 +641,16 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
         return "time_limit" as const;
       },
     );
+    if (signal === undefined) return timed;
+    return new Promise<R | "time_limit">((resolve, reject) => {
+      const onAbort = () => {
+        over = true;
+        resolve("time_limit");
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      timed.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    });
+  };
 
   return {
     run,

@@ -229,6 +229,53 @@ describe("the stream", () => {
     expect(consoleCalls()).toEqual([]);
   });
 
+  /**
+   * The browser goes away while the first web search is waiting: either the stream is cancelled
+   * (Stop) or the request is aborted. That search's answer is the last thing research takes: no
+   * page is read and no search is sent after it, no result line, and nothing is logged.
+   */
+  it.each(["stream cancelled", "request aborted"] as const)("stops researching when the browser goes away (%s)", async (how) => {
+    const harness = createDiscoverHarness(T02);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const queries: string[] = [];
+    const webSearch: WebSearchCall = async (request) => {
+      queries.push(request.query);
+      await gate;
+      return harness.deps.webSearch(request);
+    };
+    const browser = new AbortController();
+    const request = new Request(new URL(DISCOVER_PATH, DISCOVER_HARNESS_ORIGIN), {
+      ...jsonInit(requestFor(T02), { Origin: DISCOVER_HARNESS_ORIGIN }),
+      signal: browser.signal,
+    });
+    const response = await handleDiscoverRequest(request, { ...harness.deps, webSearch });
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("no body");
+    const lines: string[] = [];
+    const decoder = new TextDecoder();
+    void (async () => {
+      for (;;) {
+        const chunk = await reader.read().catch(() => ({ done: true, value: undefined }));
+        if (chunk.done) return;
+        lines.push(decoder.decode(chunk.value));
+      }
+    })();
+    await vi.waitFor(() => expect(queries).toHaveLength(1));
+    if (how === "stream cancelled") await reader.cancel();
+    else browser.abort();
+    const callsAtLeave = harness.web.calls.length;
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Only the search that was already waiting answered; nothing after it.
+    expect(queries).toHaveLength(1);
+    expect(harness.web.calls.length).toBe(callsAtLeave + 1);
+    expect(lines.join("")).not.toContain('"type":"result"');
+    expect(consoleCalls()).toEqual([]);
+  });
+
   it("keeps nothing between requests: the same business is researched again, to the same result", async () => {
     const harness = createDiscoverHarness(T02);
     const first = await send(harness, jsonInit(requestFor(T02)));

@@ -1,4 +1,4 @@
-import { type ContactRoute, RESULT_WORDS, type ResultEnvelope, routeSource, type SearchedBusiness } from "../discovery";
+import { type ContactRoute, type FailedBusiness, RESULT_WORDS, type ResultEnvelope, routeSource, type SearchedBusiness } from "../discovery";
 import type { RankResult } from "../ranking";
 import { compareRecordIds } from "../ranking/compare-ids";
 import { INTRO_DRAFTS_TEXT } from "./intro-drafts-rows";
@@ -65,6 +65,8 @@ export const CONTACTS_TEXT = {
     lead: "Lead",
     /** The one row of a business searched with no route and no lead. */
     nothingFound: "Nothing found",
+    /** The one row of a business Find contacts couldn't search (failed or stopped): why is its reason. */
+    couldNotSearch: "Couldn't search",
   },
   /** The Rank of a business that a later change took out of the shortlist. */
   notInShortlist: INTRO_DRAFTS_TEXT.notInShortlist,
@@ -138,31 +140,64 @@ function businessRows(recordId: string, rank: number | string, { company, result
   return cells.map((row) => COLUMN_KEYS.map((key) => row[key]));
 }
 
+/** The one row of a business Find contacts couldn't search: its company, the kind, and why. */
+function failedRow(recordId: string, rank: number | string, { company, reason }: FailedBusiness): CellValue[] {
+  const cells: Cells = {
+    rank,
+    recordId,
+    company,
+    kind: CONTACTS_TEXT.kind.couldNotSearch,
+    routeType: null,
+    value: null,
+    person: null,
+    role: null,
+    scope: null,
+    evidenceLabel: null,
+    sourceUrl: null,
+    sourceTitle: null,
+    sourceDate: null,
+    targetStatus: null,
+    pathwayStatus: null,
+    why: reason,
+    searchesUsed: null,
+    pagesRead: null,
+  };
+  return COLUMN_KEYS.map((key) => cells[key]);
+}
+
 /**
- * The Contacts table for `searched` (Find contacts' results by Record ID), or null when no
- * business was searched, so there is no sheet.
+ * The Contacts table for `searched` (Find contacts' results by Record ID) and `failed` (the
+ * businesses it couldn't search), or null when there are neither, so there is no sheet.
  *
  * - Order: the shortlist's order, then any searched business a later change took out of the
  *   shortlist (Rank `Not in shortlist`), in Record ID order (`compareRecordIds()`). Those are kept:
  *   they were paid for. Within a business: the route to use first, the other routes, the leads.
  * - Kind: `Route` or `Lead`. A business searched with nothing found has one `Nothing found` row
- *   with its statuses, why and counts.
+ *   with its statuses, why and counts. A business that couldn't be searched (failed or stopped)
+ *   has one `Couldn't search` row with the reason as why, so it never looks unsearched.
  * - Source: the first page that shows the route, its title, and its date (`Read YYYY-MM-DD`
  *   when the page has none), as on the result card.
  * - Searches used, Pages read: what the research used for that business.
  */
-export function contactsTable(searched: Readonly<Record<string, SearchedBusiness>>, rankResult: RankResult): ContactsTable | null {
-  const ids = Object.keys(searched);
+export function contactsTable(
+  searched: Readonly<Record<string, SearchedBusiness>>,
+  rankResult: RankResult,
+  failed: Readonly<Record<string, FailedBusiness>> = {},
+): ContactsTable | null {
+  const ids = [...new Set([...Object.keys(searched), ...Object.keys(failed)])];
   if (ids.length === 0) return null;
   const rankById = new Map(rankResult.shortlist.map((row) => [row.record.normalized.recordId, row.rank]));
   const inList = ids.filter((id) => rankById.has(id)).sort((a, b) => (rankById.get(a) as number) - (rankById.get(b) as number));
   const offList = ids.filter((id) => !rankById.has(id)).sort(compareRecordIds);
+  // A business has a result or a failure, never both: the latest run of each is kept.
+  const rowsFor = (id: string, rank: number | string): CellValue[][] =>
+    searched[id] ? businessRows(id, rank, searched[id]) : [failedRow(id, rank, failed[id])];
 
   return {
     columns: COLUMN_KEYS.map((key) => ({ key, header: CONTACTS_TEXT.headers[key] })),
     rows: [
-      ...inList.flatMap((id) => businessRows(id, rankById.get(id) as number, searched[id])),
-      ...offList.flatMap((id) => businessRows(id, CONTACTS_TEXT.notInShortlist, searched[id])),
+      ...inList.flatMap((id) => rowsFor(id, rankById.get(id) as number)),
+      ...offList.flatMap((id) => rowsFor(id, CONTACTS_TEXT.notInShortlist)),
     ],
   };
 }

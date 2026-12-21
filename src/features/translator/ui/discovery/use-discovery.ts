@@ -79,6 +79,8 @@ export function useDiscovery() {
     state,
     /** Ticks or unticks one row of the shortlist as shown. */
     toggle: (row: TickableRow, shown: readonly ShownRow[]) => dispatch({ type: "toggle", row, shown }),
+    /** Try again or Search again on one row: ticks it and opens the confirm box. */
+    retry: (row: TickableRow, shown: readonly ShownRow[]) => dispatch({ type: "retry", row, shown }),
     clearSelection: () => dispatch({ type: "clear-selection" }),
     /** Find contacts: opens the confirm box. */
     openConfirm: (shown: readonly ShownRow[]) => dispatch({ type: "open-confirm", shown }),

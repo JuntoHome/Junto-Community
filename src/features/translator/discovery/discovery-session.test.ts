@@ -12,6 +12,7 @@ import {
   type DiscoveryState,
   DISCOVERY_TEXT,
   discoverOutcome,
+  failedBusinesses,
   findContactsBar,
   initialDiscoveryState,
   introContactOf,
@@ -20,6 +21,7 @@ import {
   RESULT_WORDS,
   resultCardView,
   resultKind,
+  resultStatusText,
   routeSource,
   rowDiscovery,
   runSummary,
@@ -27,8 +29,10 @@ import {
   shouldWarnOnLeave,
   type ShownRow,
   statusView,
+  stillSearching,
   type TickableRow,
   usesTestDomains,
+  withoutWebsite,
 } from "./discovery-session";
 import { DISCOVERY_LIMITS } from "./limits";
 import type { ResultEnvelope } from "./types";
@@ -73,6 +77,9 @@ describe("ticking", () => {
     expect(eleven.ticked).not.toHaveProperty("SYN-0011");
     expect(eleven.notice).toBe(DISCOVERY_TEXT.overCap);
     expect(findContactsBar(eleven, SHOWN).reason).toBe(DISCOVERY_TEXT.overCap);
+    // Also said in the live region, so it is heard wherever the row is, and again on a second try.
+    expect(eleven.announcement).toEqual({ text: DISCOVERY_TEXT.overCap, count: ten.announcement.count + 1 });
+    expect(reduce(eleven, ...tick(ROWS[11])).announcement.count).toBe(eleven.announcement.count + 1);
     // Unticking one clears the notice and makes room.
     const room = reduce(eleven, ...tick(ROWS[0], ROWS[10]));
     expect(room.notice).toBeNull();
@@ -317,11 +324,32 @@ describe("buildDiscoverRequest", () => {
 });
 
 describe("what the screen shows", () => {
-  it("the three kinds of result, and their cards", async () => {
+  it("the kinds of result, and their cards", async () => {
     const found = await resultFor("t01-official-email");
     const nextBest = await resultFor("t02-general-inbox");
-    const none = await resultFor("t12-limits-and-failures");
-    expect([resultKind(found), resultKind(nextBest), resultKind(none)]).toEqual(["found", "next-best", "not-found"]);
+    const leadsOnly = await resultFor("t07-historical-listings");
+    const incomplete = await resultFor("t12-limits-and-failures");
+    // The same result after a full search, and one the budget never reached.
+    const none: ResultEnvelope = { ...incomplete, targetStatus: "not_established", limitsHit: [] };
+    const notSearched: ResultEnvelope = { ...incomplete, targetStatus: "not_searched", limitsHit: [] };
+    const atLimit: ResultEnvelope = { ...none, targetStatus: "unresolved_at_limit", limitsHit: ["time"] };
+    expect([found, nextBest, leadsOnly, incomplete, atLimit, notSearched, none].map(resultKind)).toEqual([
+      "found",
+      "next-best",
+      "leads-only",
+      "incomplete",
+      "incomplete",
+      "not-searched",
+      "not-found",
+    ]);
+    expect([leadsOnly, incomplete, notSearched, none].map(resultStatusText)).toEqual([
+      "Leads only",
+      "Search incomplete",
+      "Not searched",
+      "Not found",
+    ]);
+    // Only the Next Best Option stopped at a limit: the person's search is still incomplete, not "not found".
+    expect(resultKind({ ...none, limitsHit: ["searches"] })).toBe("incomplete");
 
     const foundCard = resultCardView(found, "Dana Ruiz");
     expect(foundCard).toMatchObject({ kind: "found", heading: "Contact found", person: null, explanation: found.explanation });
@@ -334,7 +362,110 @@ describe("what the screen shows", () => {
     expect(resultCardView(nextBest, null).person).toBe(DISCOVERY_TEXT.card.noContactName);
 
     const noneCard = resultCardView(none, "Ann Lee");
-    expect(noneCard).toMatchObject({ kind: "not-found", heading: "Not found", primary: null, explanation: none.explanation });
+    expect(noneCard).toMatchObject({ kind: "not-found", heading: "Not found", primary: null, person: "Your contact, Ann Lee: not found" });
+    expect(resultCardView(incomplete, "Ann Lee")).toMatchObject({
+      kind: "incomplete",
+      heading: "Search incomplete",
+      person: "Your contact, Ann Lee: search incomplete",
+      explanation: incomplete.explanation,
+    });
+    expect(resultCardView(notSearched, "Ann Lee")).toMatchObject({ heading: "Not searched", person: "Your contact, Ann Lee: not searched" });
+    expect(resultCardView(leadsOnly, "Ann Lee")).toMatchObject({ kind: "leads-only", heading: "Leads only", primary: null });
+  });
+
+  it("Try again on a failed row and Search again on an incomplete or unsearched result; none on the others", async () => {
+    const incomplete = await resultFor("t12-limits-and-failures");
+    const nextBest = await resultFor("t02-general-inbox");
+    let state = confirmed(ROWS[0], ROWS[1], ROWS[2]);
+    state = reduce(
+      state,
+      { type: "start", recordId: "SYN-0001", requestId: 1 },
+      { type: "start", recordId: "SYN-0002", requestId: 2 },
+      { type: "start", recordId: "SYN-0003", requestId: 3 },
+      { type: "failed", recordId: "SYN-0001", requestId: 1, message: "x", stopRun: false },
+      { type: "done", recordId: "SYN-0002", requestId: 2, result: incomplete },
+      { type: "done", recordId: "SYN-0003", requestId: 3, result: nextBest },
+    );
+    expect([0, 1, 2, 3].map((i) => rowDiscovery(state, ROWS[i]).retry)).toEqual([
+      DISCOVERY_TEXT.tryAgain,
+      DISCOVERY_TEXT.searchAgain,
+      null,
+      null,
+    ]);
+    // A row with no company can't be researched again.
+    expect(rowDiscovery({ ...state, runs: { ...state.runs, "SYN-0030": state.runs["SYN-0001"] } }, row(30, { company: blank })).retry).toBeNull();
+  });
+
+  it("retry ticks the row and opens the confirm box, which marks a business searched before", async () => {
+    const result = await resultFor("t12-limits-and-failures");
+    let state = confirmed(ROWS[0], ROWS[1]);
+    state = reduce(
+      state,
+      { type: "start", recordId: "SYN-0001", requestId: 1 },
+      { type: "start", recordId: "SYN-0002", requestId: 2 },
+      { type: "done", recordId: "SYN-0001", requestId: 1, result },
+    );
+    // Not while a run is going.
+    expect(reduce(state, { type: "retry", row: ROWS[0], shown: SHOWN })).toBe(state);
+    state = reduce(state, { type: "failed", recordId: "SYN-0002", requestId: 2, message: "x", stopRun: false });
+
+    const retried = reduce(state, { type: "retry", row: ROWS[1], shown: SHOWN });
+    expect(retried.confirming).toBe(true);
+    expect(Object.keys(retried.ticked)).toEqual(["SYN-0002"]);
+    expect(confirmItems(retried, SHOWN)).toEqual([expect.objectContaining({ recordId: "SYN-0002", searchedBefore: false })]);
+
+    const again = reduce(state, { type: "retry", row: ROWS[0], shown: SHOWN });
+    expect(confirmItems(again, SHOWN)).toEqual([expect.objectContaining({ recordId: "SYN-0001", searchedBefore: true })]);
+    // Confirmed: queued again, replacing the old result.
+    expect(reduce(again, { type: "confirm", shown: SHOWN }).runs["SYN-0001"].status).toBe("queued");
+
+    // At the cap, a retry of an unticked row is refused like a tick.
+    const full = reduce(state, ...tick(...ROWS.slice(2, 12)));
+    const refused = reduce(full, { type: "retry", row: ROWS[1], shown: SHOWN });
+    expect(refused).toMatchObject({ confirming: false, notice: DISCOVERY_TEXT.overCap });
+    expect(refused.ticked).not.toHaveProperty("SYN-0002");
+  });
+
+  it("the confirm box's cost note gives the most the run can cost", () => {
+    expect(DISCOVERY_TEXT.confirm.costNote(1)).toBe(
+      "Each business costs up to $0.30 in web searches, so up to $0.30 for this one. Up to 3 are searched at once.",
+    );
+    expect(DISCOVERY_TEXT.confirm.costNote(10)).toBe(
+      "Each business costs up to $0.30 in web searches, so up to $3.00 for these 10. Up to 3 are searched at once.",
+    );
+  });
+
+  it("counts the businesses with no website, for the confirm box's note", () => {
+    const business = buildDiscoverRequest(ROWS[0])?.business;
+    if (!business) throw new Error("no business");
+    const none = { business: { ...business, website: null } };
+    expect(withoutWebsite([{ business }, none, none])).toBe(2);
+    expect(DISCOVERY_TEXT.confirm.noWebsite(2, 3)).toBe(
+      "2 of these businesses have no website in your file, so their own website can't be read and a contact is less likely to be found.",
+    );
+    expect(DISCOVERY_TEXT.confirm.noWebsite(1, 1)).toMatch(/^This business has no website/);
+    expect(DISCOVERY_TEXT.confirm.noWebsite(3, 3)).toMatch(/^These businesses have no website/);
+  });
+
+  it("stillSearching counts queued and searching businesses; failedBusinesses gives each failure with its reason", async () => {
+    let state = confirmed(ROWS[0], ROWS[1], ROWS[2], ROWS[3]);
+    state = reduce(state, { type: "start", recordId: "SYN-0001", requestId: 1 });
+    expect(stillSearching(state)).toBe(4);
+    state = reduce(
+      state,
+      { type: "done", recordId: "SYN-0001", requestId: 1, result: await resultFor("t01-official-email") },
+      { type: "start", recordId: "SYN-0002", requestId: 2 },
+      { type: "failed", recordId: "SYN-0002", requestId: 2, message: "Couldn't reach our server.", stopRun: false },
+    );
+    expect(stillSearching(state)).toBe(2);
+    state = reduce(state, { type: "stop" });
+    expect(stillSearching(state)).toBe(0);
+    expect(failedBusinesses(state)).toEqual({
+      "SYN-0002": { company: "Synthetic Fixture Co 2", reason: "Couldn't reach our server." },
+      "SYN-0003": { company: "Synthetic Fixture Co 3", reason: DISCOVERY_TEXT.failure.notStarted },
+      "SYN-0004": { company: "Synthetic Fixture Co 4", reason: DISCOVERY_TEXT.failure.notStarted },
+    });
+    expect(Object.keys(searchedBusinesses(state))).toEqual(["SYN-0001"]);
   });
 
   it("leads are listed apart from the routes", async () => {
