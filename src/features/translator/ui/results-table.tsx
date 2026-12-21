@@ -67,6 +67,8 @@ export type DiscoveryRowControls = {
   /** `rowDiscovery()` for one row: its tick, whether it can be ticked, its status and result. */
   view: (row: ShortlistRow) => RowDiscovery;
   onToggle: (row: ShortlistRow) => void;
+  /** Try again or Search again (`RowDiscovery.retry`): ticks the row and opens the confirm box. */
+  onRetry: (row: ShortlistRow) => void;
   /** A run is going or the confirm box is open: no tick box can change. */
   locked: boolean;
 };
@@ -216,6 +218,21 @@ function TickBox({
         </span>
       )}
     </label>
+  );
+}
+
+/**
+ * Try again (a failed row) or Search again (an incomplete or unsearched result), beside the status:
+ * ticks the row and opens the confirm box, so the user sees what is sent and what it costs first.
+ * Not shown while a run is going or the confirm box is open.
+ */
+function RetryButton({ label, company, onRetry }: { label: string; company: string; onRetry: () => void }) {
+  return (
+    <button type="button" onClick={onRetry} className={resultToggle}>
+      <Icon name="search" size={15} className="shrink-0" />
+      {label}
+      <span className="sr-only"> {company}</span>
+    </button>
   );
 }
 
@@ -423,6 +440,9 @@ export function ResultsTable({
                       // The status and View result share a line when the cell is wide enough.
                       <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                         <DiscoveryStatus status={info.status} />
+                        {info.retry && discovery && !discovery.locked && (
+                          <RetryButton label={info.retry} company={view.company ?? view.id} onRetry={() => discovery.onRetry(row)} />
+                        )}
                         {info.result && (
                           <button
                             type="button"
@@ -534,7 +554,14 @@ export function ResultsTable({
                   <Value value={view.title} />
                 </span>
               </p>
-              {info?.status && <DiscoveryStatus status={info.status} />}
+              {info?.status && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <DiscoveryStatus status={info.status} />
+                  {info.retry && discovery && !discovery.locked && (
+                    <RetryButton label={info.retry} company={view.company ?? view.id} onRetry={() => discovery.onRetry(rows[index])} />
+                  )}
+                </div>
+              )}
               {info?.result && (
                 <details className="rounded-lg border border-sand">
                   <summary className="cursor-pointer px-3 py-2.5 text-[15px] font-semibold text-navy">

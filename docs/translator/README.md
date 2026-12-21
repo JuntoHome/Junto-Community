@@ -719,7 +719,7 @@ The shortlist on the Results step (TR-22). Code: `ui/results-table.tsx`, with `u
 | Why | The row's [`reasons`](#match-reasons), one per line, exactly as ranking wrote them, each with a decorative mark for its kind |
 | Actions | Details, Pin or Unpin, Omit and, with the AI on, Draft intro ([The intro panel](#the-intro-panel), TR-49): small buttons, two by two, so a row is as tall as its reasons |
 
-**With Find contacts on (TR-66)** the table has a tick box column first (no header text; screen readers hear "Find contacts"), and each tick box is named for its business: "Select Saguaro Metal Works for Find contacts". A row with no company name has a disabled tick box with the reason. Once a business has been searched, its status is under the company in the Company cell, with a mark and words (never colour alone): "Queued", "Searching: step 2 of 6 (Email trail)", "Contact found", "Next best option", "Not found" or "Couldn't search" with the reason, and View result, which opens its result card under the row like Details. Phone cards have the tick box at the top ("Find contacts"), the status under the person, and View result as a `<details>`. With discovery off there is no tick box and no status: the table is exactly as before. See [Find contacts](#find-contacts).
+**With Find contacts on (TR-66)** the table has a tick box column first (no header text; screen readers hear "Find contacts"), and each tick box is named for its business: "Select Saguaro Metal Works for Find contacts". A row with no company name has a disabled tick box with the reason. Once a business has been searched, its status is under the company in the Company cell, with a mark and words (never colour alone): "Queued", "Searching: step 2 of 6 (Email trail)", "Contact found", "Next best option", "Leads only", "Search incomplete", "Not searched", "Not found" or "Couldn't search" with the reason, and View result, which opens its result card under the row like Details. A failed row has **Try again**, and a "Search incomplete" or "Not searched" row **Search again**: either ticks the row and opens the confirm box (not while a run is going). Phone cards have the tick box at the top ("Find contacts"), the status under the person, and View result as a `<details>`. With discovery off there is no tick box and no status: the table is exactly as before. See [Find contacts](#find-contacts).
 
 **In Details, not in the table:** Contact (see the fallback order below) and Missing (`missingFields()` joined with ", ", or `None`). On a phone card they are in that card's Details too.
 
@@ -857,11 +857,13 @@ Exactly `rankResult.shortlist`, in the same order, so it has as many rows as the
 | Reasons | `reasonText` from [Match reasons](#match-reasons), unchanged | Text |
 | Missing | [`missingFields()`](#results-table) joined with `, `, the same as on screen | Text |
 | Override | `Pinned`, or empty | Text |
+| Find contacts result | The row's status as the screen shows it: `Contact found`, `Next best option`, `Leads only`, `Search incomplete`, `Not searched`, `Not found`, or `Couldn't search` for a search that failed or was stopped (its reason is on the Contacts sheet) | Text |
 | Contact status | What Find contacts found for the person in the row (TR-67): the target status in user words, `Accepted`, `Not established after the full search`, `Unresolved at the limit`, `Incomplete/access-limited` or `Not searched` | Text |
 | Found contact | The person on the route to use first (the result's primary route), as `Name (Role)`, the same format as Other executives. Empty when that route names no one (an inbox) | Text |
+| Found route type | The primary route's type, for example `Named contact (the person in your list)`, `General inbox` or `Department inbox` (`RESULT_WORDS.routeType()`), so an inbox in Found email never reads as the person's own address. Empty with no route | Text |
 | Found email | The primary route's email, when it is an email (a person's or an inbox). Empty for a form, a page or a phone, or no route | Text |
 
-The last three are empty for a row that wasn't searched (or whose search failed), and always present, even with Find contacts off. Every route and lead is on the [Contacts sheet](#sheet-contacts).
+The last five are empty for a row that wasn't searched, and always present, even with Find contacts off. A row whose search failed or was stopped has only `Couldn't search` in Find contacts result. Every route and lead is on the [Contacts sheet](#sheet-contacts).
 
 - **Blanks stay blank.** A value the row doesn't have is left as a truly empty cell (`shortlistTable()` gives `null`): never `""`, `Unknown` or `None`. The same goes for an empty Duplicate IDs, Other executives, Missing or Override.
 - **Text and numbers.** Only Rank, Source row, Employees and Score are numbers. Everything else is stored as text with Excel's Text format (`@`), so a long IUSA Number or a phone number never becomes a number or scientific notation, even when the source cell was a number. Excel may mark a digits-only Record ID with a small "number stored as text" triangle; that is expected. The sheet has no ZIP column.
@@ -925,7 +927,7 @@ After `Criteria`, and only when at least one business was searched with a result
 | Rank | The business's `rank` in the shortlist being exported, or `Not in shortlist` | Number, or text |
 | Record ID | The Record ID | Text |
 | Company | The company the search was for | Text |
-| Kind | `Route` or `Lead`. `Nothing found` for a business searched with no route and no lead | Text |
+| Kind | `Route` or `Lead`. `Nothing found` for a business searched with no route and no lead. `Couldn't search` for a business whose search failed or was stopped: its one row has the reason in Why and the rest empty | Text |
 | Route type | `Named contact (the person in your list)`, `Another named contact`, `General inbox`, `Department inbox`, `Branch inbox`, `Corporate inbox`, `Contact form`, `Phone` or `Named contact page` | Text |
 | Value | The email, page address or phone number, plain text | Text |
 | Person, Role | The route's named person and role, empty for an inbox | Text |
@@ -2120,11 +2122,11 @@ stateDiagram-v2
 
 **The flow.**
 
-1. **Tick.** Each shortlist row has a tick box ([Results table](#results-table)). At most 10 per run (`MAX_BUSINESSES_PER_RUN`); ticking an 11th is refused and the bar says "You can tick up to 10 businesses for one run. Untick one to choose another." A row with no company name can't be ticked. A tick on a row that leaves the shortlist (omitted, or out after a new brief) is dropped. Nothing can be ticked while a run is going.
+1. **Tick.** Each shortlist row has a tick box ([Results table](#results-table)). At most 10 per run (`MAX_BUSINESSES_PER_RUN`); ticking an 11th is refused and the bar says "You can tick up to 10 businesses for one run. Untick one to choose another." The live region says it too, so it is heard wherever the row is. A row with no company name can't be ticked. A tick on a row that leaves the shortlist (omitted, or out after a new brief) is dropped. Nothing can be ticked while a run is going.
 2. **Find contacts (N).** Above the table. Disabled, with the reason as text under it, at 0 ("Tick the businesses you want contacts for, then click Find contacts.") and while a run is going. **Clear ticks** unticks everything.
-3. **The confirm box,** a native `<dialog>`: "Find contacts for 3 businesses?", then, verbatim: "For each one, only these details are sent to our server and used in web searches: company, city, state, website, contact name, contact title. Nothing else from your file." and "Each business costs up to $0.30 in web searches. Up to 3 are searched at once.", then the ticked businesses in rank order ("1 Saguaro Metal Works"). **Cancel** (or Esc) and **Find contacts**. Focus starts on its heading and goes back to the Find contacts button when it closes.
-4. **Running.** One request per business to `/api/translator/discover` ([The discovery route](#the-discovery-route)), at most 3 at once (`DISCOVERY_LIMITS.run.businessesAtOnce`), in rank order. The request is `buildDiscoverRequest(row)`: exactly `{ business }`, the [six fields](#the-six-fields), built when the row was ticked. Each row shows its status as the progress lines arrive. **Stop** aborts every request: a business that was searching shows "Couldn't search: You stopped the run before this business finished.", one still queued "...before this business was searched."
-5. **Finished.** Each row shows its result and View result. The bar shows the run's cost from the results' `costUsd`: "About $0.42 for 3 businesses". Ticking more starts the next run; a business with a result runs again only when it is ticked again (its new result replaces the old one).
+3. **The confirm box,** a native `<dialog>`: "Find contacts for 3 businesses?", then, verbatim: "For each one, only these details are sent to our server and used in web searches: company, city, state, website, contact name, contact title. Nothing else from your file." and the most the run can cost, "Each business costs up to $0.30 in web searches, so up to $0.90 for these 3. Up to 3 are searched at once.", then the ticked businesses in rank order ("1 Saguaro Metal Works"). A business that already has a result says under its name "Searched before: its result will be replaced, and it costs again." When any business has no website in the file, a note says so: "2 of these businesses have no website in your file, so their own website can't be read and a contact is less likely to be found." ("This business has..." or "These businesses have..." when it is all of them). **Cancel** (or Esc) and **Find contacts**. Focus starts on its heading and goes back to the Find contacts button when it closes.
+4. **Running.** One request per business to `/api/translator/discover` ([The discovery route](#the-discovery-route)), at most 3 at once (`DISCOVERY_LIMITS.run.businessesAtOnce`), in rank order. The request is `buildDiscoverRequest(row)`: exactly `{ business }`, the [six fields](#the-six-fields), built when the row was ticked. Each row shows its status as the progress lines arrive. **Stop** aborts every request, and the route then stops researching that business at once (as at its time limit: nothing more is sent or read), so a stopped business stops costing. A business that was searching shows "Couldn't search: You stopped the run before this business finished. Searches it had already made may still be charged.", one still queued "...before this business was searched."
+5. **Finished.** Each row shows its result and View result. The bar shows the run's cost from the results' `costUsd`: "About $0.42 for 3 businesses". Ticking more starts the next run; a business with a result runs again only when it is ticked again (its new result replaces the old one). A failed row has **Try again** beside its status, and a "Search incomplete" or "Not searched" row **Search again**: either ticks that row and opens the confirm box, so the user sees what is sent and what it costs before anything runs. Neither shows while a run is going.
 
 **The result card** (`result-card.tsx`, from `resultCardView()`), one per business, opened from its row:
 
@@ -2132,7 +2134,12 @@ stateDiagram-v2
 |---|---|---|
 | Contact found | The person's email was accepted (`targetStatus` accepted) | The person and role, the email, its label ("Officially published"), the source page and its date (or "Read" and the day we read it), what to do, and the explanation |
 | Next best option | Not accepted, but a route was established (`primaryRouteId`) | "Your contact, Dana Ruiz: not found" (or that the list has no contact name), then the route: its type ("General inbox"), value, scope ("Local route", "Firm route", "Corporate route"), label, source and what it is for (the next action) |
-| Not found | No established route | The person as not found and the reason, the explanation, for example "Stopped at the search limit before every step ran, so this isn't proof that no email exists." |
+| Not searched | No established route, and the budget ran out before any web search (`targetStatus` not searched) | "Your contact, Dana Ruiz: not searched" and the explanation |
+| Search incomplete | No established route, and the search didn't run to the end: a limit, a blocked key page or a failed web search (`targetStatus` unresolved at the limit or incomplete/access-limited, or any limit hit) | "Your contact, Dana Ruiz: search incomplete" and the explanation, for example "Stopped at the search limit before every step ran, so this isn't proof that no email exists." Never called "Not found" |
+| Leads only | No established route after the full search, but unverified leads | The person as not found, the explanation, and the leads, each "Lead, not verified" |
+| Not found | No established route and no lead, after the full search (`targetStatus` not established, no limit hit) | The person as not found and the explanation |
+
+The person line follows the person's own search: with a route to use first but the search cut short, the card says "Next best option" and "Your contact, Dana Ruiz: search incomplete". The row's status, the live region and the Excel file's "Find contacts result" column use the same words (`resultStatusText()`).
 
 Every card also lists "Other ways in" (the other established routes) and, apart, **Leads**, each marked "Lead, not verified" with its own next action, then what the business cost. Each route has **Copy email** (an email) or **Copy** (a page or a phone number); without clipboard access the value is selected for Ctrl+C. With the AI on, each named person's route that isn't a lead also has **Use for intro draft** (TR-67), which opens the [intro panel](#the-intro-panel) addressed to that person.
 
@@ -2146,15 +2153,15 @@ Every card also lists "Other ways in" (the other established routes) and, apart,
 
 **Turned off.** With `discoveryEnabled()` false (no key, `TRANSLATOR_AI=off` or `TRANSLATOR_DISCOVERY=off`, read on the server and passed down as a boolean), there are no tick boxes, no bar and no statuses: the Results step is exactly as before.
 
-**The demo file note.** When a ticked business's website is on a reserved test domain (`.example`, `.invalid`, `.test`, `example.com`), as in the Reference Solutions sample, the confirm box adds: "The demo file's businesses are made up, so the web search won't find them." The run still works. The 500-row synthetic sample has no website column, so it gets no note.
+**The demo file note.** When a ticked business's website is on a reserved test domain (`.example`, `.invalid`, `.test`, `example.com`), as in the Reference Solutions sample, or the file is in the synthetic layout (the 500-row sample: every business is made up, and it has no website column), the confirm box adds: "The demo file's businesses are made up, so the web search won't find them." The synthetic sample also gets the no-website note. The run still works.
 
-**Accessibility.** One polite live region says when a business finishes ("Desert Fab Co: contact found", "Desert Fab Co: couldn't search") and when the run is stopped. Everything works by keyboard (native tick boxes and buttons, a native dialog). Statuses have a mark and words, never colour alone. At 375 px nothing scrolls sideways (checked in Chrome).
+**Accessibility.** One polite live region says when a business finishes ("Desert Fab Co: contact found", "Desert Fab Co: search incomplete", "Desert Fab Co: couldn't search"), when the run is stopped, and when an 11th tick is refused. Everything works by keyboard (native tick boxes and buttons, a native dialog). Statuses have a mark and words, never colour alone. At 375 px nothing scrolls sideways (checked in Chrome).
 
 **Nothing is stored.** Ticks, runs and results live in the wizard's React state only, keyed by record ID: no localStorage, sessionStorage, cookies or URL parameters. The server never sees the record ID; the browser matches each result to its row. Start over and a new file clear everything and abort any request.
 
 ### Excel with contacts
 
-Built in TR-67. The Shortlist sheet's last three columns (`Contact status`, `Found contact`, `Found email`) and the [Contacts sheet](#sheet-contacts) carry what Find contacts found; see [Excel export](#excel-export). The intro draft can use a contact found: [The intro draft](#the-intro-draft) and [The intro panel](#the-intro-panel).
+Built in TR-67. The Shortlist sheet's last five columns (`Find contacts result`, `Contact status`, `Found contact`, `Found route type`, `Found email`) and the [Contacts sheet](#sheet-contacts) carry what Find contacts found; see [Excel export](#excel-export). The intro draft can use a contact found: [The intro draft](#the-intro-draft) and [The intro panel](#the-intro-panel).
 
 ```mermaid
 flowchart LR
@@ -2358,7 +2365,10 @@ The schema's other messages (unknown keys, wrong operator for a field, bad `prio
 | Couldn't search: Something went wrong on our side. Try again in a moment. | `500`, or an error line in the stream | The route's message, else `DISCOVERY_TEXT.failure.serverError` |
 | Couldn't search: The search's reply couldn't be read. Try again. | A line that isn't JSON or fails `discoverLineSchema` (the result included) | `DISCOVERY_TEXT.failure.badReply` |
 | Couldn't search: Couldn't reach our server. Check your connection and try again. | No response, or the stream ended without a result | `DISCOVERY_TEXT.failure.network` |
-| Couldn't search: You stopped the run before this business finished. (or ...was searched.) | Stop | `DISCOVERY_TEXT.failure.stopped`, `.notStarted` |
+| Couldn't search: You stopped the run before this business finished. Searches it had already made may still be charged. (or "You stopped the run before this business was searched.") | Stop | `DISCOVERY_TEXT.failure.stopped`, `.notStarted` |
+| Searched before: its result will be replaced, and it costs again. | In the confirm box, under a business that already has a result | `DISCOVERY_TEXT.confirm.searchedBefore` |
+| 2 of these businesses have no website in your file, so their own website can't be read and a contact is less likely to be found. | In the confirm box, when a ticked business has no website | `DISCOVERY_TEXT.confirm.noWebsite()` |
+| Try again / Search again | Beside a "Couldn't search" status, or a "Search incomplete" or "Not searched" one | `DISCOVERY_TEXT.tryAgain`, `.searchAgain` |
 | Couldn't search: Not searched: the run's cost limit ($3.00) was reached. | The next business could pass the run's cap | `DISCOVERY_TEXT.failure.budget` |
 
 ### Export step messages
@@ -2366,6 +2376,7 @@ The schema's other messages (unknown keys, wrong operator for a field, bad `prio
 | Message | Cause | Raised in |
 |---|---|---|
 | The file couldn't be created. Try again. | `buildWorkbook()` or the download failed, including `assertNoFormulas()` refusing a formula cell. Logs `export-failed` | `ui/export-step.tsx` |
+| 2 businesses are still being searched for contacts. Their results aren't in the file yet: download again when they finish. | Find contacts still has businesses queued or searching (`stillSearching()`) | `TEXT.stillSearching`, `ui/export-step.tsx` |
 
 ### Errors that mean a bug
 

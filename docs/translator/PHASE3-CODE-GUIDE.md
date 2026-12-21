@@ -200,6 +200,7 @@ export async function researchBusiness(
     limits?: Partial<ResearchBudget>; // lower limits only: a run's remaining budget (TR-65), a test
     wait?: (ms: number) => Promise<void>; // the wait between requests to one site. Tests: a no-op or a recorder
     freeMailDomains?: readonly string[]; // tests only: a reserved test domain (T09)
+    signal?: AbortSignal; // the route's: aborted when the browser goes away; research stops as at the time limit
   },
 ): Promise<NamedResearch>
 ```
@@ -216,7 +217,7 @@ export async function researchBusiness(
 
 - **Every capability returns `{ ok: true, ... } | { ok: false, code }`.** Never throw to the UI. A blocked page, a timeout or a refused search is a result with a code, not an exception.
 - **A blocked or unreachable page is not "not found".** `fetchPage()` returns an access-limit code, and the research records it and carries on (roadmap section 4).
-- **Hitting a limit is not proof.** The result says "stopped at the limit" (`unresolved at the limit`), never "not found".
+- **Hitting a limit is not proof.** The result says "stopped at the limit" (`unresolved at the limit`), never "not found". The screen follows it: `resultKind()` (`discovery-session.ts`) gives "Search incomplete" for a limit, a blocked key page or a failed search, "Not searched" when the budget ran out first, "Leads only" for unverified leads alone, and "Not found" only after the full search. The row, the card, the live region and the Excel file's "Find contacts result" use the same words (`resultStatusText()`).
 - **The words are defined once.** The evidence labels, target statuses and pathway statuses from the roadmap's section 5 are constants in `schema.ts` (TR-58): short machine values (`EVIDENCE_LABELS`, `TARGET_STATUSES`, `PATHWAY_STATUSES`, and also `ROUTE_TYPES`, `ROUTE_SCOPES`, `RESEARCH_STAGES`), each with a `..._WORDS` map of the words shown to users, typed `Record<Value, string>`, so a new value without its words doesn't compile. The section 5 words are spelled exactly as the roadmap spells them; the words for route types, scopes and stages are ours. The result cards, the intro and the export use those maps; never retype them. No High/Medium/Low and no percentages.
 - **The shapes** (`schema.ts`, TR-58), each a strict zod schema with every string and list capped from `limits.ts`, and each type `z.infer`:
   - `discoveryInputSchema`: the six fields of one business; `company` required, the rest nullable; no record ID.
@@ -404,7 +405,8 @@ export type DiscoverRouteDeps = {
 - **Progress is streamed as NDJSON** (`application/x-ndjson`, `no-store`): one JSON object per line, checked by `discoverLineSchema` in `schema.ts`: `progress` ("step n of 6", from research's `onProgress`), then one `result` (the envelope, checked again before it is sent) or one `error` (`server_error` and a fixed message). The browser reads them in `post-discover.ts` (TR-66).
 - **One time limit per business.** The handler measures what named research used with `deps.now()` and gives the Next Best Option the rest, as `limits.timeMs`.
 - **One request per business.** The browser sends one request per ticked business, at most 3 at once (`DISCOVERY_LIMITS.run.businessesAtOnce`), and keeps the run's limits (10 businesses, $3.00) in `nextToStart()` (TR-66, [Rules pure, hook thin](#rules-pure-hook-thin-find-contacts)).
-- **Nothing kept on the server.** No database, no files, no cache, no memory of results between requests. A browser that goes away stops getting lines; research ends within its own limits.
+- **Nothing kept on the server.** No database, no files, no cache, no memory of results between requests.
+- **A browser that goes away stops the research.** Stop or leaving the page cancels the stream or aborts the request; the handler then aborts the `signal` it passed in `ResearchDeps`, and the research session ends as it does at the time limit (`over`, so the call already waiting is the last thing read and nothing more is sent). The Next Best Option isn't started, no result or error line is sent, and nothing is logged. `handle-discover-request.test.ts` proves it both ways, with a web search held open.
 - **The harness:** `__fixtures__/discover-harness.ts` gives a `fetch` that sends each request to the real handler, with `Origin` set, on a fake-web world, and records every body and every streamed line. TR-66 and TR-68 test through it.
 
 ### Rules pure, hook thin: Find contacts
@@ -413,7 +415,7 @@ Built in TR-66, the same split as Phase 2's chat and intro panel ([PHASE2-CODE-G
 
 | Piece | File | Holds |
 |---|---|---|
-| Rules | `discovery/discovery-session.ts` (pure) | `DiscoveryState` (`ticked` by record ID with its request, `confirming`, `runs` by record ID, `runOrder`, `notice`, `announcement`), `discoveryReducer` (`toggle`, `clear-selection`, `open-confirm`, `cancel-confirm`, `confirm`, `start`, `progress`, `done`, `failed`, `stop`, `reset`), `buildDiscoverRequest()`, `nextToStart()`, `discoverOutcome()`, `isRunning()`, `shouldWarnOnLeave()`, the views (`findContactsBar()`, `rowDiscovery()`, `statusView()`, `confirmItems()`, `resultCardView()`, `resultKind()`, `runSummary()`, `usesTestDomains()`) and `DISCOVERY_TEXT` |
+| Rules | `discovery/discovery-session.ts` (pure) | `DiscoveryState` (`ticked` by record ID with its request, `confirming`, `runs` by record ID, `runOrder`, `notice`, `announcement`), `discoveryReducer` (`toggle`, `retry`, `clear-selection`, `open-confirm`, `cancel-confirm`, `confirm`, `start`, `progress`, `done`, `failed`, `stop`, `reset`), `buildDiscoverRequest()`, `nextToStart()`, `discoverOutcome()`, `isRunning()`, `shouldWarnOnLeave()`, the views (`findContactsBar()`, `rowDiscovery()`, `statusView()`, `confirmItems()`, `resultCardView()`, `resultKind()`, `resultStatusText()`, `runSummary()`, `usesTestDomains()`, `withoutWebsite()`), for the Excel file and the Export step `searchedBusinesses()`, `failedBusinesses()` and `stillSearching()`, and `DISCOVERY_TEXT` |
 | Request | `discovery/post-discover.ts` | `postDiscover(fetchFn, request, signal, onProgress)`: the NDJSON read line by line (lines split across chunks included), each line checked with `discoverLineSchema` (the result with `resultEnvelopeSchema` inside it), every outcome classified |
 | Wiring | `ui/discovery/use-discovery.ts` | `useReducer(discoveryReducer)`; an effect that starts `nextToStart()`'s business on every state change; one `AbortController` per request; abort on Stop and on unmount; the `beforeunload` listener while `shouldWarnOnLeave()` |
 | View | `ui/discovery/find-contacts-bar.tsx`, `confirm-dialog.tsx`, `discovery-status.tsx`, `result-card.tsx`, and the tick boxes in `ui/results-table.tsx` | Markup, focus, copy to clipboard. Every decision comes from the rules |

@@ -166,6 +166,24 @@ describe("contactsTable", () => {
     expect(a).toEqual(b);
   });
 
+  it("gives one Couldn't search row, with the reason as why, for a business that couldn't be searched", () => {
+    const table = contactsTable(
+      { "SYN-0002": business("Copper Canyon Catering", leadOnly) },
+      ranked,
+      {
+        "SYN-0006": { company: "Ironwood Supply", reason: "Couldn't reach our server." },
+        "SYN-0400": { company: "Mesa Tile", reason: "You stopped the run." },
+      },
+    );
+    expect(table?.rows.map((row) => named(row))).toEqual([
+      expect.objectContaining({ Rank: 1, "Record ID": "SYN-0006", Kind: "Couldn't search", Value: null, Why: "Couldn't reach our server.", "Searches used": null }),
+      expect.objectContaining({ Rank: 2, "Record ID": "SYN-0002", Kind: "Lead" }),
+      expect.objectContaining({ Rank: CONTACTS_TEXT.notInShortlist, "Record ID": "SYN-0400", Kind: "Couldn't search", Why: "You stopped the run." }),
+    ]);
+    // Failures alone still make the sheet.
+    expect(contactsTable({}, ranked, { "SYN-0006": { company: "Ironwood Supply", reason: "x" } })?.rows).toHaveLength(1);
+  });
+
   it("no em-dashes in the sheet's words", () => {
     expect(JSON.stringify(CONTACTS_TEXT)).not.toMatch(/\u2014/);
   });

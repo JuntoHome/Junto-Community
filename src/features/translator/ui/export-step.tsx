@@ -5,7 +5,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
 import { type IntroDraft, PROMPT_VERSION } from "../ai";
-import type { SearchedBusiness } from "../discovery";
+import type { FailedBusiness, SearchedBusiness } from "../discovery";
 import { contactsTable } from "../export/contacts-rows";
 import type { ExportSource } from "../export/criteria-rows";
 import { shortlistFileName, XLSX_MIME_TYPE } from "../export/file-name";
@@ -30,6 +30,9 @@ const TEXT = {
   failed: "The file couldn't be created. Try again.",
   draftsIncluded: "Your intro drafts are included on a separate sheet.",
   contactsIncluded: "The contacts found are included on the Contacts sheet.",
+  /** "2 businesses are still being searched. ..." */
+  stillSearching: (n: number) =>
+    `${n === 1 ? "1 business is" : `${n} businesses are`} still being searched for contacts. ${n === 1 ? "Its result isn't" : "Their results aren't"} in the file yet: download again when ${n === 1 ? "it finishes" : "they finish"}.`,
   done: "Your file was created. Look in your browser's downloads.",
   insideHeading: "What's in the file",
   sheets: {
@@ -38,7 +41,7 @@ const TEXT = {
     criteria: "How the list was made: your criteria, the counts, your pins and omits, and the source file.",
     drafts: (count: number) => `${count} ${count === 1 ? "draft" : "drafts"}, as you left ${count === 1 ? "it" : "them"}.`,
     contacts: (businesses: number, rows: number) =>
-      `${rows} ${rows === 1 ? "row" : "rows"} for ${businesses} searched ${businesses === 1 ? "business" : "businesses"}: every route and lead found, with its source, label and statuses.`,
+      `${rows} ${rows === 1 ? "row" : "rows"} for ${businesses} ${businesses === 1 ? "business" : "businesses"} you ran Find contacts on: every route and lead found, with its source, label and statuses, and why any couldn't be searched.`,
   },
   previewHeading: "First rows of the shortlist",
   more: (count: number) => `and ${count.toLocaleString("en-US")} more`,
@@ -101,6 +104,8 @@ export function ExportStep({
   briefOrigin,
   introDrafts,
   searched,
+  failed,
+  stillSearching,
   onDownloaded,
 }: {
   results: RankResult;
@@ -115,6 +120,10 @@ export function ExportStep({
   introDrafts: Readonly<Record<string, IntroDraft>>;
   /** Find contacts' results by Record ID (TR-67), for the contact columns and the Contacts sheet. */
   searched: Readonly<Record<string, SearchedBusiness>>;
+  /** The businesses Find contacts couldn't search, by Record ID: "Couldn't search" in the file. */
+  failed: Readonly<Record<string, FailedBusiness>>;
+  /** Businesses still queued or searching (`stillSearching()`): a note says they aren't in the file yet. */
+  stillSearching: number;
   /** The file was saved, made from `searched` (TR-67). */
   onDownloaded: (searched: Readonly<Record<string, SearchedBusiness>>) => void;
 }) {
@@ -137,7 +146,7 @@ export function ExportStep({
       const { buildWorkbook } = await import("../export/workbook");
       const now = new Date();
       const origin = { ...briefOrigin, aiRulesVersion: PROMPT_VERSION };
-      const bytes = await buildWorkbook(results, mapping, { counts, source, now, origin, introDrafts, searched });
+      const bytes = await buildWorkbook(results, mapping, { counts, source, now, origin, introDrafts, searched, failed });
       saveFile(bytes, shortlistFileName(now));
       // The results this file was made from; any that came in meanwhile still warn on leaving.
       onDownloaded(searched);
@@ -151,13 +160,14 @@ export function ExportStep({
 
   const preparing = state === "preparing";
   // The very tables the file is made from, so what is shown here is what is in it.
-  const table = useMemo(() => shortlistTable(results, mapping, searched), [results, mapping, searched]);
-  const contacts = useMemo(() => contactsTable(searched, results), [searched, results]);
+  const table = useMemo(() => shortlistTable(results, mapping, searched, failed), [results, mapping, searched, failed]);
+  const contacts = useMemo(() => contactsTable(searched, results, failed), [searched, results, failed]);
+  const contactBusinesses = new Set([...Object.keys(searched), ...Object.keys(failed)]).size;
   const drafts = useMemo(() => introDraftsTable(introDrafts, results), [introDrafts, results]);
   const sheets = [
     { name: SHORTLIST_SHEET_NAME, text: TEXT.sheets.shortlist(table.rows.length, table.columns.length) },
     { name: CRITERIA_SHEET_NAME, text: TEXT.sheets.criteria },
-    ...(contacts ? [{ name: CONTACTS_SHEET_NAME, text: TEXT.sheets.contacts(Object.keys(searched).length, contacts.rows.length) }] : []),
+    ...(contacts ? [{ name: CONTACTS_SHEET_NAME, text: TEXT.sheets.contacts(contactBusinesses, contacts.rows.length) }] : []),
     ...(drafts ? [{ name: INTRO_DRAFTS_SHEET_NAME, text: TEXT.sheets.drafts(drafts.rows.length) }] : []),
   ];
 
@@ -189,6 +199,12 @@ export function ExportStep({
           {TEXT.synthetic}
         </p>
         {contacts && <p className="text-[15px] text-muted">{TEXT.contactsIncluded}</p>}
+        {stillSearching > 0 && (
+          <p className="flex items-start gap-2 text-[15px] text-peach-text">
+            <Icon name="alert" size={18} className="mt-px shrink-0" />
+            <span className="min-w-0">{TEXT.stillSearching(stillSearching)}</span>
+          </p>
+        )}
         {drafts && <p className="text-[15px] text-muted">{TEXT.draftsIncluded}</p>}
       </div>
 

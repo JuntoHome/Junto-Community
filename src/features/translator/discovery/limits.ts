@@ -57,7 +57,7 @@ export const DISCOVERY_LIMITS = deepFreeze({
   time: {
     /** One web search call, in ms. Slowest seen: 5.4 s on gpt-5.4-mini, 12.1 s on gpt-6.3-astra (TR-57 Q10). */
     callTimeoutMs: 20_000,
-    /** One business, in ms. 15 calls at the median is about 45 s; leaves room for pages, inside a 300 s route (TR-57 Q11). */
+    /** One business, in ms. 15 calls at the median is about 45 s; leaves room for pages, inside the route's 150 s maxDuration (TR-57 Q11, TR-65). */
     businessTimeoutMs: 120_000,
     /** One page fetch, in ms. Unverified first guess (TR-57 timed AI calls only): a public page that takes longer is an access limit. */
     pageFetchTimeoutMs: 10_000,

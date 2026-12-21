@@ -12,6 +12,9 @@
  * The checks, in order: admin 401, same origin 403, switched on 503, JSON 400, size 413, shape 400,
  * rate limit 429. Then named research, the Next Best Option when needed, and the envelope. One
  * time limit covers the business: the Next Best Option gets only what named research left of it.
+ * When the browser goes away (Stop, leaving the page: the stream is cancelled or the request
+ * aborted), research stops at once, as at the time limit, so a stopped business stops costing, and
+ * nothing more is sent or logged.
  * Privacy: one business per request; keeps nothing between requests; never logs the body, the
  * business, a query, a page or a result. The only log is `translator_ai_discover_<code>`.
  */
@@ -150,43 +153,65 @@ async function handle(request: Request, deps: DiscoverRouteDeps): Promise<Respon
     return refuse("rate_limited");
   }
 
-  return new Response(streamResearch(parsed.data.business, deps), {
+  return new Response(streamResearch(parsed.data.business, deps, request.signal), {
     status: 200,
     headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" },
   });
 }
 
-/** The stream: progress lines while research runs, then one result line or one error line. */
-function streamResearch(business: DiscoveryInput, deps: DiscoverRouteDeps): ReadableStream<Uint8Array> {
+/**
+ * The stream: progress lines while research runs, then one result line or one error line. The
+ * browser going away (`cancel()`, or `requestSignal` aborted) stops research through `gone`.
+ */
+function streamResearch(business: DiscoveryInput, deps: DiscoverRouteDeps, requestSignal?: AbortSignal): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
+  const gone = new AbortController();
+  const leave = () => gone.abort();
+  requestSignal?.addEventListener("abort", leave, { once: true });
+  if (requestSignal?.aborted) leave();
   let open = true;
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (line: DiscoverLine) => {
-        // A browser that went away can't be written to; research still ends within its limits.
-        if (!open) return;
+        // A browser that went away can't be written to.
+        if (!open || gone.signal.aborted) return;
         try {
           controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
         } catch {
           open = false;
+          leave();
         }
       };
       try {
-        send(await research(business, deps, send));
+        const line = await research(business, deps, send, gone.signal);
+        if (line !== null) send(line);
       } catch {
-        logCode("server_error");
-        send(errorLine("server_error"));
+        if (!gone.signal.aborted) {
+          logCode("server_error");
+          send(errorLine("server_error"));
+        }
+      } finally {
+        requestSignal?.removeEventListener("abort", leave);
       }
-      if (open) controller.close();
+      if (open && !gone.signal.aborted) controller.close();
     },
     cancel() {
       open = false;
+      leave();
     },
   });
 }
 
-/** Named research, the Next Best Option when needed, then the checked result line. Logs a limit's code. */
-async function research(business: DiscoveryInput, deps: DiscoverRouteDeps, send: (line: DiscoverLine) => void): Promise<DiscoverLine> {
+/**
+ * Named research, the Next Best Option when needed, then the checked result line. Logs a limit's
+ * code. Null when the browser went away (`signal`): nobody is left to read a result.
+ */
+async function research(
+  business: DiscoveryInput,
+  deps: DiscoverRouteDeps,
+  send: (line: DiscoverLine) => void,
+  signal: AbortSignal,
+): Promise<DiscoverLine | null> {
   const researchDeps: ResearchDeps = {
     webSearch: deps.webSearch,
     fetchPage: deps.fetchPage,
@@ -194,6 +219,7 @@ async function research(business: DiscoveryInput, deps: DiscoverRouteDeps, send:
     model: deps.model,
     wait: deps.wait,
     freeMailDomains: deps.freeMailDomains,
+    signal,
   };
   const started = Date.parse(deps.now());
   const named = await researchBusiness(business, {
@@ -201,9 +227,12 @@ async function research(business: DiscoveryInput, deps: DiscoverRouteDeps, send:
     onProgress: ({ stage, stepNumber }) => send({ type: "progress", step: stepNumber, of: RESEARCH_STAGES.length, stage }),
   });
 
+  if (signal.aborted) return null;
+
   // One time limit for the whole business: the Next Best Option gets what named research left.
   const left = DISCOVERY_LIMITS.time.businessTimeoutMs - Math.max(0, Date.parse(deps.now()) - started);
   const nextBest: NextBestOption | null = left > 0 ? await findNextBestOption(business, named, { ...researchDeps, limits: { timeMs: left } }) : null;
+  if (signal.aborted) return null;
 
   const envelope = buildResultEnvelope(named, nextBest, { input: business, now: deps.now() });
   const line = discoverLineSchema.parse({ type: "result", result: envelope });

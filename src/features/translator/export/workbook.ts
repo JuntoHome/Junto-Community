@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import type { SearchedBusiness } from "../discovery";
+import type { FailedBusiness, SearchedBusiness } from "../discovery";
 import type { MappingRow } from "../import/describe-mapping";
 import type { RankResult } from "../ranking";
 import type { Counts } from "../ranking/counts";
@@ -112,8 +112,10 @@ const WIDTHS: Record<ShortlistColumnKey, number> = {
   reasons: 60,
   missing: 18,
   override: 10,
+  contactResult: 20,
   contactStatus: 24,
   foundContact: 26,
+  foundRouteType: 20,
   foundEmail: 30,
 };
 
@@ -265,6 +267,11 @@ export type CriteriaInput = {
    * contact columns and the Contacts sheet. `{}` when nothing was searched.
    */
   searched: Readonly<Record<string, SearchedBusiness>>;
+  /**
+   * The businesses Find contacts couldn't search (`failedBusinesses()`), by Record ID: "Couldn't
+   * search" in the Shortlist and a row with why on the Contacts sheet. Left out: none.
+   */
+  failed?: Readonly<Record<string, FailedBusiness>>;
 };
 
 /**
@@ -277,12 +284,13 @@ export type CriteriaInput = {
  * never turn into numbers or scientific notation; only Rank, Source row, Employees and Score are
  * numbers. Values the row doesn't have are left as truly empty cells.
  *
- * Its last three columns are what Find contacts found for the row (TR-67), empty when it wasn't searched.
+ * Its last five columns are what Find contacts found for the row (TR-67), empty when it wasn't searched.
  *
  * Sheet `Criteria`, after it: how the list was made (`criteriaTable()`), see `addCriteriaSheet()`.
  *
- * Sheet `Contacts`, next, only when at least one business was searched (TR-67): one row per route
- * and lead (`contactsTable()`), laid out like Shortlist, see `addTableSheet()`.
+ * Sheet `Contacts`, next, only when at least one business was searched or couldn't be (TR-67): one
+ * row per route and lead, and one per business that couldn't be searched (`contactsTable()`), laid
+ * out like Shortlist, see `addTableSheet()`.
  *
  * Sheet `Intro drafts`, last, only when the user kept at least one non-empty draft
  * (`introDraftsTable()`), see `addTableSheet()`.
@@ -294,9 +302,9 @@ export type CriteriaInput = {
 export async function buildWorkbook(
   rankResult: RankResult,
   mapping: readonly MappingRow[],
-  { counts, source, now, origin, introDrafts, searched }: CriteriaInput,
+  { counts, source, now, origin, introDrafts, searched, failed = {} }: CriteriaInput,
 ): Promise<ArrayBuffer> {
-  const { columns, rows } = shortlistTable(rankResult, mapping, searched);
+  const { columns, rows } = shortlistTable(rankResult, mapping, searched, failed);
 
   const workbook = new ExcelJS.Workbook();
   workbook.creator = WORKBOOK_CREATOR;
@@ -346,7 +354,7 @@ export async function buildWorkbook(
 
   addCriteriaSheet(workbook, criteriaTable({ rankResult, counts, source, now, origin }));
 
-  const contacts = contactsTable(searched, rankResult);
+  const contacts = contactsTable(searched, rankResult, failed);
   if (contacts) addTableSheet(workbook, { name: CONTACTS_SHEET_NAME, ...contacts, widths: CONTACTS_WIDTHS, wrapped: "why" });
 
   const drafts = introDraftsTable(introDrafts, rankResult);

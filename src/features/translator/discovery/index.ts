@@ -35,6 +35,8 @@ export {
   discoveryReducer,
   type DiscoveryState,
   DISCOVERY_TEXT,
+  type FailedBusiness,
+  failedBusinesses,
   findContactsBar,
   type FindContactsBar,
   initialDiscoveryState,
@@ -52,6 +54,7 @@ export {
   type RouteView,
   rowDiscovery,
   type RowDiscovery,
+  resultStatusText,
   runSummary,
   type SearchedBusiness,
   searchedBusinesses,
@@ -59,8 +62,10 @@ export {
   shouldWarnOnLeave,
   statusView,
   type StatusView,
+  stillSearching,
   type TickableRow,
   usesTestDomains,
+  withoutWebsite,
 } from "./discovery-session";
 export {
   DISCOVER_ROUTE,

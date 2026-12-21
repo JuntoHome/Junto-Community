@@ -87,9 +87,10 @@ describe("failure: one business", () => {
       expect(result.explanation).toContain(RESULT_TEXT.searchesFailed);
       expect(result.explanation).not.toContain(RESULT_TEXT.accessLimited);
       const { status, card } = screenOf(T01, result);
-      // The homepage's contact page still gives the business's inbox; the person is not found, and why is said.
+      // The homepage's contact page still gives the business's inbox; the person's search is
+      // incomplete, never "not found", and why is said.
       expect(status).toEqual({ kind: "next-best", text: DISCOVERY_TEXT.status.nextBest, detail: null });
-      expect(card.person).toBe(DISCOVERY_TEXT.card.contactNotFound("Dana Ruiz"));
+      expect(card.person).toBe(DISCOVERY_TEXT.card.contactIncomplete("Dana Ruiz"));
       expect(card.explanation).toBe(result.explanation);
       // Every search failed: the route logs its fixed code, nothing else.
       expect(consoleCalls()).toEqual(["translator_ai_discover_upstream"]);
@@ -120,7 +121,9 @@ describe("failure: one business", () => {
     const result = (lines.at(-1) as { result: ResultEnvelope }).result;
     expect(result).toMatchObject({ targetStatus: "unresolved_at_limit", reasonForStop: "time_limit", limitsHit: ["time"] });
     expect(result.explanation).toBe(`${RESULT_TEXT.notFound("Dana Ruiz")} ${RESULT_TEXT.noRoute} ${RESULT_TEXT.limit.time}`);
-    expect(screenOf(T01, result).status).toEqual({ kind: "not-found", text: DISCOVERY_TEXT.status.notFound, detail: null });
+    // Stopped at the limit: "Search incomplete", never "Not found".
+    expect(screenOf(T01, result).status).toEqual({ kind: "incomplete", text: DISCOVERY_TEXT.status.incomplete, detail: null });
+    expect(screenOf(T01, result).card).toMatchObject({ heading: DISCOVERY_TEXT.status.incomplete, person: DISCOVERY_TEXT.card.contactIncomplete("Dana Ruiz") });
     expect(consoleCalls()).toEqual(["translator_ai_discover_timeout"]);
   });
 
