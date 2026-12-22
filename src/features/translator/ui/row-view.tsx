@@ -77,7 +77,7 @@ const REASON_MARKS: Record<ReasonKind, { mark: ReactNode; className: string }> =
   preferred: { mark: <Icon name="check" size={12} />, className: "bg-sage text-green" },
   "not-preferred": { mark: <Icon name="close" size={10} />, className: "bg-ivory text-subtle" },
   unknown: { mark: "?", className: "bg-peach-soft text-peach-text" },
-  info: { mark: "i", className: "bg-mist text-navy" },
+  info: { mark: "i", className: "bg-mist text-ink" },
 };
 
 /** Why a row is in the list: the reasons exactly as ranking wrote them, each with a mark for its kind. */

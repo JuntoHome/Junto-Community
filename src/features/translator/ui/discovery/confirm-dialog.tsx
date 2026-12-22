@@ -52,7 +52,7 @@ export function ConfirmDialog({
       aria-describedby={ids.sent}
       aria-modal="true"
       onClose={onCancel}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-sand bg-white p-0 text-ink shadow-card-strong backdrop:bg-navy-deep/60 backdrop:backdrop-blur-sm motion-safe:animate-rise"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-sand bg-white p-0 text-ink shadow-card-strong backdrop:bg-ink/50 backdrop:backdrop-blur-sm motion-safe:animate-rise"
     >
       <div className="flex flex-col gap-5 p-5 sm:p-7">
         <div className="flex items-start gap-4">
@@ -66,16 +66,16 @@ export function ConfirmDialog({
             id={ids.title}
             ref={headingRef}
             tabIndex={-1}
-            className="min-w-0 pt-1.5 text-2xl leading-tight font-semibold tracking-tight wrap-break-word text-navy focus:outline-none"
+            className="min-w-0 pt-1.5 text-2xl leading-tight font-semibold tracking-tight wrap-break-word text-ink focus:outline-none"
           >
             {TEXT.title(items.length)}
           </h2>
         </div>
 
         <section className="flex gap-3 rounded-xl border border-fog bg-mist/60 p-4 text-base">
-          <Icon name="lock" size={20} className="mt-0.5 shrink-0 text-navy" />
+          <Icon name="lock" size={20} className="mt-0.5 shrink-0 text-ink" />
           <div className="flex min-w-0 flex-col gap-2">
-            <p id={ids.sent} className="font-semibold text-navy">
+            <p id={ids.sent} className="font-semibold text-ink">
               {TEXT.whatIsSent}
             </p>
             <p className="text-slate">{TEXT.costNote(items.length)}</p>

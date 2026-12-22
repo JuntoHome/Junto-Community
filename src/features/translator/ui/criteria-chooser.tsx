@@ -10,7 +10,7 @@ export const CHOOSER_TEXT = {
   useChat: "Chat with AI instead",
   /** The chat card's heading and the line under it. */
   chatHeading: "Search assistant",
-  chatKnows: "Knows the cities, industries and titles in your file",
+  chatKnows: "Your AI-powered business search assistant",
   /** "499 businesses loaded" */
   loaded: (count: number) => `${count.toLocaleString("en-US")} ${count === 1 ? "business" : "businesses"} loaded`,
   /** The step's description, by mode. */

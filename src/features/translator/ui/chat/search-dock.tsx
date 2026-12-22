@@ -98,7 +98,7 @@ export function SearchBar({
       </span>
       {/* At least 10rem wide, so on a narrow screen the buttons move to their own line instead of squeezing the title. */}
       <div className="min-w-40 flex-1">
-        <p className="text-sm font-semibold text-navy">
+        <p className="text-sm font-semibold text-ink">
           {ready ? DOCK_TEXT.ready : DOCK_TEXT.soFar}
           {/* Fewer matches than the list size: said here at every width, in full on the review card. */}
           {matching < brief.listSize && (
@@ -187,7 +187,7 @@ export function SearchReview({
           <Icon name={ready ? "check" : "filter"} size={16} />
         </span>
         <div className="min-w-0">
-          <h4 id={`${id}-heading`} ref={headingRef} tabIndex={-1} className="text-base font-semibold tracking-tight text-navy focus:outline-none">
+          <h4 id={`${id}-heading`} ref={headingRef} tabIndex={-1} className="text-base font-semibold tracking-tight text-ink focus:outline-none">
             {ready ? DOCK_TEXT.reviewHeading.ready : DOCK_TEXT.reviewHeading.soFar}
           </h4>
           <p className="text-sm text-muted">{ready ? DOCK_TEXT.readyHelp : DOCK_TEXT.soFarHelp}</p>
@@ -200,7 +200,7 @@ export function SearchReview({
 
       <div className={cn("mt-4 rounded-xl px-3.5 py-3", matching < brief.listSize ? "bg-amber-50 ring-1 ring-amber-200" : "bg-ivory")}>
         <p className="flex flex-wrap items-baseline gap-x-2">
-          <span className="text-2xl leading-tight font-semibold tracking-tight text-navy tabular-nums">{formatCount(matching)}</span>
+          <span className="text-2xl leading-tight font-semibold tracking-tight text-ink tabular-nums">{formatCount(matching)}</span>
           <span className="text-sm text-muted">{DOCK_TEXT.ofTotal(formatCount(total))}</span>
         </p>
         <div aria-hidden="true" className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand">

@@ -15,7 +15,7 @@ const TONES: Record<StatusView["kind"], { mark: ReactNode; chip: string }> = {
   searching: {
     // A small spinner; with reduced motion it is a still ring.
     mark: <span className="block size-3 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin" />,
-    chip: "border-fog bg-mist text-navy",
+    chip: "border-fog bg-mist text-ink",
   },
   found: { mark: <Icon name="check" size={13} strokeWidth={2.75} />, chip: "border-sage-border bg-sage text-green" },
   "next-best": { mark: <Icon name="arrowRight" size={13} strokeWidth={2.5} />, chip: "border-peach-border bg-peach-soft text-peach-text" },
@@ -23,7 +23,7 @@ const TONES: Record<StatusView["kind"], { mark: ReactNode; chip: string }> = {
   // A half-filled ring: the search was cut short.
   incomplete: {
     mark: <span className="block size-3 rounded-full border-2 border-current [border-left-color:transparent] [border-bottom-color:transparent]" />,
-    chip: "border-fog bg-white text-navy",
+    chip: "border-fog bg-white text-ink",
   },
   "not-searched": { mark: <Icon name="clock" size={13} />, chip: "border-sand bg-white text-slate" },
   "not-found": { mark: <span className="block h-0.5 w-2.5 rounded-full bg-current" />, chip: "border-sand bg-white text-slate" },

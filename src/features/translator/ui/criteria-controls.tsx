@@ -184,9 +184,9 @@ export function GoalField({ form, errors, update }: Omit<ControlProps, "options"
       aria-describedby={[goalHintId, goalError && goalErrorId].filter(Boolean).join(" ")}
       className="flex min-w-0 flex-col gap-3"
     >
-      <legend className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xl font-semibold tracking-tight text-navy">
+      <legend className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xl font-semibold tracking-tight text-ink">
         {CRITERIA_TEXT.goalLegend}
-        <span className="rounded-full bg-mist px-2.5 py-0.5 font-sans text-xs font-bold tracking-[0.06em] text-navy uppercase">
+        <span className="rounded-full bg-mist px-2.5 py-0.5 font-sans text-xs font-bold tracking-[0.06em] text-ink uppercase">
           {CRITERIA_TEXT.required}
         </span>
       </legend>
@@ -426,7 +426,7 @@ function PreferenceChoice({
 }
 
 const moveButtonClass =
-  "flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-field bg-white text-navy hover:border-navy hover:bg-ivory disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-field disabled:hover:bg-white";
+  "flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-field bg-white text-ink hover:border-navy hover:bg-ivory disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-field disabled:hover:bg-white";
 
 /**
  * "Rank my preferences by importance": when ticked, the active preferences in order, most
@@ -463,7 +463,7 @@ export function ImportanceOrder({ form, onChange }: { form: CriteriaForm; onChan
   const helpId = "criteria-importance-help";
   return (
     <div className="mt-2 flex flex-col gap-3">
-      <h4 className="text-lg font-semibold tracking-tight text-navy">{CRITERIA_TEXT.importanceHeading}</h4>
+      <h4 className="text-lg font-semibold tracking-tight text-ink">{CRITERIA_TEXT.importanceHeading}</h4>
       <label className="flex min-h-11 cursor-pointer items-center gap-3 text-ink">
         <input
           type="checkbox"

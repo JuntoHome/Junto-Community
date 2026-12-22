@@ -50,7 +50,7 @@ const TEXT = {
 const PREVIEW_ROWS = 5;
 const PREVIEW_COLUMNS = ["rank", "company", "title", "city", "state", "score"] as const satisfies readonly ShortlistColumnKey[];
 
-const heading = "text-xl font-semibold tracking-tight text-navy";
+const heading = "text-xl font-semibold tracking-tight text-ink";
 
 /**
  * How long the object URL is kept after the click. Some browsers (Firefox) cancel a download
@@ -175,7 +175,7 @@ export function ExportStep({
         <span aria-hidden="true" className="flex size-12 items-center justify-center rounded-xl bg-sage text-green">
           <Icon name="download" size={24} />
         </span>
-        <p className="text-xl font-semibold tracking-tight text-navy">{TEXT.willExport(counts.exported)}</p>
+        <p className="text-xl font-semibold tracking-tight text-ink">{TEXT.willExport(counts.exported)}</p>
         <button
           ref={buttonRef}
           type="button"
@@ -211,7 +211,7 @@ export function ExportStep({
           <ul className="flex flex-col divide-y divide-sand">
             {sheets.map(({ name, text }) => (
               <li key={name} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0 sm:flex-row sm:gap-5">
-                <span className="shrink-0 font-semibold text-navy sm:w-32">{name}</span>
+                <span className="shrink-0 font-semibold text-ink sm:w-32">{name}</span>
                 <span className="min-w-0 text-[15px] text-muted">{text}</span>
               </li>
             ))}

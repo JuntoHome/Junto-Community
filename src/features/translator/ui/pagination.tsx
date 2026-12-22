@@ -19,7 +19,7 @@ const TEXT = {
 /** 44px square, the same border and colours as the row buttons. */
 const square =
   "inline-flex size-11 cursor-pointer items-center justify-center rounded-lg border text-[15px] font-semibold transition-colors";
-const idle = "border-sand bg-white text-navy hover:border-navy hover:bg-mist";
+const idle = "border-sand bg-white text-ink hover:border-navy hover:bg-mist";
 const current = "border-navy bg-navy text-white";
 /** `aria-disabled`, not `disabled`, so focus stays on Next after it takes you to the last page. */
 const blocked = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:border-sand aria-disabled:hover:bg-white";
@@ -61,7 +61,7 @@ export function Pagination({
             id={sizeId}
             value={size}
             onChange={(event) => onSize(Number(event.target.value) as PageSize)}
-            className="h-11 cursor-pointer rounded-lg border border-sand bg-white px-3 text-[15px] font-semibold text-navy transition-colors hover:border-navy focus:border-navy focus:ring-3 focus:ring-gold/50 focus:outline-none"
+            className="h-11 cursor-pointer rounded-lg border border-sand bg-white px-3 text-[15px] font-semibold text-ink transition-colors hover:border-navy focus:border-navy focus:ring-3 focus:ring-gold/50 focus:outline-none"
           >
             {PAGE_SIZES.map((option) => (
               <option key={option} value={option}>
