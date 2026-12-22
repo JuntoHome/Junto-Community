@@ -18,10 +18,10 @@ import { ALLOWED_WORKBOOKS, type AllowedWorkbook } from "./allowlist";
 // Messages. They name the problem and say how to fix it.
 export const FILE_GATE_MESSAGES = {
   notAllowed:
-    "Only the JCA synthetic demo workbook can be used in this prototype. Use the Load sample button to try it.",
+    "Only the JCA demo workbooks can be used in this prototype. Choose one of them, or ask the JCA team for an approved file.",
   insecureContext:
     "This page needs a secure connection (https) to check the file. Open it from the staging or localhost address.",
-  unreadable: "This file couldn't be read. Choose it again, or use the Load sample button.",
+  unreadable: "This file couldn't be read. Choose it again.",
 } as const;
 
 export type FileGateProblem = keyof typeof FILE_GATE_MESSAGES;

@@ -1,6 +1,6 @@
 /**
- * Shown at the top of the Translator instead of the synthetic banner while the file gate is
- * switched off (`TRANSLATOR_FILE_GATE=off`), so nobody takes the page for the synthetic-only demo.
+ * Shown at the top of the Translator while the file gate is
+ * switched off (`TRANSLATOR_FILE_GATE=off`), so nobody forgets that any workbook can be loaded.
  */
 export function FileGateOffBanner() {
   return (

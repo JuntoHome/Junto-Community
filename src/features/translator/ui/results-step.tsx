@@ -29,7 +29,6 @@ import {
   usesTestDomains,
   withoutWebsite,
 } from "../discovery";
-import type { MappingRow } from "../import/describe-mapping";
 import type { GroupedRecord } from "../normalize/duplicates";
 import type { ImportSummary } from "../normalize/summary";
 import type { RankedRow, RankResult } from "../ranking";
@@ -47,9 +46,9 @@ import type { Discovery } from "./discovery/use-discovery";
 import { errorText } from "./criteria-controls";
 import { CRITERIA_SUMMARY_HEADING_ID, CriteriaSummary, type CriteriaSummaryHandle } from "./criteria-summary";
 import { NoResults } from "./no-results";
-import { StatTiles } from "./stat-tiles";
+import { Pagination } from "./pagination";
+import { clampPage, DEFAULT_PAGE_SIZE, type PageSize, pageOf, pageRange } from "./paging";
 import { stepCard } from "./step-card";
-import { TopMatches } from "./top-matches";
 import { type DiscoveryRowControls, type IntroControls, ResultsTable, type ResultsView, type RowControls } from "./results-table";
 
 /** "SYN-0001", "SYN-0001 and SYN-0016", "SYN-0001, SYN-0016 and SYN-0021". */
@@ -64,12 +63,6 @@ const TEXT = {
   counts: "How we got here",
   pinRecord: "Pin a record",
   shortlistHeading: (count: number) => `Your shortlist (${count})`,
-  stats: {
-    rowsRead: "Rows in your file",
-    uniqueRecords: "Unique businesses",
-    eligible: "Match your criteria",
-    exported: "In your shortlist",
-  },
   continueToExport: "Continue to export",
   restore: "Restore",
   pinByIdLabel: "Pin by Record ID",
@@ -109,12 +102,12 @@ const buttonKey = (list: OverrideList, action: OverrideAction, recordId: string)
  * under them: Edit criteria (the summary, with focus on its heading), Ask for a change (the chat),
  * How we got here (the counts summary, TR-23, from the rows read to the rows in the shortlist and
  * export) and Pin a record ("Pin by Record ID"). One part is open at a time and all stay mounted,
- * hidden, so an open editor, the chat and a typed ID are kept. Then the main figures, the first
- * three rows (`TopMatches`), and the shortlist as a table, or cards on a phone (`ResultsTable`,
- * TR-22), then "Omitted by you" with Restore. An empty shortlist shows the no-results helper instead of the
+ * hidden, so an open editor, the chat and a typed ID are kept. Then the shortlist as a table, or cards on a phone (`ResultsTable`,
+ * TR-22), with Continue to export beside its heading, then "Omitted by you" with Restore. (The
+ * figures row and the top three cards were removed on 2026-12-22: How we got here has the figures.) An empty shortlist shows the no-results helper instead of the
  * table (TR-24, `NoResults` with `diagnoseEmpty()`), whose Edit buttons open that item in the
- * summary through its `openItem()`. Last, Continue to export opens the Export step (TR-25);
- * it isn't shown for an empty shortlist.
+ * summary through its `openItem()`. Continue to export opens the Export step (TR-25); it isn't
+ * shown for an empty shortlist.
  *
  * Pin and omit (TR-21): each shortlist row has Pin (or Unpin) and Omit buttons, "Pin by Record
  * ID" pins any eligible record, including one below the cut, and "Omitted by you" lists the
@@ -165,7 +158,6 @@ export function ResultsStep({
   pendingForm,
   results,
   pinContext,
-  mapping,
   unpinned,
   onSave,
   onConfirm,
@@ -209,8 +201,6 @@ export function ResultsStep({
   results: RankResult | null;
   /** What a typed Record ID is checked against. Null until there are results. */
   pinContext: PinContext | null;
-  /** `describeMapping()` for the loaded file, for the shortlist's Missing column. */
-  mapping: readonly MappingRow[];
   /** Pins the last brief change removed because their rows stopped matching. Empty for none. */
   unpinned: readonly string[];
   onSave: (brief: SearchBrief, form: CriteriaForm) => void;
@@ -295,7 +285,31 @@ export function ResultsStep({
   // Recomputed from the same `results` as the table, so the two always agree.
   const counts = useMemo(() => (results ? buildCounts(importSummary, results) : null), [importSummary, results]);
   const shownRows = useMemo(() => results?.shortlist ?? [], [results]);
-  const omittedRows = results?.omittedRows ?? [];
+
+  // The shortlist's page and page size. A new brief (new criteria) starts again on page 1, set
+  // while rendering like the dropped pins; pins and omits keep the page, kept inside the list.
+  const shownBrief = results?.brief ?? null;
+  const [paging, setPaging] = useState<{ brief: SearchBrief | null; page: number; size: PageSize }>(() => ({
+    brief: shownBrief,
+    page: 1,
+    size: DEFAULT_PAGE_SIZE,
+  }));
+  if (paging.brief !== shownBrief) setPaging({ ...paging, brief: shownBrief, page: 1 });
+  const page = clampPage(paging.page, shownRows.length, paging.size);
+  const { start: pageStart, end: pageEnd } = pageRange(page, shownRows.length, paging.size);
+  const pageRows = useMemo(() => shownRows.slice(pageStart, pageEnd), [shownRows, pageStart, pageEnd]);
+  const shortlistRef = useRef<HTMLElement>(null);
+
+  /** Another page or size: the top of the list comes into view if it was scrolled past. */
+  function showPage(next: { page?: number; size?: PageSize }) {
+    setPaging((current) => ({ ...current, page: next.page ?? 1, size: next.size ?? current.size }));
+    const top = shortlistRef.current;
+    if (top && top.getBoundingClientRect().top < 0) {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      top.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+    }
+  }
+  const omittedRows = useMemo(() => results?.omittedRows ?? [], [results]);
   // Only worked out for an empty shortlist, from the same `results` as the counts.
   const diagnosis = useMemo(
     () => (results && results.shortlist.length === 0 ? diagnoseEmpty(records, results.brief, results) : null),
@@ -312,12 +326,21 @@ export function ResultsStep({
   useEffect(() => {
     const next = focusNext.current;
     if (!next) return;
-    focusNext.current = null;
     const ids = (next.list === "omitted" ? omittedRows : shownRows).map((row) => row.record.normalized.recordId);
     const target = ids.includes(next.recordId) ? next.recordId : ids[Math.min(next.index, ids.length - 1)];
+    // A pinned row moves to the top, so it can be on another page: show that page first, and
+    // focus its button on the next render (this effect runs after every render).
+    const targetPage = target === undefined || next.list === "omitted" ? page : pageOf(ids.indexOf(target), paging.size);
+    if (targetPage !== page) {
+      setPaging((current) => ({ ...current, page: targetPage }));
+      return;
+    }
+    focusNext.current = null;
     const button = target === undefined ? undefined : overrideButtons.current.get(buttonKey(next.list, next.action, target));
     (button ?? resultsRef.current)?.focus();
-  });
+    // `announcement` changes on every override button, so this runs after each one even when the
+    // lists come out the same.
+  }, [announcement, shownRows, omittedRows, page, paging.size]);
 
   /** Registers an override button, so focus can be moved to it. */
   const buttonRef = (key: string) => (element: HTMLButtonElement | null) => {
@@ -537,15 +560,6 @@ export function ResultsStep({
 
       {results && counts && (
         <div ref={resultsRef} tabIndex={-1} className="flex flex-col gap-6 focus:outline-none">
-          <StatTiles
-            stats={[
-              { label: TEXT.stats.rowsRead, value: counts.rowsRead },
-              { label: TEXT.stats.uniqueRecords, value: counts.uniqueRecords },
-              { label: TEXT.stats.eligible, value: counts.eligible },
-              { label: TEXT.stats.exported, value: counts.exported, main: true },
-            ]}
-          />
-
           {/* Always rendered, so the notice is announced when it appears. */}
           <div role="status" className="empty:hidden">
             {unpinned.length > 0 && (
@@ -572,13 +586,12 @@ export function ResultsStep({
             />
           ) : (
             <>
-              <TopMatches rows={shownRows} mapping={mapping} />
-              <section aria-labelledby="translator-shortlist-heading" className="flex min-w-0 flex-col gap-3">
+              <section ref={shortlistRef} aria-labelledby="translator-shortlist-heading" className="flex min-w-0 scroll-mt-4 flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h3 id="translator-shortlist-heading" className="text-xl font-semibold tracking-tight text-navy">
                     {TEXT.shortlistHeading(shownRows.length)}
                   </h3>
-                  {shownRows.length > 0 && <div className="max-md:hidden">{continueButton}</div>}
+                  {shownRows.length > 0 && continueButton}
                 </div>
                 {discovery && discoveryState && shownRows.length > 0 && (
                   <FindContactsBar
@@ -589,7 +602,20 @@ export function ResultsStep({
                     onStop={discovery.stop}
                   />
                 )}
-                <ResultsTable rows={shownRows} mapping={mapping} controls={rowControls} intro={introControls} discovery={discoveryControls} />
+                <ResultsTable
+                  rows={pageRows}
+                  firstIndex={pageStart}
+                  controls={rowControls}
+                  intro={introControls}
+                  discovery={discoveryControls}
+                />
+                <Pagination
+                  total={shownRows.length}
+                  page={page}
+                  size={paging.size}
+                  onPage={(to) => showPage({ page: to })}
+                  onSize={(size) => showPage({ size })}
+                />
               </section>
             </>
           )}
@@ -626,8 +652,6 @@ export function ResultsStep({
               </ul>
             </section>
           )}
-
-          {shownRows.length > 0 && <div className="flex">{continueButton}</div>}
 
           <p role="status" className="sr-only">
             <span key={announcement.count}>{announcement.text}</span>

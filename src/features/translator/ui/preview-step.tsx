@@ -259,11 +259,10 @@ export function PreviewStep({
         </section>
       </div>
 
-      <section aria-labelledby="preview-issues" className={`${stepCard} flex min-w-0 flex-col gap-3`}>
-        <SectionHeading id="preview-issues">{TEXT.issuesHeading}</SectionHeading>
-        {issues.length === 0 ? (
-          <p className="text-muted">{TEXT.noIssues}</p>
-        ) : (
+      {/* Only when there is something to look at: the card at the top already says "No problems found." */}
+      {issues.length > 0 && (
+        <section aria-labelledby="preview-issues" className={`${stepCard} flex min-w-0 flex-col gap-3`}>
+          <SectionHeading id="preview-issues">{TEXT.issuesHeading}</SectionHeading>
           <Collapsible collapse={issues.length > MAX_OPEN_ISSUES} summary={TEXT.showAllIssues(issues.length)}>
             {/* Reasons may quote cell values: shown here, never logged. */}
             <TableScroll labelledBy="preview-issues">
@@ -303,10 +302,8 @@ export function PreviewStep({
               </table>
             </TableScroll>
           </Collapsible>
-        )}
-      </section>
-
-      {canContinue && <div className="flex">{continueButton}</div>}
+        </section>
+      )}
     </div>
   );
 }

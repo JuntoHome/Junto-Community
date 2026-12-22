@@ -55,7 +55,6 @@ export {
   rowDiscovery,
   type RowDiscovery,
   resultStatusText,
-  runSummary,
   type SearchedBusiness,
   searchedBusinesses,
   type ShownRow,

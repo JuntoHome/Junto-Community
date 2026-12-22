@@ -3,7 +3,6 @@ import { AdminPage } from "@/components/admin/admin-page";
 import { aiEnabled, aiFailureSimulationAllowed, discoveryEnabled, fileGateEnabled } from "@/features/translator/ai/client";
 import { FileGateOffBanner } from "@/features/translator/ui/file-gate-off-banner";
 import { SimulationBanner } from "@/features/translator/ui/simulation-banner";
-import { SyntheticBanner } from "@/features/translator/ui/synthetic-banner";
 import { TranslatorSession } from "@/features/translator/ui/translator-session";
 import { requireAdmin } from "@/lib/auth";
 
@@ -23,7 +22,7 @@ export default async function TranslatorPage({ searchParams }: { searchParams: P
     <AdminPage title="Data Axle Translator" headerHidden>
       <div className="flex flex-col gap-4">
         {/* Outside the session, so it stays on every step and through Start over. */}
-        {fileGate ? <SyntheticBanner /> : <FileGateOffBanner />}
+        {!fileGate && <FileGateOffBanner />}
         {simulateAiFailure && <SimulationBanner />}
         {/* Read on the server (only ai/client.ts reads the environment); the UI gets booleans. */}
         <TranslatorSession

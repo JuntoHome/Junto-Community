@@ -25,7 +25,6 @@ const TEXT = {
   /** "40 records will be exported." */
   willExport: (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "record" : "records"} will be exported.`,
   download: "Download Excel",
-  synthetic: "This file is a synthetic demonstration. All companies and people are fictional.",
   preparing: "Preparing your file...",
   failed: "The file couldn't be created. Try again.",
   draftsIncluded: "Your intro drafts are included on a separate sheet.",
@@ -77,12 +76,11 @@ function saveFile(bytes: ArrayBuffer, fileName: string) {
 
 /**
  * The Export step (TR-25): how many records the file will have, and Download Excel, which
- * builds the workbook in the browser and saves it as `JCA_Shortlist_Synthetic_Demo_YYYY-MM-DD.xlsx`.
+ * builds the workbook in the browser and saves it as `JCA_Shortlist_YYYY-MM-DD.xlsx`.
  * The file has the Shortlist sheet and the Criteria sheet (TR-26), which records how the list was
  * made, including how the criteria were set (`briefOrigin`, TR-52). When the user kept any intro
  * drafts (TR-49) they go on a third sheet, Intro drafts, and a line under the button says so. Beside
- * the button: the sheets, and the first rows from the same `shortlistTable()` the file is made from. The
- * synthetic note sits next to the button, and in the file (TR-28).
+ * the button: the sheets, and the first rows from the same `shortlistTable()` the file is made from.
  *
  * With Find contacts results (`searched`, TR-67), the Shortlist sheet's last three columns say what
  * was found for each searched row, and a Contacts sheet lists every route and lead. Once the file is
@@ -183,7 +181,7 @@ export function ExportStep({
           type="button"
           onClick={download}
           disabled={preparing}
-          aria-describedby="translator-export-note translator-export-status"
+          aria-describedby="translator-export-status"
           className={buttonClasses("navy", "md", "w-full cursor-pointer")}
         >
           {TEXT.download}
@@ -194,9 +192,6 @@ export function ExportStep({
           className={cn("empty:hidden", state === "failed" ? errorText : state === "done" ? "font-medium text-green" : "text-muted")}
         >
           {preparing ? TEXT.preparing : state === "failed" ? TEXT.failed : state === "done" ? TEXT.done : ""}
-        </p>
-        <p id="translator-export-note" className="text-[15px] text-muted">
-          {TEXT.synthetic}
         </p>
         {contacts && <p className="text-[15px] text-muted">{TEXT.contactsIncluded}</p>}
         {stillSearching > 0 && (

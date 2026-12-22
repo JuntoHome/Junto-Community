@@ -24,7 +24,6 @@ import {
   resultStatusText,
   routeSource,
   rowDiscovery,
-  runSummary,
   searchedBusinesses,
   shouldWarnOnLeave,
   type ShownRow,
@@ -192,7 +191,6 @@ describe("running", () => {
     expect(statusView(state.runs["SYN-0002"])).toEqual({ kind: "failed", text: "Couldn't search", detail: "Couldn't reach our server." });
     expect(state.announcement.text).toBe("Synthetic Fixture Co 2: couldn't search");
     expect(isRunning(state)).toBe(false);
-    expect(runSummary(state)).toBe(`About $${result.costUsd.toFixed(2)} for 1 business`);
   });
 
   it("stale requestIds are ignored: a late line for another request, or after Stop", async () => {
