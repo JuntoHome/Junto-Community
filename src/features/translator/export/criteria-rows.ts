@@ -25,7 +25,7 @@ export type ExportSource = {
   layout: string;
   /** The sheet the rows were read from. */
   sheetName: string;
-  /** The SHA-256 the file gate matched in the allowlist (TR-07). */
+  /** The file's SHA-256, as the file gate computed it (TR-07). */
   sha256: AllowedWorkbook["sha256"];
 };
 

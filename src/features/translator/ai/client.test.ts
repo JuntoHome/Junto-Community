@@ -31,6 +31,7 @@ import {
   createWebSearchCall,
   discoveryEnabled,
   discoveryModel,
+  fileGateEnabled,
 } from "./client";
 
 const CALL = { instructions: "Reply briefly.", messages: [{ role: "user" as const, content: "Hello" }], format: "text" as const };
@@ -60,6 +61,19 @@ describe("aiEnabled", () => {
     vi.stubEnv("OPENAI_API_KEY", key);
     vi.stubEnv("TRANSLATOR_AI", flag);
     expect(aiEnabled()).toBe(expected);
+  });
+});
+
+describe("fileGateEnabled", () => {
+  it.each([
+    [undefined, true],
+    ["", true],
+    ["on", true],
+    ["off", false],
+    [" OFF ", false],
+  ])("TRANSLATOR_FILE_GATE %j: %s", (flag, expected) => {
+    vi.stubEnv("TRANSLATOR_FILE_GATE", flag);
+    expect(fileGateEnabled()).toBe(expected);
   });
 });
 

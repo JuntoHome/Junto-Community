@@ -47,6 +47,16 @@ export function aiFailureSimulationAllowed(): boolean {
   return process.env.NODE_ENV !== "production";
 }
 
+/**
+ * True unless `TRANSLATOR_FILE_GATE` is "off" (any case, trimmed). Off: the file gate
+ * (`import/file-gate.ts`) accepts any workbook, not only the allowlisted synthetic ones, so a
+ * client can test with their own files. Set it only on a test deployment, with the project
+ * lead's approval. Read here because this is the only Translator file that reads the environment.
+ */
+export function fileGateEnabled(): boolean {
+  return process.env.TRANSLATOR_FILE_GATE?.trim().toLowerCase() !== "off";
+}
+
 /** The model to use: `OPENAI_MODEL`, or gpt-4.1 when it is empty. */
 export function aiModel(): string {
   return process.env.OPENAI_MODEL?.trim() || DEFAULT_MODEL;

@@ -147,6 +147,7 @@ During Phase 1 and Phase 2 the Translator accepts only the workbooks we issued, 
 - The hash is not logged or sent anywhere, even for refused files. The bytes read for the gate are kept in memory and handed to the parser (TR-08), so the file is read only once. The wizard keeps them read-only: they are used for hashing and parsing only, and never reach the export.
 - Each entry also records a `layout`. It is information only: the parser detects the layout from the headers.
 - The gate runs in the browser, so it is a guardrail, not a security control: someone determined could bypass it. That is acceptable for Phase 1 ([KNOWN-ISSUES.md](../KNOWN-ISSUES.md#security)). Code: `checkAllowlist()` in `src/features/translator/import/file-gate.ts`.
+- **Switching it off for client testing.** Set the server variable `TRANSLATOR_FILE_GATE=off` (any case; never `NEXT_PUBLIC_`), read by `fileGateEnabled()` in `ai/client.ts`. The page then accepts any workbook that passes the upload limits and parses, and shows a red "Test mode: the file check is off" note instead of the synthetic banner. The hash is still computed (so plain http is still refused) and recorded on the export's Criteria sheet. Unset or any other value: the gate is on. Set it only on a test deployment, with the project lead's approval: with it off, rows from a real file can reach OpenAI through the chat summary, intro drafts and Find contacts. The export's labels still say "Synthetic demonstration".
 
 ### Reading the workbook
 
