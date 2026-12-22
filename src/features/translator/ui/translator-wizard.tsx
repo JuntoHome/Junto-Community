@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Icon } from "@/components/ui/icon";
 import { canUseAi, FALLBACK_TEXT } from "../ai";
 import type { ExportSource } from "../export/criteria-rows";
 import { type CriteriaForm, EMPTY_CRITERIA_FORM } from "../criteria/from-form";
@@ -318,7 +317,7 @@ export function TranslatorWizard({
       />
       <section aria-labelledby="translator-step-title">
         {step.id === "upload" ? (
-          // The Upload step opens like an assistant's welcome: a badge, a large centred heading, one line.
+          // The Upload step opens like an assistant's welcome: a large centred heading and one line.
           <div className="relative isolate flex flex-col items-center pt-2 text-center md:pt-6">
             <div
               aria-hidden="true"
@@ -330,15 +329,11 @@ export function TranslatorWizard({
                 <StartOver confirm={results !== null} onStartOver={onStartOver} />
               </div>
             )}
-            <p className="inline-flex items-center gap-1.5 rounded-full border border-peach-border bg-white/80 px-3 py-1 text-[13px] font-semibold text-gold-text shadow-sm">
-              <Icon name={aiAvailable ? "sparkles" : "sheet"} size={15} />
-              {aiAvailable ? UPLOAD_HERO.badge.ai : UPLOAD_HERO.badge.off}
-            </p>
             <h2
               id="translator-step-title"
               ref={headingRef}
               tabIndex={-1}
-              className="mt-4 max-w-3xl text-[32px] leading-[1.1] font-semibold tracking-tight text-balance text-navy focus:outline-none md:text-5xl"
+              className="max-w-3xl text-[32px] leading-[1.1] font-semibold tracking-tight text-balance text-navy focus:outline-none md:text-5xl"
             >
               {step.heading}
             </h2>
@@ -431,7 +426,6 @@ export function TranslatorWizard({
               pendingForm={pendingForm}
               results={results}
               pinContext={pinCheckContext}
-              mapping={mapping}
               unpinned={unpinned}
               onSave={(next, form) => {
                 // The form is committed too, so going back to Criteria shows what the summary shows.

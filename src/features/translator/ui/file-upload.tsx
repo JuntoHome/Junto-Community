@@ -4,7 +4,7 @@ import { useId, useState, type DragEvent } from "react";
 import { buttonClasses } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
-import { XLSX_MIME_TYPE } from "./samples";
+import { XLSX_MIME_TYPE } from "../export/file-name";
 
 /**
  * The file picker on the Upload step, inside a drop zone. Both hand the chosen files to

@@ -7,8 +7,9 @@ import { cn } from "@/lib/cn";
 import { DISCOVERY_TEXT, type FindContactsBar as Bar } from "../../discovery";
 
 /**
- * Find contacts (TR-66): the button with the count of ticked businesses, Clear ticks, Stop while a
- * run is going, and the run's cost once it has finished. Render only: every value comes from
+ * Find contacts (TR-66): the button with the count of ticked businesses, Clear ticks, and Stop
+ * while a run is going. (The run's cost chip was removed on 2026-12-22; each result card still
+ * shows its cost.) Render only: every value comes from
  * `findContactsBar()`.
  *
  * The button is `aria-disabled`, not `disabled`, so it keeps focus when the confirm box closes
@@ -61,12 +62,6 @@ export function FindContactsBar({
             <span aria-hidden="true" className="block size-2.5 shrink-0 rounded-[3px] bg-current" />
             {DISCOVERY_TEXT.stop}
           </button>
-        )}
-        {bar.summary && (
-          <p className="inline-flex items-center gap-1.5 rounded-full border border-sage-border bg-sage px-3 py-1 text-[15px] font-semibold text-green sm:ml-auto">
-            <Icon name="check" size={14} strokeWidth={2.75} className="shrink-0" />
-            {bar.summary}
-          </p>
         )}
       </div>
       {(bar.reason || bar.leaveWarning) && (

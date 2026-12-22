@@ -12,7 +12,6 @@ import type { SearchBrief } from "../criteria/schema";
 import type { FailedBusiness, ResultEnvelope, SearchedBusiness } from "../discovery";
 import { confirmedFromAi, INITIAL_BRIEF_ORIGIN, savedInSummary, type BriefOrigin } from "../ui/brief-origin";
 import type { ExportBriefOrigin } from "./criteria-rows";
-import { SYNTHETIC_NOTE } from "./labels";
 import {
   assertNoFormulas,
   buildWorkbook,
@@ -212,36 +211,32 @@ describe("export with AI criteria and intro drafts (TR-52)", () => {
     expect(sheetNames(workbook)).toEqual([SHORTLIST_SHEET_NAME, CRITERIA_SHEET_NAME, INTRO_DRAFTS_SHEET_NAME]);
 
     const sheet = workbook.getWorksheet(INTRO_DRAFTS_SHEET_NAME)!;
-    expect(sheet.getCell(1, 1).value).toBe(SYNTHETIC_NOTE);
-    expect(sheet.getCell(1, 1).font?.bold).toBe(true);
-    expect(SYNTHETIC_NOTE).toBe("Synthetic demonstration. All companies and people are fictional.");
-    expect(sheet.getRow(2).cellCount).toBe(0);
     expect(sheet.getRow(INTRO_DRAFTS_HEADER_ROW).values).toEqual([undefined, "Rank", "Record ID", "Company", "Draft"]);
     expect(sheet.getRow(INTRO_DRAFTS_HEADER_ROW).getCell(1).font?.bold).toBe(true);
 
     const company = (id: string) => drafts[id].intro.company;
-    expect(sheet.getRow(4).values).toEqual([undefined, 1, "SYN-0006", company("SYN-0006"), "Hi there, [Your name] here."]);
-    expect(sheet.getRow(5).values).toEqual([
+    expect(sheet.getRow(2).values).toEqual([undefined, 1, "SYN-0006", company("SYN-0006"), "Hi there, [Your name] here."]);
+    expect(sheet.getRow(3).values).toEqual([
       undefined,
       7,
       "SYN-0001",
       company("SYN-0001"),
       "Hello, my edited intro.\nSecond line.",
     ]);
-    expect(sheet.rowCount).toBe(5);
+    expect(sheet.rowCount).toBe(3);
 
     // Layout: frozen at the header, widths, only Draft wraps, every text cell is Text.
     expect(sheet.views[0]).toMatchObject({ state: "frozen", ySplit: INTRO_DRAFTS_HEADER_ROW });
     expect([1, 2, 3, 4].map((c) => sheet.getColumn(c).width)).toEqual([8, 14, 30, 90]);
-    expect(sheet.getCell(4, 4).alignment?.wrapText).toBe(true);
-    expect(sheet.getCell(4, 3).alignment?.wrapText).toBeFalsy();
-    expect(sheet.getCell(4, 1).numFmt).not.toBe("@");
-    for (const column of [2, 3, 4]) expect(sheet.getCell(4, column).numFmt).toBe("@");
+    expect(sheet.getCell(2, 4).alignment?.wrapText).toBe(true);
+    expect(sheet.getCell(2, 3).alignment?.wrapText).toBeFalsy();
+    expect(sheet.getCell(2, 1).numFmt).not.toBe("@");
+    for (const column of [2, 3, 4]) expect(sheet.getCell(2, column).numFmt).toBe("@");
 
     // The filter covers the header and both drafts.
     const zip = await JSZip.loadAsync(bytes);
     const xml = await zip.file("xl/worksheets/sheet3.xml")!.async("string");
-    expect(xml).toContain('<autoFilter ref="A3:D5"/>');
+    expect(xml).toContain('<autoFilter ref="A1:D3"/>');
     expectShortlistUnchanged(workbook);
   });
 
@@ -255,11 +250,11 @@ describe("export with AI criteria and intro drafts (TR-52)", () => {
     ]);
     const { workbook } = await exportFile(result, FORM, drafts);
     const sheet = workbook.getWorksheet(INTRO_DRAFTS_SHEET_NAME)!;
-    expect([4, 5].map((r) => [sheet.getCell(r, 1).value, sheet.getCell(r, 2).value])).toEqual([
+    expect([2, 3].map((r) => [sheet.getCell(r, 1).value, sheet.getCell(r, 2).value])).toEqual([
       [7, "SYN-0001"],
       ["Not in shortlist", "SYN-0300"],
     ]);
-    expect(sheet.getCell(5, 1).numFmt).toBe("@");
+    expect(sheet.getCell(3, 1).numFmt).toBe("@");
   });
 
   it("drafts that start with =HYPERLINK(...) or @cmd stay text, and no sheet's XML has a formula", async () => {
@@ -270,8 +265,8 @@ describe("export with AI criteria and intro drafts (TR-52)", () => {
     const { bytes, workbook } = await exportFile(result, FORM, drafts);
     const sheet = workbook.getWorksheet(INTRO_DRAFTS_SHEET_NAME)!;
     for (const [row, text] of [
-      [4, '=HYPERLINK("http://example.invalid","click")'],
-      [5, "@cmd /c calc"],
+      [2, '=HYPERLINK("http://example.invalid","click")'],
+      [3, "@cmd /c calc"],
     ] as const) {
       const cell = sheet.getCell(row, 4);
       expect(cell.value).toBe(text);
@@ -291,8 +286,8 @@ describe("export with AI criteria and intro drafts (TR-52)", () => {
       { recordId: "SYN-0001", aiText: "Kept." },
     ]);
     const sheet = (await exportFile(result, FORM, withOther)).workbook.getWorksheet(INTRO_DRAFTS_SHEET_NAME)!;
-    expect(sheet.rowCount).toBe(4);
-    expect(sheet.getCell(4, 2).value).toBe("SYN-0001");
+    expect(sheet.rowCount).toBe(2);
+    expect(sheet.getCell(2, 2).value).toBe("SYN-0001");
   });
 
   it("gives identical sheet contents for the same inputs twice", async () => {
@@ -325,7 +320,7 @@ describe("export with Find contacts results (TR-67)", () => {
   /** The Shortlist sheet's row for one record, as header to value. */
   function shortlistRow(workbook: ExcelJS.Workbook, recordId: string) {
     const sheet = workbook.getWorksheet(SHORTLIST_SHEET_NAME)!;
-    const headers = (sheet.getRow(3).values as unknown[]).slice(1);
+    const headers = (sheet.getRow(1).values as unknown[]).slice(1);
     let values: unknown[] | null = null;
     sheet.eachRow((row) => {
       if (row.getCell(2).value === recordId) values = (row.values as unknown[]).slice(1);
@@ -335,17 +330,14 @@ describe("export with Find contacts results (TR-67)", () => {
     return Object.fromEntries(headers.map((header, i) => [header, row[i] ?? null]));
   }
 
-  it("adds Contacts after Criteria and before Intro drafts, with its note, blank row and frozen bold header", async () => {
+  it("adds Contacts after Criteria and before Intro drafts, with its frozen bold header", async () => {
     const drafts = writeDrafts(result, [{ recordId: "SYN-0006", aiText: "Hello." }]);
     const { workbook } = await exportFile(result, FORM, drafts, { "SYN-0006": { company: "Synthetic Company 0006", result: found } });
     expect(sheetNames(workbook)).toEqual([SHORTLIST_SHEET_NAME, CRITERIA_SHEET_NAME, CONTACTS_SHEET_NAME, INTRO_DRAFTS_SHEET_NAME]);
 
     const sheet = workbook.getWorksheet(CONTACTS_SHEET_NAME)!;
     expect(CONTACTS_SHEET_NAME).toBe("Contacts");
-    expect(sheet.getCell(1, 1).value).toBe(SYNTHETIC_NOTE);
-    expect(sheet.getCell(1, 1).font?.bold).toBe(true);
-    expect(sheet.getRow(2).cellCount).toBe(0);
-    expect(CONTACTS_HEADER_ROW).toBe(3);
+    expect(CONTACTS_HEADER_ROW).toBe(1);
     expect((sheet.getRow(CONTACTS_HEADER_ROW).values as unknown[]).slice(1)).toEqual([
       "Rank",
       "Record ID",
@@ -370,16 +362,16 @@ describe("export with Find contacts results (TR-67)", () => {
     expect(sheet.views[0]).toMatchObject({ state: "frozen", ySplit: CONTACTS_HEADER_ROW });
 
     // Two routes for SYN-0006 (rank 1). Rank and the counts are numbers; every string is Text.
-    expect(sheet.rowCount).toBe(5);
-    expect([4, 5].map((r) => [sheet.getCell(r, 1).value, sheet.getCell(r, 4).value, sheet.getCell(r, 6).value])).toEqual([
+    expect(sheet.rowCount).toBe(3);
+    expect([2, 3].map((r) => [sheet.getCell(r, 1).value, sheet.getCell(r, 4).value, sheet.getCell(r, 6).value])).toEqual([
       [1, "Route", "dana@saguaro-metal.example"],
       [1, "Route", "info@saguaro-metal.example"],
     ]);
-    for (const column of [1, 17, 18]) expect(typeof sheet.getCell(4, column).value).toBe("number");
-    for (const column of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]) expect(sheet.getCell(4, column).numFmt).toBe("@");
+    for (const column of [1, 17, 18]) expect(typeof sheet.getCell(2, column).value).toBe("number");
+    for (const column of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]) expect(sheet.getCell(2, column).numFmt).toBe("@");
     // The inbox has no person: a truly empty cell.
-    expect(sheet.getCell(5, 7).value).toBeNull();
-    expect(sheet.getCell(4, 16).alignment?.wrapText).toBe(true);
+    expect(sheet.getCell(3, 7).value).toBeNull();
+    expect(sheet.getCell(2, 16).alignment?.wrapText).toBe(true);
   });
 
   const EMPTY = {
@@ -393,7 +385,7 @@ describe("export with Find contacts results (TR-67)", () => {
   it("no business searched: no Contacts sheet, and the five Shortlist columns are there but empty", async () => {
     const { workbook } = await exportFile(result, FORM);
     expect(sheetNames(workbook)).toEqual([SHORTLIST_SHEET_NAME, CRITERIA_SHEET_NAME]);
-    const headers = (workbook.getWorksheet(SHORTLIST_SHEET_NAME)!.getRow(3).values as unknown[]).slice(-5);
+    const headers = (workbook.getWorksheet(SHORTLIST_SHEET_NAME)!.getRow(1).values as unknown[]).slice(-5);
     expect(headers).toEqual(Object.keys(EMPTY));
     expect(shortlistRow(workbook, "SYN-0006")).toMatchObject(EMPTY);
   });
@@ -415,8 +407,8 @@ describe("export with Find contacts results (TR-67)", () => {
     expect(sheetNames(workbook)).toEqual([SHORTLIST_SHEET_NAME, CRITERIA_SHEET_NAME, CONTACTS_SHEET_NAME]);
     expect(shortlistRow(workbook, "SYN-0006")).toMatchObject({ ...EMPTY, "Find contacts result": "Couldn't search" });
     const sheet = workbook.getWorksheet(CONTACTS_SHEET_NAME)!;
-    expect(sheet.rowCount).toBe(4);
-    expect([1, 2, 3, 4, 16, 17].map((column) => sheet.getCell(4, column).value)).toEqual([
+    expect(sheet.rowCount).toBe(2);
+    expect([1, 2, 3, 4, 16, 17].map((column) => sheet.getCell(2, column).value)).toEqual([
       1,
       "SYN-0006",
       "Synthetic Company 0006",
@@ -462,7 +454,7 @@ describe("export with Find contacts results (TR-67)", () => {
       [12, '=HYPERLINK("http://example.invalid","click")'],
       [16, "@cmd /c calc"],
     ] as const) {
-      const cell = sheet.getCell(4, column);
+      const cell = sheet.getCell(2, column);
       expect(cell.value).toBe(text);
       expect(cell.type).toBe(ExcelJS.ValueType.String);
       expect(cell.numFmt).toBe("@");

@@ -98,7 +98,6 @@ it("index.ts exports only pure helpers, the words, the per-run cap, the screen's
     "resultStatusText",
     "routeSource",
     "rowDiscovery",
-    "runSummary",
     "searchedBusinesses",
     "shouldWarnOnLeave",
     "statusView",

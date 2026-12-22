@@ -63,7 +63,7 @@ function expectGateRefusal(result: LoadResult | null) {
     message: FILE_GATE_MESSAGES.notAllowed,
     log: null,
   });
-  expect(FILE_GATE_MESSAGES.notAllowed).toMatch(/^Only the JCA synthetic demo workbook can be used in this prototype\./);
+  expect(FILE_GATE_MESSAGES.notAllowed).toMatch(/^Only the JCA demo workbooks can be used in this prototype\./);
 }
 
 describe("city not in the workbook", () => {

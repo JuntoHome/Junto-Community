@@ -4,13 +4,13 @@ The hands-on check of the Data Axle Translator on staging (TR-32, [issue #32](ht
 
 Use it again before each release of the Translator. The automated tests (`npm run test`) cover the logic; this list covers what only a person can see: the real site, real browsers, the downloaded files and how the screens behave.
 
-**Fictional data only.** Use the two sample buttons or the files named below. Never upload a real Data Axle or Reference Solutions file, even to see it refused. The one exception is section 16: the test file of the contacts who agreed to be researched (TR-69), used only there and under its rules.
+**Fictional data only.** Use the two demo workbooks in `docs/translator/` (`JCA_Synthetic_Contacts.xlsx`, the "JCA sample", 500 fictional records, and `JCA_Synthetic_RS_Layout.xlsx`, the "Reference Solutions sample", 100 fictional rows) or the files named below. "Load the sample" means choosing that file on the Upload step with **Choose a workbook** or dropping it on the drop zone (the sample cards were removed on 2026-12-22). Never upload a real Data Axle or Reference Solutions file, even to see it refused. The one exception is section 16: the test file of the contacts who agreed to be researched (TR-69), used only there and under its rules.
 
 ## Before you start
 
 1. **Access.** You need a Vercel team login (staging is behind Vercel Authentication) and a JCA admin account. The staging address and the login steps are in [DEMO-SCRIPT.md](DEMO-SCRIPT.md#before-the-call).
 2. **Which code you are testing.** Note the latest commit on `translator` (`git log -1 origin/translator`, or the commit list on GitHub). Write it in your results.
-3. **Files for the edge cases.** On your computer, copy `docs/translator/JCA_Synthetic_Contacts.xlsx` and make:
+3. **Files for the edge cases.** Save both demo workbooks from `docs/translator/` to your computer, unchanged. Then copy `docs/translator/JCA_Synthetic_Contacts.xlsx` and make:
    - `Sample_resaved.xlsx`: open the copy in Excel, change nothing, save, close.
    - `Sample_edited.xlsx`: open another copy, change one cell (for example a company name), save, close.
    - `Not_a_workbook.txt`: any small text file.
@@ -29,7 +29,7 @@ Where: Chrome.
 |---|---|---|
 | 1.1 | In a private window, not logged in, open `/admin/translator` on staging (after the Vercel login) | You are sent to the admin login, not shown the Translator |
 | 1.2 | Log in as an admin | The admin sidebar has "Data Axle Translator"; clicking it opens the Translator |
-| 1.3 | Look at the page | The banner "Synthetic demonstration. All companies and people are fictional." and a 5-step row: Upload, Preview, Criteria, Results, Export |
+| 1.3 | Look at the page | A 5-step row: Upload, Preview, Criteria, Results, Export, and the drop zone with Choose a workbook. No "Synthetic demonstration" banner, no "AI search assistant" badge and no sample cards (removed on 2026-12-22). No red "Test mode" note unless `TRANSLATOR_FILE_GATE=off` is set |
 | 1.4 | Open the public home page and its menu | No link to the Translator |
 | 1.5 | Open `/sitemap.xml` | No `/admin/translator` entry |
 
@@ -42,7 +42,7 @@ Where: Chrome. Each refused file stays on the Upload step and shows the message.
 | 2.1 | Choose `Not_a_workbook.txt` | "Only .xlsx files are supported. If your file is .xls or .csv, open it in Excel and save it as .xlsx." |
 | 2.2 | Rename `Not_a_workbook.txt` to `Fake.xlsx` and choose it | "This file isn't a valid .xlsx workbook. Open it in Excel and save it as .xlsx again." |
 | 2.3 | Choose `Big.xlsx` | "This file is larger than 2 MB. Please upload a smaller .xlsx file." |
-| 2.4 | Choose `Sample_edited.xlsx` (altered file) | "Only the JCA synthetic demo workbook can be used in this prototype. Use the Load sample button to try it." |
+| 2.4 | Choose `Sample_edited.xlsx` (altered file) | "Only the JCA demo workbooks can be used in this prototype. Choose one of them, or ask the JCA team for an approved file." |
 | 2.5 | Choose `Sample_resaved.xlsx` (no edits, saved again) | Same message as 2.4: the file gate accepts only the exact approved file |
 | 2.6 | Drag `JCA_Synthetic_Contacts.xlsx` (the original) onto the drop zone | Accepted; moves to Preview |
 
@@ -52,13 +52,18 @@ Where: All.
 
 | # | Do | Expected |
 |---|---|---|
-| 3.1 | Upload: click the "JCA sample" card (500 fictional records) | Preview: Layout Synthetic, sheet Contacts. Rows read 500, Duplicates grouped 1, Unique records 499, Rows left out 0, Rows with warnings 0. "SYN-0001 also appears as SYN-0500 (row 501)". Issues: "No problems found." |
+| 3.1 | Upload: choose `JCA_Synthetic_Contacts.xlsx` | Preview: Layout Synthetic, sheet Contacts. Rows read 500, Duplicates grouped 1, Unique records 499, Rows left out 0, Rows with warnings 0. "SYN-0001 also appears as SYN-0500 (row 501)". The top card says "No problems found." and there is no Issues section. One Continue to criteria, in the top card (none at the bottom) |
 | 3.2 | Continue to criteria. Click Continue without choosing a goal | "Choose what you're trying to do." shown inline and in a summary at the top |
 | 3.3 | Goal "Find prospective customers or partners"; City Phoenix; State AZ. Preferences: Industry Prefer Fabrication, Title Prefer Owner, Company size Prefer 10 to 99. List size 40. Continue | Results step opens with "Your criteria": Must be in Phoenix, AZ. Prefer Fabrication, Owner, 10 to 99 employees. Show 40. |
-| 3.4 | Confirm and rank | Counts: 500 read, 1 duplicate, 499 unique, 399 didn't meet the must-haves, 100 match, 60 not shown, 40 in your shortlist and export |
-| 3.5 | Read the table | SYN-0001 first at 100; then SYN-0101, SYN-0201, SYN-0301, SYN-0401 at 86. Row 40 is SYN-0441 at 36. SYN-0500 is not listed |
-| 3.6 | Open Details on SYN-0001 | "Row 2 in your file" and "Also in your file as SYN-0500 (row 501)" |
+| 3.4 | Confirm and rank, then open How we got here | No figures row and no "Top of your shortlist" cards above the table; Continue to export is beside the shortlist heading only. Counts: 500 read, 1 duplicate, 499 unique, 399 didn't meet the must-haves, 100 match, 60 not shown, 40 in your shortlist and export |
+| 3.5 | Set Rows per page to 50 and read the table | SYN-0001 first at 100; then SYN-0101, SYN-0201, SYN-0301, SYN-0401 at 86. Row 40 is SYN-0441 at 36. SYN-0500 is not listed |
+| 3.6 | Look at SYN-0001's Actions; hover each button, then Tab to each | Three square icon buttons in one row (Pin, Omit and, with the AI on, Draft intro), each with a tooltip naming it on hover and on keyboard focus. No Details button. Rank and Score are right-aligned |
 | 3.7 | Read SYN-0001's Why | Its own values, for example "Location: Phoenix, AZ (required)", "Industry: Fabrication (preferred)" |
+| 3.8 | Set Rows per page back to 10 | Under the table: "Showing 1 to 10 of 40", Rows per page 10, Previous (disabled), pages 1 to 4 with 1 marked, Next |
+| 3.9 | Click Next, then 4 | "Showing 11 to 20 of 40" with rank 11 first; then "Showing 31 to 40 of 40" with Next disabled. If the shortlist heading was scrolled off the top, the page scrolls back to it |
+| 3.10 | On page 2, choose Rows per page 25 | Back to page 1: "Showing 1 to 25 of 40", pages 1 and 2 |
+| 3.11 | On page 2, change a criterion (Edit criteria, Save) | The table goes back to page 1 |
+| 3.12 | Set List size to 10 or fewer and rank | No page controls under the table |
 
 ## 4. Role change
 
@@ -67,12 +72,12 @@ Where: All.
 | # | Do | Expected |
 |---|---|---|
 | 4.1 | Click Edit criteria, then in "Your criteria" click "Change title preference", untick Owner, tick Operations Manager, Save | "Updated. Results refreshed." The criteria line reads "Prefer Fabrication, Operations Manager, 10 to 99 employees." |
-| 4.2 | Read the table | SYN-0006 first at 100. SYN-0011 is 8th with "Title unknown". Row 40 is SYN-0476 at 50 |
+| 4.2 | Read the table (Rows per page 50) | SYN-0006 first at 100. SYN-0011 is 8th with "Title unknown". Row 40 is SYN-0476 at 50 |
 | 4.3 | Click Cancel in an open editor instead of Save | Nothing changes |
 
 ## 5. Pin and omit
 
-Where: Chrome and the phone. Start from the business owner results (section 3).
+Where: Chrome and the phone. Start from the business owner results (section 3), with Rows per page 50 so all 40 rows show.
 
 | # | Do | Expected |
 |---|---|---|
@@ -82,6 +87,7 @@ Where: Chrome and the phone. Start from the business owner results (section 3).
 | 5.4 | Pin by Record ID: `SYN-0500` | "SYN-0500 is a duplicate of SYN-0001. Pin SYN-0001 instead." |
 | 5.5 | Pin by Record ID: `SYN-9999` | "No record with ID SYN-9999 in this file." |
 | 5.6 | Click Unpin on SYN-0496 | Back to the list from 3.5 |
+| 5.7 | Rows per page 10. Go to page 2, Pin SYN-0011 | The table jumps to page 1, SYN-0011 is first with "Pinned by user", its Pin button is filled and named Unpin, and focus is on it |
 
 ## 6. Business owner export
 
@@ -89,11 +95,11 @@ Where: Chrome and Safari.
 
 | # | Do | Expected |
 |---|---|---|
-| 6.1 | Run section 3 again (or Restore everything), click "Continue to export" | "40 records will be exported." and the synthetic note next to Download |
-| 6.2 | Click "Download Excel" | A file named `JCA_Shortlist_Synthetic_Demo_YYYY-MM-DD.xlsx` (today's date) downloads |
-| 6.3 | Open it in Excel | Opens with no repair message. Sheets Shortlist and Criteria. Shortlist row 1: "Synthetic demonstration. All companies and people are fictional."; header on row 3, bold and frozen, with a filter; 40 data rows, SYN-0001 first at 100 |
+| 6.1 | Run section 3 again (or Restore everything), click "Continue to export" | "40 records will be exported." No synthetic note next to Download |
+| 6.2 | Click "Download Excel" | A file named `JCA_Shortlist_YYYY-MM-DD.xlsx` (today's date) downloads |
+| 6.3 | Open it in Excel | Opens with no repair message. Sheets Shortlist and Criteria. Shortlist header on row 1, bold and frozen, with a filter, and no synthetic note; 40 data rows from row 2, SYN-0001 first at 100. File properties: Title "JCA Data Axle Translator shortlist", no Subject |
 | 6.4 | Open it in Google Sheets (upload to your Drive; it's fictional data; delete it afterwards) | Same sheets and rows as 6.3 |
-| 6.5 | In the Criteria sheet | How the list was made: Created, Source file, the criteria lines (Prefer Fabrication, Owner, 10 to 99 employees.), Scoring version 1.0, the counts, Overrides None, and the brief as JSON |
+| 6.5 | In the Criteria sheet | How the list was made (no synthetic note): Created, Source file, the criteria lines (Prefer Fabrication, Owner, 10 to 99 employees.), Scoring version 1.0, the counts, Overrides None, and the brief as JSON |
 | 6.6 | Click a Record ID and a phone-like cell | Shown as text, not turned into numbers or dates; no cell holds a formula |
 
 ## 7. Job seeker walkthrough and export
@@ -104,7 +110,7 @@ Where: All for 7.1 to 7.3; Chrome and Safari for 7.4.
 |---|---|---|
 | 7.1 | Start over (Clear everything), load the sample, Continue to criteria | Upload step shows "Everything was cleared." first; the criteria form is empty |
 | 7.2 | Goal "Find potential employers"; City Tempe; State AZ. Prefer Logistics, Operations Manager, 10 to 99. List size 30. Continue, Confirm and rank | 100 match, 30 in your shortlist and export |
-| 7.3 | Read the table | SYN-0002 first at 100. Row 30 is SYN-0347 at 50 |
+| 7.3 | Read the table (Rows per page 50) | SYN-0002 first at 100. Row 30 is SYN-0347 at 50 |
 | 7.4 | Export and open the file in Excel and Google Sheets | 30 data rows, SYN-0002 first; Criteria sheet shows Prefer Logistics, Operations Manager, 10 to 99 employees. |
 
 ## 8. Unknown city and empty results
@@ -125,10 +131,10 @@ Where: Chrome.
 
 | # | Do | Expected |
 |---|---|---|
-| 9.1 | Upload: click the "Reference Solutions sample" card (100 fictional rows) | Layout Reference Solutions, sheet "Synthetic Detail Export". Rows read 100, Duplicates grouped 1 (900000100 under 900000001), Unique records 99, Rows with warnings 10 |
-| 9.2 | Read the Issues table | 10 lines "IUSA Number is blank, so this row was given the ID ROW-...", rows 8, 17, 26, 35, 44, 53, 62, 71, 80, 89 |
-| 9.3 | Run the business owner criteria from 3.3 | 25 match, 25 in the shortlist, 900000001 first at 100. Contact shows phone and website (this layout has no email) |
-| 9.4 | Export and open in Excel | Other executives are listed; Email is empty |
+| 9.1 | Upload: choose `JCA_Synthetic_RS_Layout.xlsx` | Layout Reference Solutions, sheet "Synthetic Detail Export". Rows read 100, Duplicates grouped 1 (900000100 under 900000001), Unique records 99, Rows with warnings 10 |
+| 9.2 | Read the Issues section (shown because there are issues) | 10 lines "IUSA Number is blank, so this row was given the ID ROW-...", rows 8, 17, 26, 35, 44, 53, 62, 71, 80, 89 |
+| 9.3 | Run the business owner criteria from 3.3 | 25 match, 25 in the shortlist, 900000001 first at 100. Page controls show ("Showing 1 to 10 of 25") |
+| 9.4 | Export and open in Excel | Contact shows phone and website (this layout has no email); other executives are listed; Email is empty |
 
 ## 10. Session, privacy and refresh
 
@@ -141,7 +147,7 @@ Where: Chrome, with developer tools open.
 | 10.3 | Application tab: Local Storage, Session Storage, Cookies | No Translator data (only the admin login cookies) |
 | 10.4 | With results on screen, refresh the page | Back to an empty Upload step; nothing is remembered |
 | 10.5 | With results on screen, click Start over | It asks first ("This clears your file, criteria and shortlist. ..."); Cancel keeps everything, Clear everything empties it |
-| 10.6 | Load the sample, then load the Reference Solutions sample without Start over | The new file starts a fresh session: no pins or omits carry over |
+| 10.6 | Load the sample, then choose `JCA_Synthetic_RS_Layout.xlsx` without Start over | The new file starts a fresh session: no pins or omits carry over |
 
 ## 11. Phone and accessibility
 
@@ -149,11 +155,11 @@ Where: the phone for 11.1 to 11.3; Chrome for 11.4 and 11.5.
 
 | # | Do | Expected |
 |---|---|---|
-| 11.1 | Run section 3 on the phone | Results show as cards, not a table; the page doesn't scroll sideways |
-| 11.2 | Open Details on a card; Pin and Omit from a card | They work as in sections 3 and 5 |
+| 11.1 | Run section 3 on the phone | Results show as cards, not a table, 10 per page; the page doesn't scroll sideways. Under the cards: "Showing 1 to 10 of 40", Rows per page, and Previous and Next as arrows with "Page 1 of 4" between them (no page numbers) |
+| 11.2 | Pin and Omit from a card; Next and Previous | They work as in sections 3 and 5. The card buttons show their words (Pin, Omit, Draft intro) beside the icon and are easy to tap. A pinned card's Pin button is filled |
 | 11.3 | Download the export on the phone | The file downloads (opening it is optional) |
 | 11.4 | Keyboard only (Tab, Shift+Tab, Space, Enter): load the sample, fill the form, rank, omit a row, export | Everything can be reached and used; the focus outline is visible |
-| 11.5 | Zoom the browser to 200% on Results | Text stays readable; the table scrolls inside its own box |
+| 11.5 | Zoom the browser to 200% on Results | Text stays readable; the table scrolls inside its own box; the page controls wrap instead of overflowing |
 
 ## 12. Phase 2: when the AI fails (demo)
 
@@ -183,7 +189,7 @@ Runs on staging or a branch preview with the AI on (`OPENAI_API_KEY` set). Backg
 | 13.4 | Draft intro on two rows (for example ranks 1 and 2); change a few words in one draft; close the dialog | Both drafts are kept when you reopen them |
 | 13.5 | Continue to export | Under Download Excel: "Your intro drafts are included on a separate sheet." |
 | 13.6 | Download and open the file in Excel | No repair message. Three sheets: Shortlist, Criteria, Intro drafts. Criteria: `Criteria set by` `AI chat`, `What you asked for` `owners in Phoenix`, `AI rules version` `1.0` |
-| 13.7 | In Intro drafts | Row 1 the synthetic note in bold, header on row 3, frozen and with a filter. Columns Rank, Record ID, Company, Draft. Rows in rank order; the edited draft shows your edited text; long drafts wrap |
+| 13.7 | In Intro drafts | Header on row 1, bold, frozen and with a filter (no synthetic note). Columns Rank, Record ID, Company, Draft. Rows in rank order; the edited draft shows your edited text; long drafts wrap |
 | 13.8 | Open the same file in Google Sheets (upload to your Drive; it's fictional data; delete it afterwards) | Same three sheets; the frozen header and filter work on Intro drafts |
 | 13.9 | Back on Results, click Edit criteria, change a criterion with Change in "Your criteria" and Save, then export again | `Criteria set by` `AI chat, then edited`; `What you asked for` is still `owners in Phoenix` |
 | 13.10 | On Results, open Ask for a change and ask for a change that takes a drafted row out of the list (for example "only 1 row"), Confirm and rank, export again | `Criteria set by` `AI chat`, `What you asked for` still `owners in Phoenix`. The draft for the row that left is still on Intro drafts, with Rank `Not in shortlist`, after the ranked ones |
@@ -191,17 +197,17 @@ Runs on staging or a branch preview with the AI on (`OPENAI_API_KEY` set). Backg
 
 ## 14. Phase 3: Find contacts screen
 
-Runs on staging, a branch preview or your own machine with discovery on (`OPENAI_API_KEY` set; `TRANSLATOR_AI` and `TRANSLATOR_DISCOVERY` not `off`). Each business searched costs up to $0.30: tick only what a check needs. Use the Reference Solutions sample (its websites are on `.example`, so nothing real is found; that's expected). Background: [README.md](README.md#find-contacts).
+Runs on staging, a branch preview or your own machine with discovery on (`OPENAI_API_KEY` set; `TRANSLATOR_AI` and `TRANSLATOR_DISCOVERY` not `off`). Each business searched costs up to $0.30: tick only what a check needs. Use the Reference Solutions sample, `JCA_Synthetic_RS_Layout.xlsx` (its websites are on `.example`, so nothing real is found; that's expected). Background: [README.md](README.md#find-contacts).
 
 | # | Do | Expected |
 |---|---|---|
-| 14.1 | Load the Reference Solutions sample, Continue, choose a goal, Continue, Confirm and rank | The shortlist has a tick box column first; above it "Find contacts (0)", disabled, with "Tick the businesses you want contacts for, then click Find contacts." |
+| 14.1 | Choose `JCA_Synthetic_RS_Layout.xlsx`, Continue, choose a goal, Continue, Confirm and rank | The shortlist has a tick box column first; above it "Find contacts (0)", disabled, with "Tick the businesses you want contacts for, then click Find contacts." |
 | 14.2 | With a screen reader, or in DevTools' Accessibility pane, check row 1's tick box | Its name is "Select Synthetic Co 001 for Find contacts" |
 | 14.3 | Tick 10 rows, then an 11th | The 11th stays unticked; "You can tick up to 10 businesses for one run. Untick one to choose another." Untick one: the message goes |
 | 14.4 | Clear ticks; tick 3 rows; Find contacts (3) | A dialog: "Find contacts for 3 businesses?", the line naming the six fields (company, city, state, website, contact name, contact title) and web searches, the cost line, the 3 businesses in rank order, and "The demo file's businesses are made up, so the web search won't find them." Focus is in the dialog |
 | 14.5 | Press Esc | The dialog closes; focus is on Find contacts (3); the ticks are kept |
 | 14.6 | Find contacts (3), then Find contacts in the dialog. In DevTools, Network, open the requests to `/api/translator/discover` | Exactly 3 requests, each body only `{"business":{...}}` with the six fields; no record ID, phone, email or address. Each row's status moves: "Queued", "Searching: step n of 6 (...)", then a result. The tick boxes are disabled while it runs, and Stop shows |
-| 14.7 | When all three finish | Each row shows "Contact found", "Next best option", "Leads only", "Search incomplete", "Not searched" or "Not found", with View result. "Not found" appears only after a full search, never for a business stopped at a limit or blocked. The bar shows "About $0.xx for 3 businesses" and "Contacts found here are lost if you leave or reload this page." |
+| 14.7 | When all three finish | Each row shows "Contact found", "Next best option", "Leads only", "Search incomplete", "Not searched" or "Not found", with View result. "Not found" appears only after a full search, never for a business stopped at a limit or blocked. The bar shows "Contacts found here are lost if you leave or reload this page." and no run cost (removed on 2026-12-22); each result card still shows its own cost |
 | 14.8 | Open each result | The card for its kind: Contact found (person, email, label, source address and date, why), Next best option ("Your contact, ...: not found", then the route, its scope and what it is for), Not found (the reason). Leads, if any, are listed apart with "Lead, not verified". The source address is plain text, not a link. Copy email puts the address on the clipboard |
 | 14.9 | Reload the page | The browser asks before leaving. Cancel: everything is still there |
 | 14.10 | Tick 4 rows, Find contacts, confirm, and press Stop within a few seconds | Every row still running or queued shows "Couldn't search" with "You stopped the run before this business finished." (or "...was searched."); nothing else arrives later |
@@ -230,14 +236,14 @@ Runs like section 14, with the AI on too. Background: [README.md](README.md#exce
 | 15.5 | With the AI at its session limit (or the AI off) | At the limit the button is disabled; with the AI off it isn't shown. Find contacts still works |
 | 15.6 | Continue to export | "What's in the file" lists Contacts with its row count; "The contacts found are included on the Contacts sheet." is under Download Excel |
 | 15.7 | Download Excel and open it in Excel and in Google Sheets | Sheets in order: Shortlist, Criteria, Contacts, Intro drafts (if you kept a draft). Shortlist ends with Find contacts result, Contact status, Found contact, Found route type, Found email: filled for the searched rows (an inbox has its route type, for example General inbox), "Couldn't search" in Find contacts result for a failed or stopped row, empty for the rest |
-| 15.8 | Look at the Contacts sheet | Row 1 the synthetic note, row 2 blank, a bold frozen header on row 3: Rank, Record ID, Company, Kind, Route type, Value, Person, Role, Scope, Evidence label, Source URL, Source title, Source date, Target status, Pathway status, Why, Searches used, Pages read. One row per route and lead in rank order; a business with nothing found has one "Nothing found" row, and one that couldn't be searched one "Couldn't search" row with the reason in Why. Rank and the two counts are numbers; no cell is a formula |
+| 15.8 | Look at the Contacts sheet | A bold frozen header on row 1 (no synthetic note): Rank, Record ID, Company, Kind, Route type, Value, Person, Role, Scope, Evidence label, Source URL, Source title, Source date, Target status, Pathway status, Why, Searches used, Pages read. One row per route and lead in rank order; a business with nothing found has one "Nothing found" row, and one that couldn't be searched one "Couldn't search" row with the reason in Why. Rank and the two counts are numbers; no cell is a formula |
 | 15.9 | Back on Results, reload the page | No "leave this page" warning, and the bar no longer says "Contacts found here are lost..." |
 | 15.10 | Search one more business, then reload | The warning is back until you download again |
 | 15.11 | Take a screenshot of the Shortlist sheet's contact columns and of the Contacts sheet | For the PR |
 
 ## 16. Phase 3: real test with the consented contacts
 
-Runs on the `translator` preview only, with discovery on, by someone who has the test file (TR-69, [issue #148](https://github.com/JuntoHome/Junto-Community/issues/148)). The file holds 3 to 4 real people who agreed in writing to be researched, approved by Paul. It is not in git: only its hash is in `import/allowlist.ts`, so the file gate accepts it. Sections 14 and 15 prove the screen with made-up businesses that can't be found; this section is the only check against the real web. Background: [README.md](README.md#staging-test).
+Runs on the `translator` preview only, with discovery on, by someone who has the test file (TR-69, [issue #148](https://github.com/JuntoHome/Junto-Community/issues/148)). The file holds 3 to 4 real people who agreed in writing to be researched, approved by Paul. It is not in git, and its hash was taken out of `import/allowlist.ts` on 2026-12-22, so the file gate refuses it: run this section on a preview with `TRANSLATOR_FILE_GATE=off` ([README.md](README.md#file-gate)), with the project lead's approval, and switch the gate back on afterwards. Sections 14 and 15 prove the screen with made-up businesses that can't be found; this section is the only check against the real web. Background: [README.md](README.md#staging-test).
 
 **Rules for this section.**
 
@@ -248,7 +254,7 @@ Runs on the `translator` preview only, with discovery on, by someone who has the
 
 | # | Do | Expected |
 |---|---|---|
-| 16.1 | Upload the test file | It is accepted (not "Only the JCA synthetic demo workbook can be used..."). Preview shows one row per contact, none left out |
+| 16.1 | Upload the test file | The red "Test mode" note shows above the wizard; the file is accepted (not "Only the JCA demo workbooks can be used..."). Preview shows one row per contact, none left out |
 | 16.2 | Continue, choose a goal, add no must-haves, Confirm and rank | Every contact is on the shortlist |
 | 16.3 | Tick every row, Find contacts | The dialog names the six fields and the cost, and lists the businesses. It does not show "The demo file's businesses are made up..." |
 | 16.4 | Open DevTools, Network, then Find contacts in the dialog. Open the requests to `/api/translator/discover` | One request per contact, each body only `{"business":{...}}` with the six fields. Note the time each request took |

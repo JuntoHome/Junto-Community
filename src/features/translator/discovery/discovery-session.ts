@@ -81,7 +81,6 @@ export const DISCOVERY_TEXT = Object.freeze({
   stop: "Stop",
   clearTicks: "Clear ticks",
   /** "About $0.42 for 3 businesses" */
-  runCost: (amount: number, count: number) => `About ${usd(amount)} for ${businesses(count)}`,
   leaveWarning: "Contacts found here are lost if you leave or reload this page.",
 
   confirm: {
@@ -600,8 +599,6 @@ export type FindContactsBar = {
   running: boolean;
   /** Ticked rows that are shown: Clear ticks shows when there is one. */
   count: number;
-  /** "About $0.42 for 3 businesses", once the run has finished with results. */
-  summary: string | null;
   /** That results are lost on leaving the page, while there are any (`shouldWarnOnLeave()`). */
   leaveWarning: string | null;
 };
@@ -616,15 +613,8 @@ export function findContactsBar(state: DiscoveryState, shown: readonly ShownRow[
     reason,
     running,
     count,
-    summary: running ? null : runSummary(state),
     leaveWarning: shouldWarnOnLeave(state) ? DISCOVERY_TEXT.leaveWarning : null,
   };
-}
-
-/** "About $0.42 for 3 businesses": the latest run's results and their cost, or null when it has none. */
-export function runSummary(state: DiscoveryState): string | null {
-  const done = state.runOrder.filter((id) => state.runs[id]?.status === "done");
-  return done.length === 0 ? null : DISCOVERY_TEXT.runCost(spentUsd(state), done.length);
 }
 
 /** One business in the confirm box. `searchedBefore`: it has a result, which a new search replaces. */
