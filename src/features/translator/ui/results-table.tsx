@@ -118,7 +118,7 @@ function RowAction({
           "aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
           active
             ? "border-navy bg-navy text-white hover:bg-navy-deep"
-            : "border-sand bg-white text-navy hover:border-navy hover:bg-mist aria-disabled:hover:border-sand aria-disabled:hover:bg-white",
+            : "border-sand bg-white text-ink hover:border-navy hover:bg-mist aria-disabled:hover:border-sand aria-disabled:hover:bg-white",
           withText && "w-full px-3",
         )}
       >
@@ -129,7 +129,7 @@ function RowAction({
       {!withText && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute right-0 bottom-full z-10 mb-2 w-max max-w-56 rounded-md bg-navy-deep px-2 py-1 text-[13px] leading-snug font-semibold text-white opacity-0 shadow-sm transition-opacity group-focus-within/action:opacity-100 group-hover/action:opacity-100 motion-reduce:transition-none"
+          className="pointer-events-none absolute right-0 bottom-full z-10 mb-2 w-max max-w-56 rounded-md bg-ink px-2 py-1 text-[13px] leading-snug font-semibold text-white opacity-0 shadow-sm transition-opacity group-focus-within/action:opacity-100 group-hover/action:opacity-100 motion-reduce:transition-none"
         >
           {tooltip ?? label}
         </span>
@@ -228,7 +228,7 @@ function TickBox({
     <label
       className={cn(
         "inline-flex min-h-11 cursor-pointer items-center gap-2 has-disabled:cursor-not-allowed",
-        withText ? "text-[15px] font-semibold text-navy has-disabled:text-muted" : "min-w-11 justify-center",
+        withText ? "text-[15px] font-semibold text-ink has-disabled:text-muted" : "min-w-11 justify-center",
       )}
     >
       <input
@@ -409,9 +409,9 @@ export function ResultsTable({
                       <TickBox view={view} row={row} info={info} discovery={discovery} />
                     </td>
                   )}
-                  <td className={`${td} text-right text-lg font-semibold tracking-tight text-navy tabular-nums`}>{view.rank}</td>
+                  <td className={`${td} text-right text-lg font-semibold tracking-tight text-ink tabular-nums`}>{view.rank}</td>
                   <th scope="row" className={`${td} font-normal wrap-anywhere`}>
-                    <span className="block font-semibold text-navy">
+                    <span className="block font-semibold text-ink">
                       <Value value={view.company} />
                     </span>
                     <span className="mt-0.5 block text-[15px] text-muted">
@@ -514,7 +514,7 @@ export function ResultsTable({
                     <span>{TEXT.rank(view.rank)}</span>
                     {view.pinned && <PinnedBadge />}
                   </div>
-                  <h4 className="text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-navy">
+                  <h4 className="text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-ink">
                     <Value value={view.company} />
                   </h4>
                   <p className="text-[15px] wrap-anywhere text-muted">
@@ -523,7 +523,7 @@ export function ResultsTable({
                 </div>
                 <p className="flex w-16 shrink-0 flex-col items-end text-sm text-muted">
                   {TEXT.columns.score}
-                  <span className="text-2xl leading-tight font-semibold tracking-tight text-navy">{view.score}</span>
+                  <span className="text-2xl leading-tight font-semibold tracking-tight text-ink">{view.score}</span>
                   <ScoreBar score={view.score} className="mt-1 w-full" />
                 </p>
               </div>
@@ -543,7 +543,7 @@ export function ResultsTable({
               )}
               {info?.result && (
                 <details className="rounded-lg border border-sand">
-                  <summary className="cursor-pointer px-3 py-2.5 text-[15px] font-semibold text-navy">
+                  <summary className="cursor-pointer px-3 py-2.5 text-[15px] font-semibold text-ink">
                     {DISCOVERY_TEXT.viewResult}
                     <span className="sr-only"> {view.company ?? view.id}</span>
                   </summary>

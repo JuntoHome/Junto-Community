@@ -83,13 +83,13 @@ function Route({ route, badge, intro }: { route: RouteView; badge?: string; intr
                 {badge}
               </span>
             )}
-            <span className="rounded-full bg-mist px-2 py-0.5 text-navy">{route.type}</span>
+            <span className="rounded-full bg-mist px-2 py-0.5 text-ink">{route.type}</span>
             <span className="rounded-full border border-sand bg-white px-2 py-0.5 text-slate">{route.scope}</span>
             <span className="rounded-md border border-sand bg-ivory px-2 py-0.5 text-ink">{route.label}</span>
           </p>
           {route.recipient && <p className="text-[15px] font-semibold wrap-anywhere text-ink">{route.recipient}</p>}
           <p className="text-lg leading-snug wrap-anywhere">
-            <span id={valueId} className="font-semibold tracking-tight text-navy">
+            <span id={valueId} className="font-semibold tracking-tight text-ink">
               {route.value}
             </span>
           </p>
@@ -197,7 +197,7 @@ export function ResultCard({ company, view, intro }: { company: string; view: Re
       <span aria-hidden="true" className={cn("absolute inset-x-0 top-0 h-1", tone.accent)} />
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-sand/70 bg-panel px-4 pt-4 pb-3 sm:px-5">
         <div className="flex min-w-0 flex-col gap-1">
-          <h4 id={headingId} className="text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-navy">
+          <h4 id={headingId} className="text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-ink">
             {company}
           </h4>
           {view.person && (

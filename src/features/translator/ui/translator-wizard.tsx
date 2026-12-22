@@ -307,7 +307,7 @@ export function TranslatorWizard({
   const step = STEPS.find((s) => s.id === current) ?? STEPS[0];
 
   return (
-    <div className="flex flex-col gap-6 md:gap-7">
+    <div className="flex flex-col gap-6 md:gap-8">
       <StepIndicator
         current={current}
         done={done}
@@ -318,11 +318,7 @@ export function TranslatorWizard({
       <section aria-labelledby="translator-step-title">
         {step.id === "upload" ? (
           // The Upload step opens like an assistant's welcome: a large centred heading and one line.
-          <div className="relative isolate flex flex-col items-center pt-2 text-center md:pt-6">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-16 left-1/2 -z-10 h-72 w-full max-w-3xl -translate-x-1/2 bg-[radial-gradient(closest-side,rgb(233_162_59/0.2),rgb(233_162_59/0.06)_55%,transparent)]"
-            />
+          <div className="flex flex-col items-center pt-2 text-center md:pt-6">
             {/* Once a workbook is loaded there is something to clear. Only results need a confirm. */}
             {workbook && (
               <div className="mb-3 flex w-full justify-end">
@@ -333,11 +329,11 @@ export function TranslatorWizard({
               id="translator-step-title"
               ref={headingRef}
               tabIndex={-1}
-              className="max-w-3xl text-[32px] leading-[1.1] font-semibold tracking-tight text-balance text-navy focus:outline-none md:text-5xl"
+              className="max-w-3xl text-[30px] leading-[1.1] font-semibold tracking-tight text-balance text-ink focus:outline-none md:text-[44px]"
             >
               {step.heading}
             </h2>
-            <p className="mt-4 max-w-2xl text-base text-pretty text-muted md:text-lg">
+            <p className="mt-4 max-w-2xl text-base leading-relaxed text-pretty text-muted md:text-[17px]">
               {aiAvailable ? UPLOAD_HERO.description.ai : UPLOAD_HERO.description.off}
             </p>
           </div>
@@ -348,14 +344,14 @@ export function TranslatorWizard({
                 id="translator-step-title"
                 ref={headingRef}
                 tabIndex={-1}
-                className="text-2xl leading-tight font-semibold tracking-tight text-navy focus:outline-none md:text-[30px]"
+                className="text-2xl leading-tight font-semibold tracking-tight text-ink focus:outline-none md:text-[28px]"
               >
                 {step.heading}
               </h2>
               {/* Once a workbook is loaded there is something to clear. Only results need a confirm. */}
               {workbook && <StartOver confirm={results !== null} onStartOver={onStartOver} />}
             </div>
-            {step.description && <p className="mt-2 max-w-180 text-base text-muted">{step.description}</p>}
+            {step.description && <p className="mt-1.5 max-w-180 text-[15px] leading-relaxed text-muted">{step.description}</p>}
           </>
         )}
         {/* Each step has cards of its own. The Criteria step's description is its first line. */}

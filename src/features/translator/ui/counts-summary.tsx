@@ -27,7 +27,7 @@ export function CountsSummary({ counts }: { counts: Counts }) {
 
   return (
     <section aria-labelledby={HEADING_ID} className="flex flex-col gap-3 text-base">
-      <h3 id={HEADING_ID} className="text-xl font-semibold tracking-tight text-navy">
+      <h3 id={HEADING_ID} className="text-xl font-semibold tracking-tight text-ink">
         {TEXT.heading}
       </h3>
       <ol className="flex flex-col divide-y divide-sand rounded-xl border border-sand">
@@ -42,7 +42,7 @@ export function CountsSummary({ counts }: { counts: Counts }) {
       </ol>
       {counts.byCriterion.length > 0 && (
         <details>
-          <summary className="cursor-pointer py-2.5 font-semibold text-navy">{TEXT.whyHeading}</summary>
+          <summary className="cursor-pointer py-2.5 font-semibold text-ink">{TEXT.whyHeading}</summary>
           <ul className="mt-1 flex flex-col gap-1 text-muted">
             {counts.byCriterion.map((count) => (
               <li key={`${count.stage}-${count.index}`}>{describeCriterionCount(count)}</li>

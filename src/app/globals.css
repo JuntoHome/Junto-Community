@@ -50,16 +50,10 @@
   /* The Translator's cards: a hairline lift plus a soft, low shadow */
   --shadow-soft: 0 1px 2px rgb(20 43 79 / 0.05), 0 10px 28px -14px rgb(20 43 79 / 0.2);
 
-  /* The search assistant: its eyes blink now and then; the dots hop while it thinks; its new
-     message slides in. Used with `motion-safe:` so reduced motion turns them off. */
-  --animate-blink: blink 4.5s ease-in-out infinite;
+  /* The search assistant: the dots hop while it thinks; its new message slides in. Used with
+     `motion-safe:` so reduced motion turns them off. */
   --animate-hop: hop 1.1s ease-in-out infinite;
   --animate-rise: rise 0.28s ease-out both;
-
-  @keyframes blink {
-    0%, 92%, 100% { transform: scaleY(1); }
-    95% { transform: scaleY(0.1); }
-  }
 
   @keyframes hop {
     0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
@@ -94,6 +88,62 @@
   --color-sage: #ddefe4;
   --color-sage-border: #b9dcc7;
   --color-sage-text: #23633f;
+}
+
+/* The Translator's design system: a slate and blue SaaS palette, Inter, 10 to 12px corners and
+   light shadows. It remaps the tokens above inside the Translator only, so its components keep
+   their utilities (`bg-navy` is the primary blue there, `bg-ivory` a light slate) and the rest of
+   the admin, sidebar included, keeps its own colors.
+   Roles: navy = primary (#2563eb), ink = main text, muted = secondary text, sand = borders,
+   gold = highlights (blue), peach = notices (amber), green = success (#15803d, readable as text). */
+.translator-theme {
+  --color-navy: #2563eb;
+  --color-navy-deep: #1d4ed8;
+  --color-navy-soft: #3b82f6;
+  --color-ink: #0f172a;
+  --color-slate: #475569;
+  --color-muted: #64748b;
+  --color-subtle: #64748b;
+  --color-sand: #e2e8f0;
+  --color-field: #cbd5e1;
+  --color-fog: #cbd5e1;
+  --color-ivory: #f8fafc;
+  --color-panel: #f8fafc;
+  --color-parchment: #f1f5f9;
+  --color-parchment-text: #475569;
+  --color-mist: #eff6ff;
+  --color-green: #15803d;
+  --color-green-dark: #166534;
+  --color-sage: #dcfce7;
+  --color-sage-border: #86efac;
+  --color-sage-text: #15803d;
+  --color-gold: #2563eb;
+  --color-gold-glow: #60a5fa;
+  --color-gold-light: #dbeafe;
+  --color-gold-text: #b45309;
+  --color-on-gold: #1e3a8a;
+  --color-peach: #fef3c7;
+  --color-peach-soft: #fffbeb;
+  --color-peach-border: #fde68a;
+  --color-peach-text: #92400e;
+
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 0.75rem;
+  --radius-3xl: 0.75rem;
+
+  --shadow-soft: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.06);
+  --shadow-card: 0 12px 32px -8px rgb(15 23 42 / 0.14), 0 2px 6px rgb(15 23 42 / 0.05);
+
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  font-feature-settings: "cv11", "ss01";
+}
+
+/* The main content behind the Translator is a very light slate, not the admin's ivory. */
+.admin-theme:has(.translator-theme) {
+  background-color: #f8fafc;
 }
 
 @layer base {

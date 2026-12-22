@@ -100,11 +100,11 @@ export function IntroPanel({
       aria-labelledby={ids.title}
       aria-modal="true"
       onClose={onClose}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl border border-sand bg-white p-0 text-ink shadow-xl backdrop:bg-navy-deep/60"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl border border-sand bg-white p-0 text-ink shadow-xl backdrop:bg-ink/50"
     >
       <div className="flex flex-col gap-5 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-4">
-          <h2 id={ids.title} className="text-2xl font-semibold tracking-tight wrap-break-word text-navy">
+          <h2 id={ids.title} className="text-2xl font-semibold tracking-tight wrap-break-word text-ink">
             {TEXT.title(intro.company)}
           </h2>
           <button
@@ -116,10 +116,10 @@ export function IntroPanel({
           </button>
         </div>
 
-        {addressedTo && <p className="text-base font-semibold wrap-break-word text-navy">{addressedTo}</p>}
+        {addressedTo && <p className="text-base font-semibold wrap-break-word text-ink">{addressedTo}</p>}
 
         <section className="flex flex-col gap-3 rounded-lg border border-sand bg-ivory p-4">
-          <p className="font-semibold text-navy">{TEXT.whatIsSent}</p>
+          <p className="font-semibold text-ink">{TEXT.whatIsSent}</p>
           {/* One column on phones, so a value has the full width and doesn't break mid-word. */}
           <dl className="grid gap-x-6 gap-y-0.5 text-base sm:grid-cols-[auto_1fr] sm:gap-y-1.5">
             {FIELD_ORDER.map((field) => (
@@ -134,7 +134,7 @@ export function IntroPanel({
         </section>
 
         <div className="flex flex-col gap-2">
-          <label htmlFor={ids.note} className="font-semibold text-navy">
+          <label htmlFor={ids.note} className="font-semibold text-ink">
             {TEXT.noteLabel}
           </label>
           <textarea
@@ -165,7 +165,7 @@ export function IntroPanel({
           </button>
         </div>
         {/* Always rendered, so the count and the limit message are announced when they appear. */}
-        <p role="status" className={aiNotice ? "text-base font-semibold text-navy" : "sr-only"}>
+        <p role="status" className={aiNotice ? "text-base font-semibold text-ink" : "sr-only"}>
           {aiNotice}
         </p>
 
@@ -180,7 +180,7 @@ export function IntroPanel({
 
         {draft && (
           <div className="flex flex-col gap-2">
-            <label htmlFor={ids.draft} className="font-semibold text-navy">
+            <label htmlFor={ids.draft} className="font-semibold text-ink">
               {TEXT.draftLabel}
             </label>
             <p id={ids.fill} className="text-base text-ink">

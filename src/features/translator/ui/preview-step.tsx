@@ -70,7 +70,7 @@ function Collapsible({ collapse, summary, children }: { collapse: boolean; summa
   if (!collapse) return children;
   return (
     <details>
-      <summary className="cursor-pointer py-2.5 font-semibold text-navy">{summary}</summary>
+      <summary className="cursor-pointer py-2.5 font-semibold text-ink">{summary}</summary>
       <div className="mt-2">{children}</div>
     </details>
   );
@@ -99,7 +99,7 @@ const td = "px-3 py-2.5 align-top text-[15px] sm:px-4";
 
 function SectionHeading({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <h3 id={id} className="text-xl font-semibold tracking-tight text-navy">
+    <h3 id={id} className="text-xl font-semibold tracking-tight text-ink">
       {children}
     </h3>
   );
@@ -161,7 +161,7 @@ export function PreviewStep({
               {issues.length === 0 ? <Icon name="check" size={20} /> : "!"}
             </span>
             <p className="min-w-0">
-              <span className="block font-semibold text-navy">{TEXT.ready(summary.uniqueRecords)}</span>
+              <span className="block font-semibold text-ink">{TEXT.ready(summary.uniqueRecords)}</span>
               <span className="text-muted">{issues.length === 0 ? TEXT.noIssues : TEXT.withIssues(issues.length)}</span>
             </p>
           </div>
@@ -238,7 +238,7 @@ export function PreviewStep({
                   const statusColor = row.status === MAPPING_STATUS.found ? "text-green" : "font-semibold text-parchment-text";
                   return (
                     <tr key={row.field}>
-                      <td className={`${td} font-semibold text-navy`}>{row.fieldLabel}</td>
+                      <td className={`${td} font-semibold text-ink`}>{row.fieldLabel}</td>
                       <td className={`${td} wrap-break-word text-ink`}>
                         {row.source}
                         <span className={`mt-0.5 block sm:hidden ${statusColor}`}>
