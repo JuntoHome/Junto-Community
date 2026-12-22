@@ -43,13 +43,4 @@ export const ALLOWED_WORKBOOKS: readonly AllowedWorkbook[] = [
     layout: "reference-solutions",
     note: "100 fictional rows in the real 396-column Reference Solutions layout, built by scripts/translator/make-rs-fixture.ts (TR-35). Also served as the Reference Solutions sample from public/translator/.",
   },
-  // LOCAL ONLY, NEVER COMMIT. Jeel's OK (option 2) on 2026-12-19, for one day of local testing of
-  // Find contacts on the real web. Rows 2 to 8 hold seven real public businesses, no real people.
-  // Remove by 2026-12-20. Two guard tests fail while it is here (file-gate and phase3-safety privacy).
-  {
-    sha256: "5eccf5b9e8a1d2dd0ef1db7c0efc13942851b612e9880cba39968f003e2fa340",
-    fileName: "JCA_Synthetic_RS_Layout_real.xlsx",
-    layout: "reference-solutions",
-    note: "LOCAL ONLY, never commit: the RS sample with rows 2 to 8 changed to seven real public businesses and most other rows emptied, contact names demo or empty.",
-  },
 ];

@@ -64,6 +64,7 @@ export function TranslatorWizard({
   aiEnabled,
   discoveryEnabled,
   simulateAiFailure,
+  fileGateEnabled,
   initialFiles,
   focusOnMount,
   onStartOver,
@@ -76,6 +77,8 @@ export function TranslatorWizard({
   discoveryEnabled: boolean;
   /** TR-50 test mode (`?aiFail=1` where allowed): every chat message fails, without calling the route. */
   simulateAiFailure: boolean;
+  /** The file gate's hash check runs (`fileGateEnabled()` on the server page). Off: any workbook is accepted. */
+  fileGateEnabled: boolean;
   /** Files chosen in the previous session, loaded as soon as this one starts. */
   initialFiles: readonly File[] | null;
   /** After Start over: move focus to the Upload heading on mount. */
@@ -184,7 +187,7 @@ export function TranslatorWizard({
     // Cleared first so the same message is announced again if the next file has the same problem.
     setFileError(null);
     const isCurrent = () => thisAttempt === attempt.current;
-    const loaded = await loadWorkbook(input, isCurrent);
+    const loaded = await loadWorkbook(input, isCurrent, { fileGate: fileGateEnabled });
     // Logged even if a newer choice has started, as an unexpected failure is worth knowing about.
     if (loaded && !loaded.ok && loaded.log) logTranslatorError(loaded.log);
     if (!loaded || !isCurrent()) return;
@@ -192,7 +195,7 @@ export function TranslatorWizard({
       setFileError(loaded.message);
       return;
     }
-    const { file, buffer, entry, parsed } = loaded.workbook;
+    const { file, buffer, sha256, entry, parsed } = loaded.workbook;
     // Values are cleaned for matching here; the originals stay on each row for display and export.
     const normalized = normalizeWorkbook(parsed);
     // Then rows with problems are flagged; duplicate Record IDs are left out of `kept`.
@@ -202,7 +205,7 @@ export function TranslatorWizard({
     const issues = [...validation.issues, ...duplicateIssues].sort(compareIssues);
     // `buffer` is kept read-only: only the gate and the parser above ever read it (TR-27).
     // The session is new (a second workbook starts a new one), so later steps have nothing to reset.
-    setWorkbook({ file, buffer, entry, parsed: normalized, validation, records, duplicateCount, issues });
+    setWorkbook({ file, buffer, sha256, entry, parsed: normalized, validation, records, duplicateCount, issues });
     setDone(new Set<StepId>(["upload"]));
     focusHeading.current = true;
     setCurrent("preview");
@@ -256,7 +259,7 @@ export function TranslatorWizard({
         fileName: workbook.file.name,
         layout: workbook.parsed.layout.label,
         sheetName: workbook.parsed.sheetName,
-        sha256: workbook.entry.sha256,
+        sha256: workbook.sha256,
       },
     [workbook],
   );

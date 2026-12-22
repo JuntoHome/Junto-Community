@@ -27,16 +27,19 @@ type Session = { key: number; files: readonly File[] | null; cleared: boolean };
  * `aiEnabled` comes from the server page and is passed to every new wizard, so Start over
  * resets a session that turned the AI off (TR-50) to the server's value. `simulateAiFailure` is
  * the TR-50 test mode, and `discoveryEnabled` whether Find contacts may run (TR-66), both also
- * decided on the server.
+ * decided on the server. `fileGateEnabled` is false when `TRANSLATOR_FILE_GATE=off`: then any
+ * workbook is accepted, not only the allowlisted ones.
  */
 export function TranslatorSession({
   aiEnabled,
   discoveryEnabled = false,
   simulateAiFailure = false,
+  fileGateEnabled = true,
 }: {
   aiEnabled: boolean;
   discoveryEnabled?: boolean;
   simulateAiFailure?: boolean;
+  fileGateEnabled?: boolean;
 }) {
   const [session, setSession] = useState<Session>({ key: 0, files: null, cleared: false });
   const [announcement, setAnnouncement] = useState("");
@@ -66,6 +69,7 @@ export function TranslatorSession({
         aiEnabled={aiEnabled}
         discoveryEnabled={discoveryEnabled}
         simulateAiFailure={simulateAiFailure}
+        fileGateEnabled={fileGateEnabled}
         initialFiles={session.files}
         focusOnMount={session.cleared}
         onStartOver={startOver}

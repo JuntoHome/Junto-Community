@@ -34,7 +34,11 @@ async function sampleWithOneCellChanged(): Promise<ArrayBuffer> {
 describe("checkAllowlist (file gate)", () => {
   it("accepts the synthetic sample", async () => {
     const result = await checkAllowlist(readSample());
-    expect(result).toMatchObject({ ok: true, entry: { fileName: "JCA_Synthetic_Contacts.xlsx", layout: "synthetic" } });
+    expect(result).toMatchObject({
+      ok: true,
+      sha256: SAMPLE_SHA256,
+      entry: { fileName: "JCA_Synthetic_Contacts.xlsx", layout: "synthetic" },
+    });
   });
 
   it("accepts the Load sample copy in public/, which must be byte-identical", async () => {
@@ -63,6 +67,28 @@ describe("checkAllowlist (file gate)", () => {
       entry: { fileName: "JCA_Synthetic_RS_Layout.xlsx", layout: "reference-solutions" },
     });
     expect(await sha256Hex(toArrayBuffer(readFileSync(PUBLIC_RS_SAMPLE_PATH)))).toBe(RS_SAMPLE_SHA256);
+  });
+
+  it("with the gate off, accepts a file that isn't listed, with its hash and no entry", async () => {
+    const changed = await sampleWithOneCellChanged();
+    const result = await checkAllowlist(changed, { enforce: false });
+    expect(result).toEqual({ ok: true, sha256: await sha256Hex(changed), entry: null });
+  });
+
+  it("with the gate off, still names the entry of a listed file", async () => {
+    const result = await checkAllowlist(readSample(), { enforce: false });
+    expect(result).toMatchObject({ ok: true, sha256: SAMPLE_SHA256, entry: { fileName: "JCA_Synthetic_Contacts.xlsx" } });
+  });
+
+  it("with the gate off, still refuses when the hash can't be computed (no secure context)", async () => {
+    const subtle = globalThis.crypto.subtle;
+    Object.defineProperty(globalThis.crypto, "subtle", { value: undefined, configurable: true });
+    try {
+      const result = await checkAllowlist(readSample(), { enforce: false });
+      expect(result).toEqual({ ok: false, code: "insecureContext", message: FILE_GATE_MESSAGES.insecureContext });
+    } finally {
+      Object.defineProperty(globalThis.crypto, "subtle", { value: subtle, configurable: true });
+    }
   });
 
   it("allowlists exactly the expected workbooks, so no test fixture can be added unnoticed", () => {
