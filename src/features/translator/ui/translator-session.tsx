@@ -10,7 +10,7 @@ const CLEARED = "Everything was cleared.";
 /**
  * One Translator session (TR-28). `key` remounts the wizard, which throws away every piece of
  * its state at once: the file and its bytes, the parsed rows, the criteria, both briefs, the
- * pins and omits, the results and the export status. Nothing is cleared by hand, so state added
+ * omits, the results and the export status. Nothing is cleared by hand, so state added
  * later is cleared too. `files` is what the user chose, to load straight into the new session.
  * `cleared` is true after Start over, so the new session moves focus to the Upload heading.
  */

@@ -6,9 +6,10 @@ import { cn } from "@/lib/cn";
 import { INTRO_PANEL_TEXT, type PickedIntro } from "../ai";
 import { DISCOVERY_TEXT, type IntroContact, type RowDiscovery } from "../discovery";
 import type { ShortlistRow } from "../ranking";
+import { type ContactText, contactText, isLongContact } from "./contact-text";
 import { DiscoveryStatus } from "./discovery/discovery-status";
 import { ResultCard, type UseForIntro } from "./discovery/result-card";
-import { PinnedBadge, Reasons, type RowView, rowView, ScoreBar, Value } from "./row-view";
+import { Reasons, type RowView, rowView, ScoreBar, Value } from "./row-view";
 
 // Every string the results table shows. Plain language, no em-dashes.
 const TEXT = {
@@ -17,23 +18,26 @@ const TEXT = {
     select: DISCOVERY_TEXT.tickColumn,
     rank: "Rank",
     company: "Company",
-    person: "Person",
+    contact: "Contact",
     score: "Score",
     why: "Why",
     actions: "Actions",
   },
   /** "Rank 1" on a card. */
   rank: (rank: number) => `Rank ${rank}`,
-  pin: "Pin",
-  unpin: "Unpin",
   omit: "Omit",
+  noContact: "No contact in your file",
+  noName: "Name unknown",
+  noTitle: "Title unknown",
+  showMore: "Show more",
+  showLess: "Show less",
+  aboutContact: (company: string) => `about the contact at ${company}`,
 } as const;
 
-/** The pin and omit buttons' handlers and refs, from the Results step. */
+/** The Omit buttons' handlers and refs, from the Results step. */
 export type RowControls = {
-  /** Registers a Pin or Omit button, so the Results step can move focus to it. */
-  buttonRef: (view: ResultsView, action: "pin" | "omit", recordId: string) => (element: HTMLButtonElement | null) => void;
-  onPin: (view: ResultsView, row: ShortlistRow, index: number) => void;
+  /** Registers an Omit button, so the Results step can move focus to it. */
+  buttonRef: (view: ResultsView, action: "omit", recordId: string) => (element: HTMLButtonElement | null) => void;
   onOmit: (view: ResultsView, row: ShortlistRow, index: number) => void;
 };
 
@@ -75,7 +79,7 @@ function introForCard(intro: IntroControls | undefined, row: ShortlistRow): UseF
 }
 
 /**
- * One row action (Pin, Omit, Draft intro). In the table it is a 44px icon button whose name is in
+ * One row action (Omit, Draft intro). In the table it is a 44px icon button whose name is in
  * screen reader text and shows as a tooltip on hover and focus; on a card the words show beside the
  * icon, since a touch screen has no hover. `blockedBy` makes it `aria-disabled` (still focusable, so
  * the tooltip and the reason can be reached) and describes it by that element.
@@ -86,7 +90,6 @@ function RowAction({
   recordId,
   onClick,
   buttonRef,
-  active = false,
   blockedBy,
   tooltip,
   withText,
@@ -96,8 +99,6 @@ function RowAction({
   recordId: string;
   onClick: (opener: HTMLButtonElement) => void;
   buttonRef?: (element: HTMLButtonElement | null) => void;
-  /** Pinned: filled navy, so a pinned row's button stands out. */
-  active?: boolean;
   blockedBy?: string;
   /** The tooltip's text when it isn't `label` (the reason a button is blocked). */
   tooltip?: string;
@@ -116,9 +117,7 @@ function RowAction({
         className={cn(
           "inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-lg border text-[15px] font-semibold transition-colors",
           "aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
-          active
-            ? "border-navy bg-navy text-white hover:bg-navy-deep"
-            : "border-sand bg-white text-ink hover:border-navy hover:bg-mist aria-disabled:hover:border-sand aria-disabled:hover:bg-white",
+          "border-sand bg-white text-ink hover:border-navy hover:bg-mist aria-disabled:hover:border-sand aria-disabled:hover:bg-white",
           withText && "w-full px-3",
         )}
       >
@@ -139,7 +138,7 @@ function RowAction({
 }
 
 /**
- * Pin (or Unpin), Omit and, with the AI on, Draft intro, for one row in the table or on a card.
+ * Omit and, with the AI on, Draft intro, for one row in the table or on a card.
  * Draft intro is blocked when the row has no company name (the reason, screen reader text in the
  * table and visible on a card) or the session's AI limit is reached (the Results step's message).
  */
@@ -164,16 +163,7 @@ function RowActions({
   const picked = view.intro;
   return (
     <>
-      <div className={withText ? cn("grid gap-2", intro ? "grid-cols-3" : "grid-cols-2") : "flex flex-wrap justify-end gap-2"}>
-        <RowAction
-          icon="pushpin"
-          label={view.pinned ? TEXT.unpin : TEXT.pin}
-          recordId={view.id}
-          active={view.pinned}
-          buttonRef={controls.buttonRef(rendering, "pin", view.id)}
-          onClick={() => controls.onPin(rendering, row, index)}
-          withText={withText}
-        />
+      <div className={withText ? cn("grid gap-2", intro ? "grid-cols-2" : "grid-cols-1") : "flex flex-wrap justify-end gap-2"}>
         <RowAction
           icon="close"
           label={TEXT.omit}
@@ -265,61 +255,74 @@ function RetryButton({ label, company, onRetry }: { label: string; company: stri
   );
 }
 
-/** A link-like button under a row's status that shows or hides its result card. */
+/** A link-like button beside a row's status that shows or hides its result card. */
 const resultToggle =
-  "inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg px-2 -ml-2 text-[15px] font-semibold text-navy underline-offset-2 transition-colors hover:bg-mist hover:underline max-md:min-h-11";
+  "inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg px-2 -ml-2 text-[15px] font-semibold text-navy underline-offset-2 transition-colors hover:bg-mist hover:underline max-md:min-h-11";
+
+/**
+ * A row's contact: the name, then the role and anything else the file says (`contactText()`). Long
+ * text is cut to one line so rows stay even, with Show more to read it all.
+ */
+function Contact({ view }: { view: RowView }) {
+  const [open, setOpen] = useState(false);
+  const text: ContactText = contactText(view.name, view.title);
+  const long = isLongContact(text);
+  const line = cn("text-[15px] leading-6 wrap-anywhere", long && !open ? "line-clamp-1" : "block");
+  if (text.name === null && text.detail === null) return <span className="block text-[15px] leading-6 text-subtle italic">{TEXT.noContact}</span>;
+  return (
+    <span className="block min-w-0">
+      <span className={cn(line, text.name === null ? "text-subtle italic" : "font-semibold text-ink")}>{text.name ?? TEXT.noName}</span>
+      <span className={cn(line, text.detail === null ? "text-subtle italic" : "text-muted")}>{text.detail ?? TEXT.noTitle}</span>
+      {long && (
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cn(resultToggle, "text-sm md:min-h-7")}>
+          {open ? TEXT.showLess : TEXT.showMore}
+          <span className="sr-only"> {TEXT.aboutContact(view.company ?? view.id)}</span>
+        </button>
+      )}
+    </span>
+  );
+}
 
 /**
  * The table's columns, in order, with their widths for the fixed table layout (TR-36). The fixed
  * layout makes the table keep to its box: one long value wraps instead of widening it. Company
- * holds the location too, and Person the name and title. Below 1280px there is no Person column: the person is in the Company cell. Why has no
- * width, so it gets the rest: the most of any column.
+ * holds the location too, and Contact the name, the role and the Find contacts status. Below 1440px
+ * there is no Contact column: the contact is in the Company cell. Why has no width, so it gets the
+ * rest. Actions holds two 44px icon buttons, side by side from
+ * 1280px and stacked below that, which leaves Why the room.
  *
- * The table's `min-w-168` (672px) keeps Why at least 160px wide without Person. The box is wider
- * than that from 768px up, so the table fits without sideways scrolling.
+ * The table's `min-w` keeps Why at least 160px wide without Contact. The box is wider than that from
+ * 768px up, so the table fits without sideways scrolling.
  */
-/** A column only from 1280px up. */
-const WIDE_ONLY = "max-xl:hidden";
+/** Only from 1440px up: below that a Contact column would leave Why so narrow that every reason wraps. */
+const WIDE_ONLY = "max-[90rem]:hidden";
+/** Only below 1440px: the contact inside the Company cell. */
+const NARROW_ONLY = "min-[90rem]:hidden";
 
 const TABLE_COLUMNS = [
   { key: "rank", width: "w-16" },
-  { key: "company", width: "w-42 3xl:w-60" },
-  { key: "person", width: "w-36 3xl:w-44" },
-  { key: "score", width: "w-18" },
+  { key: "company", width: "w-52 xl:w-64 min-[90rem]:w-56 2xl:w-64 3xl:w-80" },
+  { key: "contact", width: "w-56 2xl:w-72 3xl:w-80" },
+  { key: "score", width: "w-20" },
   { key: "why", width: "" },
-  { key: "actions", width: "w-44" },
+  { key: "actions", width: "w-17 xl:w-31" },
 ] as const satisfies readonly { key: keyof typeof TEXT.columns; width: string }[];
 
-/**
- * With Find contacts on (TR-66): the tick box column first, 44px, and Company and Person 16px
- * narrower each, so Why keeps at least 160px at 1280px (174px; 320px at 1440px).
- *
- * From 1696px up (`3xl`, globals.css) the box is at its widest (about 1240px), enough to give
- * Company and Person more room: names stay on one line, so rows are shorter. Below that, Why
- * needs the room more. Actions holds three 44px icon buttons in one row at every width.
- */
-const COLUMNS_WITH_TICKS = [
-  { key: "select", width: "w-11" },
-  { key: "rank", width: "w-16" },
-  { key: "company", width: "w-38 3xl:w-56" },
-  { key: "person", width: "w-32 3xl:w-40" },
-  { key: "score", width: "w-18" },
-  { key: "why", width: "" },
-  { key: "actions", width: "w-44" },
-] as const satisfies readonly { key: keyof typeof TEXT.columns; width: string }[];
+/** With Find contacts on (TR-66): the tick box column first, 48px. */
+const COLUMNS_WITH_TICKS = [{ key: "select", width: "w-12" }, ...TABLE_COLUMNS] as const;
 
 /** Numbers (Rank, Score) are right-aligned, and so are the row buttons; text is left-aligned. */
 const RIGHT_ALIGNED: ReadonlySet<string> = new Set(["rank", "score", "actions"]);
 
 const th = "px-3 py-2.5 text-[13px] font-bold tracking-[0.08em] text-muted uppercase";
-const td = "px-3 py-2.5 align-top";
+const td = "px-3 py-3 align-top";
 
 /**
  * The shortlist (TR-22): a table from `md` up and stacked cards below it, both built from the
  * same `rowView()`, so they always show the same data. Both are rendered; CSS hides one, and a
  * hidden one (`display: none`) is left out of the accessibility tree.
  *
- * Each row has Pin (or Unpin) and Omit. With the AI on (`intro` given), each row also has Draft
+ * Each row has Omit. With the AI on (`intro` given), each row also has Draft
  * intro (TR-49): in the table's Actions column and on each card. Contact, Missing and the row's
  * place in the file are in the Excel export only (the Details button was removed on 2026-12-22). Values are plain text: no `mailto:` or web links, so nothing from
  * the spreadsheet becomes a link. Reasons are shown exactly as ranking wrote them.
@@ -333,7 +336,7 @@ export function ResultsTable({
 }: {
   /** The rows to show: one page of the shortlist. */
   rows: readonly ShortlistRow[];
-  /** Where `rows` starts in the whole shortlist, so Pin and Omit report the row's real place. */
+  /** Where `rows` starts in the whole shortlist, so Omit reports the row's real place. */
   firstIndex?: number;
   controls: RowControls;
   /** Draft intro (TR-49). Left out when the AI is off, so no button is shown. */
@@ -370,15 +373,15 @@ export function ResultsTable({
         role="region"
         aria-labelledby={captionId}
         tabIndex={0}
-        className="relative hidden overflow-x-auto rounded-2xl border border-sand bg-white [contain:inline-size] md:block"
+        className="relative hidden overflow-x-auto rounded-2xl border border-sand bg-white shadow-soft [contain:inline-size] md:block"
       >
-        <table className={cn("w-full table-fixed text-left text-base", discovery ? "min-w-176" : "min-w-168")}>
+        <table className={cn("w-full table-fixed text-left text-base", discovery ? "min-w-170" : "min-w-160")}>
           <caption id={captionId} className="sr-only">
             {TEXT.caption}
           </caption>
           <colgroup>
             {columns.map((column) => (
-              <col key={column.key} className={cn(column.width, column.key === "person" && WIDE_ONLY)} />
+              <col key={column.key} className={cn(column.width, column.key === "contact" && WIDE_ONLY)} />
             ))}
           </colgroup>
           <thead className="border-b border-sand bg-ivory">
@@ -387,9 +390,12 @@ export function ResultsTable({
                 <th
                   key={column.key}
                   scope="col"
-                  className={cn(th, column.key === "person" && WIDE_ONLY, RIGHT_ALIGNED.has(column.key) && "text-right")}
+                  className={cn(th, column.key === "contact" && WIDE_ONLY, RIGHT_ALIGNED.has(column.key) && "text-right")}
                 >
-                  {column.key === "select" ? <span className="sr-only">{TEXT.columns.select}</span> : TEXT.columns[column.key]}
+                  {column.key === "select" ? <span className="sr-only">{TEXT.columns.select}</span> : (
+                    // Too narrow for its heading while the buttons are stacked: screen readers still hear it.
+                    <span className={column.key === "actions" ? "max-xl:sr-only" : undefined}>{TEXT.columns[column.key]}</span>
+                  )}
                 </th>
               ))}
             </tr>
@@ -399,80 +405,66 @@ export function ResultsTable({
             const resultId = `${idPrefix}-result-${index}`;
             const info = found?.[index];
             const resultOpen = openResults.has(view.id);
+            const contact = (
+              <>
+                <Contact view={view} />
+                {info?.status && (
+                  <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                    <DiscoveryStatus status={info.status} />
+                    {info.retry && discovery && !discovery.locked && (
+                      <RetryButton label={info.retry} company={view.company ?? view.id} onRetry={() => discovery.onRetry(row)} />
+                    )}
+                    {info.result && (
+                      <button
+                        type="button"
+                        onClick={() => flip(setOpenResults, view.id)}
+                        aria-expanded={resultOpen}
+                        aria-controls={resultId}
+                        className={resultToggle}
+                      >
+                        {resultOpen ? DISCOVERY_TEXT.hideResult : DISCOVERY_TEXT.viewResult}
+                        <span className="sr-only"> {view.company ?? view.id}</span>
+                        <Icon
+                          name="chevronDown"
+                          size={16}
+                          className={cn("shrink-0 transition-transform motion-reduce:transition-none", resultOpen && "rotate-180")}
+                        />
+                      </button>
+                    )}
+                  </span>
+                )}
+              </>
+            );
             return (
               // One tbody per record, so a row and its result stay together.
               <tbody key={view.id} className="border-b border-sand last:border-b-0">
                 {/* A row ticked for Find contacts is highlighted, so the selection is easy to see. */}
-                <tr className={cn("transition-colors", info?.ticked ? "bg-mist" : "hover:bg-panel")}>
+                <tr className={cn("transition-colors", info?.ticked ? "bg-mist" : "hover:bg-mist/50")}>
                   {discovery && info && (
-                    <td className="py-1.5 pl-1 align-top">
+                    <td className="pt-0.5 pl-1 align-top">
                       <TickBox view={view} row={row} info={info} discovery={discovery} />
                     </td>
                   )}
-                  <td className={`${td} text-right text-lg font-semibold tracking-tight text-ink tabular-nums`}>{view.rank}</td>
+                  <td className={`${td} text-right text-base font-semibold text-muted tabular-nums`}>{view.rank}</td>
                   <th scope="row" className={`${td} font-normal wrap-anywhere`}>
                     <span className="block font-semibold text-ink">
                       <Value value={view.company} />
                     </span>
-                    <span className="mt-0.5 block text-[15px] text-muted">
+                    <span className="block text-[15px] text-muted">
                       <Value value={view.location} />
                     </span>
-                    <span className="mt-1 block text-[15px] xl:hidden">
-                      <span className="block text-ink">
-                        <Value value={view.name} />
-                      </span>
-                      <span className="block text-muted">
-                        <Value value={view.title} />
-                      </span>
-                    </span>
-                    {view.pinned && (
-                      <span className="mt-1.5 block">
-                        <PinnedBadge />
-                      </span>
-                    )}
-                    {info?.status && (
-                      // The status and View result share a line when the cell is wide enough.
-                      <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <DiscoveryStatus status={info.status} />
-                        {info.retry && discovery && !discovery.locked && (
-                          <RetryButton label={info.retry} company={view.company ?? view.id} onRetry={() => discovery.onRetry(row)} />
-                        )}
-                        {info.result && (
-                          <button
-                            type="button"
-                            onClick={() => flip(setOpenResults, view.id)}
-                            aria-expanded={resultOpen}
-                            aria-controls={resultId}
-                            className={resultToggle}
-                          >
-                            {resultOpen ? DISCOVERY_TEXT.hideResult : DISCOVERY_TEXT.viewResult}
-                            <span className="sr-only"> {view.company ?? view.id}</span>
-                            <Icon
-                              name="chevronDown"
-                              size={16}
-                              className={cn("shrink-0 transition-transform motion-reduce:transition-none", resultOpen && "rotate-180")}
-                            />
-                          </button>
-                        )}
-                      </span>
-                    )}
+                    {/* Below 1440px there is no Contact column, so the contact is here. */}
+                    <span className={cn("mt-2 block", NARROW_ONLY)}>{contact}</span>
                   </th>
-                  <td className={cn(td, "text-[15px] wrap-anywhere", WIDE_ONLY)}>
-                    <span className="block text-ink">
-                      <Value value={view.name} />
-                    </span>
-                    <span className="mt-0.5 block text-muted">
-                      <Value value={view.title} />
-                    </span>
-                  </td>
+                  <td className={cn(td, WIDE_ONLY)}>{contact}</td>
                   <td className={`${td} text-right font-semibold text-ink tabular-nums`}>
                     {view.score}
-                    <ScoreBar score={view.score} className="mt-1.5" />
+                    <ScoreBar score={view.score} className="mt-1" />
                   </td>
-                  <td className={`${td} text-[15px] text-ink`}>
+                  <td className={`${td} text-sm leading-6 text-ink xl:text-[15px]`}>
                     <Reasons reasons={view.reasons} />
                   </td>
-                  <td className={td}>
+                  <td className="px-3 py-2 align-top">
                     <RowActions view={view} row={row} index={firstIndex + index} rendering="table" controls={controls} intro={intro} />
                   </td>
                 </tr>
@@ -499,7 +491,7 @@ export function ResultsTable({
             <li
               key={view.id}
               className={cn(
-                "flex min-w-0 flex-col gap-3 rounded-2xl border bg-white p-4",
+                "flex min-w-0 flex-col gap-3 rounded-2xl border bg-white p-4 shadow-soft",
                 found?.[index]?.ticked ? "border-navy ring-1 ring-navy" : "border-sand",
               )}
             >
@@ -512,7 +504,6 @@ export function ResultsTable({
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
                     <span>{TEXT.rank(view.rank)}</span>
-                    {view.pinned && <PinnedBadge />}
                   </div>
                   <h4 className="text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-ink">
                     <Value value={view.company} />
@@ -527,12 +518,7 @@ export function ResultsTable({
                   <ScoreBar score={view.score} className="mt-1 w-full" />
                 </p>
               </div>
-              <p className="text-[15px] wrap-anywhere text-ink">
-                <Value value={view.name} />
-                <span className="block text-muted">
-                  <Value value={view.title} />
-                </span>
-              </p>
+              <Contact view={view} />
               {info?.status && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <DiscoveryStatus status={info.status} />

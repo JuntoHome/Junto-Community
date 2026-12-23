@@ -10,7 +10,7 @@ Each part lists what to **click**, what to **say** (plain language, adapt freely
 |---|---|---|---|
 | 1 | [Intro](#1-intro-2-min) | 2 min | |
 | 2 | [Business owner walkthrough](#2-business-owner-walkthrough-7-min) | 7 min | |
-| 3 | [Controls: pin and omit](#3-controls-pin-and-omit-3-min) | 3 min | Pin SYN-0496 and omit SYN-0001 only work with the Phoenix criteria, so they come before the criteria change |
+| 3 | [Controls: omit](#3-controls-omit-2-min) | 2 min | Omitting SYN-0001 only works with the Phoenix criteria, so it comes before the criteria change |
 | 4 | [Role change](#4-role-change-3-min) | 3 min | |
 | 5 | [Export](#5-export-3-min) | 3 min | Exports the role-change list, which is the export the spec asks to check (revised role, SYN-0011's blanks) |
 | 6 | [Job seeker walkthrough](#6-job-seeker-walkthrough-4-min) | 4 min | Starts with Start over, the last of the controls |
@@ -53,7 +53,6 @@ Mention these if they come up; none of them is a surprise.
 - Location is a must-have only. The form can't *prefer* a city (question 2).
 - Values must match the file's spelling, ignoring only capitals and spaces: "Arizona" isn't "AZ". The pickers only offer values found in the file, so this rarely shows (question 16).
 - "50 or more employees" has to be typed as 50 to a large number (question 17).
-- Pinned rows take places within the list size (question 3).
 - No AI and no drafted introduction in Phase 1. Both are Phase 2 (questions 14 and 19).
 - Files are limited to 2 MB and 1,000 rows (question 20).
 
@@ -86,37 +85,33 @@ The scenario: a business owner in Phoenix wants fabrication companies, ideally r
 5. **Click** "Continue".
    **Paul should see** "Your criteria": "Goal: find prospective customers or partners.", "Must be in Phoenix, AZ.", "Prefer Fabrication, Owner, 10 to 99 employees.", "Show 40.", "No assumptions."
    **Say:** "Before anything is ranked, it reads back what I asked for, in plain English. I can change any single line here. Nothing is ranked until I confirm."
-6. **Click** "Confirm and rank", then "How we got here".
-   **Paul should see** "Your search" with the criteria, the shortlist with Continue to export beside its heading and, under "How we got here", "From your file to your shortlist": 500 rows read from your file, 0 rows left out because of problems in the file, 1 duplicate grouped, 499 unique records, 0 removed by your Leave out rules, 399 didn't meet your must-haves (0 only because a value was blank), **100 match your criteria**, 60 more matches not shown (list size 40), **40 in your shortlist and export**.
+6. **Click** "Confirm and rank".
+   **Paul should see** "Your search" with the criteria, and "Your shortlist (40)" with Continue to export beside it.
    **Say:** "Every row is accounted for, from the 500 in the file to the 40 on the list. 100 businesses are in Phoenix; we show the best 40."
    **Point at** the page controls under the table: "Showing 1 to 10 of 40", Rows per page, Previous, 1 to 4, Next. **Choose** Rows per page **50**.
    **Say:** "Long lists come in pages of 10, 25 or 50. I'll show all 40 at once for the rest of the demo."
 7. **Point at row 1** of the table and its Why column.
-   **Paul should see:** rank 1, **SYN-0001**, Synthetic Company 0001, Phoenix, AZ, score **100**, four reasons: "Location: Phoenix, AZ (required)", "Industry: Fabrication (preferred)", "Title: Owner (preferred)", "Company size: 25 employees (preferred)", and three icon buttons under Actions: Pin, Omit and, with the AI on, Draft intro (hover one to see its name).
+   **Paul should see:** rank 1, **SYN-0001**, Synthetic Company 0001, Phoenix, AZ, score **100**, four reasons: "Location: Phoenix, AZ (required)", "Industry: Fabrication (preferred)", "Title: Owner (preferred)", "Company size: 25 employees (preferred)", and two icon buttons under Actions: Omit and, with the AI on, Draft intro (hover one to see its name).
    **Say:** "It's first because it matches everything we asked for, and it says so in its own words. Rows 2 to 5 score 86: they match fabrication and owner but not the company size, and their reasons show that. The score is plain arithmetic, not AI: the same file and the same choices always give the same list."
 
-## 3. Controls: pin and omit (3 min)
+## 3. Controls: omit (2 min)
 
 Still on the business owner list.
 
-1. **Click** "Pin a record" and, in "Pin by Record ID", **type** `SYN-0496` and **click** "Pin record".
-   **Paul should see:** SYN-0496 at rank 1 with a "Pinned by user" badge, score **0**, "Pinned by user" as its first reason, and its Pin button filled (now Unpin). SYN-0001 is now rank 2. The list is still 40 rows (the old 40th row, SYN-0441, has dropped off).
-   **Say:** "Sometimes the patron knows a business they want on the list anyway. Pinning puts it at the top, clearly labelled, and it keeps its real score, so nobody is misled. It takes one of the 40 places." (Question 3.)
-2. **Click** the filled Pin button (Unpin) on SYN-0496. SYN-0001 is back at rank 1.
-3. **Click** Omit (the ✕ button) on SYN-0001.
-   **Paul should see:** SYN-0101 (score 86) is now first. Under the table, "Omitted by you (1)" with a Restore button. The counts now include "1 omitted by you" and "59 more matches not shown (list size 40)", and still "40 in your shortlist and export". SYN-0461 has come in at rank 40.
+1. **Click** Omit (the ✕ button) on SYN-0001.
+   **Paul should see:** SYN-0101 (score 86) is now first. Under the table, "Omitted by you (1)" with a Restore button. The heading still says "Your shortlist (40)". SYN-0461 has come in at rank 40.
    **Say:** "Omit takes a row out, and the next best one moves up, so the list stays at 40. The download records what was omitted, on its second sheet." (Question 4.)
-4. **Click** "Restore". SYN-0001 is back at rank 1.
+2. **Click** "Restore". SYN-0001 is back at rank 1.
 
 ## 4. Role change (3 min)
 
 1. **Click** "Edit criteria", then on the Preferences line **click** "Change title". Untick **Owner**, tick **Operations Manager**, and **click** "Save".
    **Say:** "The patron changes their mind: they'd rather reach operations managers than owners. I change just that one thing."
-2. **Paul should see:** "Updated. Results refreshed." The Preferences line now reads "Prefer Fabrication, Operations Manager, 10 to 99 employees." **SYN-0006** is first at **100**, with "Title: Operations Manager (preferred)" in its reasons. Ranks 1 to 6 are all 100 (SYN-0006, 0026, 0126, 0226, 0326, 0426). SYN-0001 is rank 7 at 64, now with "Title: Owner (not preferred)". SYN-0011 is rank 8 at 64, with its title shown as "Unknown" and the reason "Title unknown".
+2. **Paul should see:** "Updated. Results refreshed." The Preferences line now reads "Prefer Fabrication, Operations Manager, 10 to 99 employees." **SYN-0006** is first at **100**, with "Title: Operations Manager (preferred)" in its reasons. Ranks 1 to 6 are all 100 (SYN-0006, 0026, 0126, 0226, 0326, 0426). SYN-0001 is rank 7 at 64, now with "Title: Owner (not preferred)". SYN-0011 is rank 8 at 64, with its title shown as "Title unknown" and the reason "Title unknown".
    **Say:**
    - "One change and the list reorders, and the reasons change with it. SYN-0006 now says operations manager is preferred. SYN-0001 says owner is *not* preferred, which is why it moved down." (Question 5 is about those "not preferred" lines.)
    - "Six businesses tie at 100. When scores tie, they're ordered by their ID, so the order is always the same."
-   - "SYN-0011 has no title or email in the file. It still qualifies; the screen shows Unknown rather than guessing, and the download says exactly what's missing."
+   - "SYN-0011 has no title or email in the file. It still qualifies; the screen says "Title unknown" rather than guessing, and the download says exactly what's missing."
 
 ## 5. Export (3 min)
 
@@ -129,7 +124,7 @@ Still on the business owner list.
    - SYN-0001 (rank 7) with "SYN-0500" under Duplicate IDs.
    - SYN-0011 (rank 8): the Title and Email cells are empty, and Missing says "Title, Contact".
    **Say:** "The same list, the same order and the same reasons as the screen. Blanks stay blank: nothing is filled in or guessed."
-4. **Sheet Criteria. Paul should see:** "JCA Data Axle Translator: how this list was made", the date and time, the source file's name and layout, the criteria lines including "Prefer Fabrication, Operations Manager, 10 to 99 employees.", scoring version 1.0 with the weights (Industry 35 (50%), Title 25 (35.7%), Company size 10 (14.3%)), the same counts as the screen, and Pinned "None", Omitted "None".
+4. **Sheet Criteria. Paul should see:** "JCA Data Axle Translator: how this list was made", the date and time, the source file's name and layout, the criteria lines including "Prefer Fabrication, Operations Manager, 10 to 99 employees.", scoring version 1.0 with the weights (Industry 35 (50%), Title 25 (35.7%), Company size 10 (14.3%)), the counts from your file to the shortlist, and Omitted "None".
    **Say:** "This sheet is the record of how the list was made: which file, which choices, which rules. The file is identified by a fingerprint, and the last row is a technical copy of the choices, so we could repeat this exact run later and get the same list. If someone asks in six months why this list looks the way it does, this sheet answers it."
 
 ## 6. Job seeker walkthrough (4 min)

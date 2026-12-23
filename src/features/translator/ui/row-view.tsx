@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn";
 import { pickIntroFields, type PickedIntro } from "../ai";
 import type { Text } from "../normalize/types";
 import type { ShortlistRow } from "../ranking";
-import { type Reason, type ReasonKind, REASON_TEXT } from "../ranking/reasons";
+import { type Reason, type ReasonKind } from "../ranking/reasons";
 
 // Every string these pieces show. Plain language, no em-dashes.
 const TEXT = {
@@ -26,7 +26,6 @@ function joinKnown(parts: readonly Text[]): string | null {
 export type RowView = {
   id: string;
   rank: number;
-  pinned: boolean;
   company: string | null;
   /** "Phoenix, AZ", or the one part that is known. */
   location: string | null;
@@ -45,7 +44,6 @@ export function rowView(row: ShortlistRow): RowView {
   return {
     id: r.recordId,
     rank: row.rank,
-    pinned: row.override === "pinned",
     company: known(r.company),
     location: joinKnown([r.city, r.state]),
     name: known(r.name),
@@ -63,12 +61,6 @@ export function Unknown() {
 
 export function Value({ value }: { value: string | null }) {
   return value === null ? <Unknown /> : <>{value}</>;
-}
-
-export function PinnedBadge() {
-  return (
-    <span className="inline-block rounded-md bg-navy px-2 py-0.5 text-[13px] font-semibold text-white">{REASON_TEXT.pinned}</span>
-  );
 }
 
 /** Each kind's mark beside its reason. Decorative: the reason's own words say "(required)" and so on. */

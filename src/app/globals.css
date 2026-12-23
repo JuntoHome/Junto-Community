@@ -141,6 +141,11 @@
   font-feature-settings: "cv11", "ss01";
 }
 
+/* A pressed button darkens a little, whatever its variant. */
+.translator-theme button:active:not(:disabled, [aria-disabled="true"]) {
+  filter: brightness(0.95);
+}
+
 /* The main content behind the Translator is a very light slate, not the admin's ivory. */
 .admin-theme:has(.translator-theme) {
   background-color: #f8fafc;

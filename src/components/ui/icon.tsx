@@ -66,8 +66,6 @@ const paths = {
   upload: <path d="M12 16V5M7 9.5L12 4.5l5 5M4 20h16" />,
   chevronDown: <path d="M6 9.5l6 6 6-6" />,
   chevronLeft: <path d="M14.5 6l-6 6 6 6" />,
-  /** A pushpin, for pinning a row to the top of a list (`pin` is a map marker). */
-  pushpin: <path d="M8.5 3.5h7M10 3.5v6l-3.5 4h11l-3.5-4v-6M12 13.5V21" />,
   chevronRight: <path d="M9.5 6l6 6-6 6" />,
   sparkles: (
     <>

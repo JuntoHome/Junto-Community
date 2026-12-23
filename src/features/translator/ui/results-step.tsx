@@ -1,11 +1,9 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { buttonClasses } from "@/components/ui/button";
-import { inputClasses } from "@/components/ui/form";
 import { Icon, type IconName } from "@/components/ui/icon";
-import { cn } from "@/lib/cn";
 import {
   canUseAi,
   diffBriefs,
@@ -26,24 +24,18 @@ import {
   isRunning,
   rowDiscovery,
   type ShownRow,
-  usesTestDomains,
-  withoutWebsite,
 } from "../discovery";
 import type { GroupedRecord } from "../normalize/duplicates";
-import type { ImportSummary } from "../normalize/summary";
 import type { RankedRow, RankResult } from "../ranking";
-import { buildCounts } from "../ranking/counts";
 import { diagnoseEmpty } from "../ranking/diagnose";
-import { checkPin, hasId, omit, type Overrides, pin, type PinContext, restore, unpin } from "../ranking/overrides";
+import { omit, type Overrides, restore } from "../ranking/overrides";
 import { type AiBudget, ChatPanel, type ChatPanelHandle } from "./chat/chat-panel";
 import { ChipLine } from "./chat/chip-groups";
 import { IntroPanel } from "./chat/intro-panel";
 import type { IntroDrafts } from "./chat/use-intro-drafts";
-import { CountsSummary } from "./counts-summary";
 import { ConfirmDialog } from "./discovery/confirm-dialog";
 import { FindContactsBar } from "./discovery/find-contacts-bar";
 import type { Discovery } from "./discovery/use-discovery";
-import { errorText } from "./criteria-controls";
 import { CRITERIA_SUMMARY_HEADING_ID, CriteriaSummary, type CriteriaSummaryHandle } from "./criteria-summary";
 import { NoResults } from "./no-results";
 import { Pagination } from "./pagination";
@@ -51,67 +43,47 @@ import { clampPage, DEFAULT_PAGE_SIZE, type PageSize, pageOf, pageRange } from "
 import { stepCard } from "./step-card";
 import { type DiscoveryRowControls, type IntroControls, ResultsTable, type ResultsView, type RowControls } from "./results-table";
 
-/** "SYN-0001", "SYN-0001 and SYN-0016", "SYN-0001, SYN-0016 and SYN-0021". */
-function joinIds(ids: readonly string[]): string {
-  return ids.length <= 1 ? ids.join("") : `${ids.slice(0, -1).join(", ")} and ${ids[ids.length - 1]}`;
-}
-
 const TEXT = {
   searchHeading: "Your search",
   editCriteria: "Edit criteria",
   askAssistant: "Ask for a change",
-  counts: "How we got here",
-  pinRecord: "Pin a record",
   shortlistHeading: (count: number) => `Your shortlist (${count})`,
   continueToExport: "Continue to export",
   restore: "Restore",
-  pinByIdLabel: "Pin by Record ID",
-  pinByIdHint: "A pinned record shows at the top of the list, even if its score would leave it out.",
-  pinByIdButton: "Pin record",
   omittedHeading: (count: number) => `Omitted by you (${count})`,
   /** "SYN-0001 (100)" */
   omittedRow: (row: RankedRow) => `${row.record.normalized.recordId} (${row.displayScore})`,
-  pinned: (id: string) => `${id} is pinned and shows at the top of the list.`,
-  pinnedAndRestored: (id: string) => `${id} is pinned and shows at the top of the list. It is no longer omitted.`,
-  alreadyPinned: (id: string) => `${id} is already pinned.`,
-  unpinned: (id: string) => `${id} is no longer pinned.`,
   omitted: (id: string) => `${id} is omitted. It is listed under Omitted by you.`,
   restored: (id: string) => `${id} is back in the results.`,
-  /** After a brief change: "SYN-0001 was unpinned because it no longer matches your criteria." */
-  droppedPins: (ids: readonly string[]) =>
-    ids.length === 1
-      ? `${ids[0]} was unpinned because it no longer matches your criteria.`
-      : `${joinIds(ids)} were unpinned because they no longer match your criteria.`,
 } as const;
 
 /** The button an override was pressed on, so focus can go back to it after the lists change. */
-type OverrideAction = "pin" | "omit" | "restore";
+type OverrideAction = "omit" | "restore";
 /** The list an override button is in: the shortlist's table or cards (TR-22), or Omitted by you. */
 type OverrideList = ResultsView | "omitted";
 type PendingFocus = { list: OverrideList; action: OverrideAction; recordId: string; index: number };
 
 /** The parts of "Your search" that open under its buttons. */
-type SearchPanel = "criteria" | "chat" | "counts" | "pin";
+type SearchPanel = "criteria" | "chat";
 
 const buttonKey = (list: OverrideList, action: OverrideAction, recordId: string) => `${list}:${action}:${recordId}`;
 
 /**
  * The Results step: the criteria summary (TR-16), then, once confirmed, the results.
  *
- * With results, "Your search" shows the criteria as chips and four buttons, each opening one part
- * under them: Edit criteria (the summary, with focus on its heading), Ask for a change (the chat),
- * How we got here (the counts summary, TR-23, from the rows read to the rows in the shortlist and
- * export) and Pin a record ("Pin by Record ID"). One part is open at a time and all stay mounted,
- * hidden, so an open editor, the chat and a typed ID are kept. Then the shortlist as a table, or cards on a phone (`ResultsTable`,
- * TR-22), with Continue to export beside its heading, then "Omitted by you" with Restore. (The
- * figures row and the top three cards were removed on 2026-12-22: How we got here has the figures.) An empty shortlist shows the no-results helper instead of the
+ * With results, "Your search" shows the criteria as chips and two buttons, each opening one part
+ * under them: Edit criteria (the summary, with focus on its heading) and, with the AI on, Ask for a
+ * change (the chat). One part is open at a time and both stay mounted, hidden, so an open editor and
+ * the chat are kept. Then the shortlist as a table, or cards on a phone (`ResultsTable`, TR-22),
+ * with Continue to export beside its heading, then "Omitted by you" with Restore. (How we got here
+ * and pinning were removed from the screen on 2026-12-23; the counts are on the export's Criteria
+ * sheet.) An empty shortlist shows the no-results helper instead of the
  * table (TR-24, `NoResults` with `diagnoseEmpty()`), whose Edit buttons open that item in the
  * summary through its `openItem()`. Continue to export opens the Export step (TR-25); it isn't
  * shown for an empty shortlist.
  *
- * Pin and omit (TR-21): each shortlist row has Pin (or Unpin) and Omit buttons, "Pin by Record
- * ID" pins any eligible record, including one below the cut, and "Omitted by you" lists the
- * omitted rows with Restore. The overrides live in the wizard; this step only asks for changes.
+ * Omit (TR-21): each shortlist row has an Omit button, and "Omitted by you" lists the omitted rows
+ * with Restore. The overrides live in the wizard; this step only asks for changes.
  * After a button, focus stays on that row's button, or moves to the row now in its place when
  * it left the list, and a live region says what changed.
  *
@@ -153,12 +125,9 @@ export function ResultsStep({
   onEditRevision,
   onUseForm,
   records,
-  importSummary,
   pendingBrief,
   pendingForm,
   results,
-  pinContext,
-  unpinned,
   onSave,
   onConfirm,
   onOverridesChange,
@@ -184,7 +153,7 @@ export function ResultsStep({
   aiEnabled: boolean;
   /** The intro drafts (TR-49), held by the wizard. Null when the AI is off: no Draft intro buttons. */
   introDrafts: IntroDrafts | null;
-  /** The workbook's layout id, for the file summary the chat sends and Find contacts' demo note. */
+  /** The workbook's layout id, for the file summary the chat sends. */
   layout: FileSummary["layout"];
   /** Confirm and rank on the chat's card: confirms `brief` and re-ranks (TR-46). */
   onConfirmRevision: (brief: SearchBrief, firstRequest: string | null) => void;
@@ -193,16 +162,10 @@ export function ResultsStep({
   /** Use the form, after a chat failure: opens the Criteria step's form filled in with `brief` (the confirmed brief). */
   onUseForm: (brief: SearchBrief | null) => void;
   records: readonly GroupedRecord[];
-  /** `summarizeImport()` for the loaded workbook, for the counts summary. */
-  importSummary: ImportSummary;
   pendingBrief: SearchBrief;
   /** The form that produced `pendingBrief`; the summary's editors start from it. */
   pendingForm: CriteriaForm;
   results: RankResult | null;
-  /** What a typed Record ID is checked against. Null until there are results. */
-  pinContext: PinContext | null;
-  /** Pins the last brief change removed because their rows stopped matching. Empty for none. */
-  unpinned: readonly string[];
   onSave: (brief: SearchBrief, form: CriteriaForm) => void;
   onConfirm: () => void;
   /** Changes the overrides, given the current ones. */
@@ -268,7 +231,7 @@ export function ResultsStep({
   }
 
   // The AI turned off while the panel was open (a 503): the panel and the Draft intro buttons are
-  // gone, so forget which one was open. Done while rendering, like the wizard's dropped pins.
+  // gone, so forget which one was open. Done while rendering.
   if (!introDrafts && introOpen) setIntroOpen(null);
   // ...and the dialog took focus with it: put it on the results, but only when it was lost.
   const aiOn = Boolean(introDrafts);
@@ -276,18 +239,13 @@ export function ResultsStep({
     if (!aiOn && document.activeElement === document.body) resultsRef.current?.focus();
   }, [aiOn]);
 
-  const [pinId, setPinId] = useState("");
-  // The Pin by Record ID message; `count` makes the same message be announced again.
-  const [pinMessage, setPinMessage] = useState({ text: "", error: false, count: 0 });
-  // What the last Pin, Unpin, Omit or Restore button changed.
+  // What the last Omit or Restore button changed.
   const [announcement, setAnnouncement] = useState({ text: "", count: 0 });
 
-  // Recomputed from the same `results` as the table, so the two always agree.
-  const counts = useMemo(() => (results ? buildCounts(importSummary, results) : null), [importSummary, results]);
   const shownRows = useMemo(() => results?.shortlist ?? [], [results]);
 
   // The shortlist's page and page size. A new brief (new criteria) starts again on page 1, set
-  // while rendering like the dropped pins; pins and omits keep the page, kept inside the list.
+  // while rendering; omits keep the page, kept inside the list.
   const shownBrief = results?.brief ?? null;
   const [paging, setPaging] = useState<{ brief: SearchBrief | null; page: number; size: PageSize }>(() => ({
     brief: shownBrief,
@@ -310,7 +268,7 @@ export function ResultsStep({
     }
   }
   const omittedRows = useMemo(() => results?.omittedRows ?? [], [results]);
-  // Only worked out for an empty shortlist, from the same `results` as the counts.
+  // Only worked out for an empty shortlist.
   const diagnosis = useMemo(
     () => (results && results.shortlist.length === 0 ? diagnoseEmpty(records, results.brief, results) : null),
     [records, results],
@@ -328,8 +286,8 @@ export function ResultsStep({
     if (!next) return;
     const ids = (next.list === "omitted" ? omittedRows : shownRows).map((row) => row.record.normalized.recordId);
     const target = ids.includes(next.recordId) ? next.recordId : ids[Math.min(next.index, ids.length - 1)];
-    // A pinned row moves to the top, so it can be on another page: show that page first, and
-    // focus its button on the next render (this effect runs after every render).
+    // The row now in its place can be on another page: show that page first, and focus its button
+    // on the next render (this effect runs again when the page changes).
     const targetPage = target === undefined || next.list === "omitted" ? page : pageOf(ids.indexOf(target), paging.size);
     if (targetPage !== page) {
       setPaging((current) => ({ ...current, page: targetPage }));
@@ -355,18 +313,9 @@ export function ResultsStep({
     focusNext.current = at;
   }
 
-  /** The table's and cards' Pin and Omit buttons. */
+  /** The table's and cards' Omit buttons. */
   const rowControls: RowControls = {
     buttonRef: (view, action, recordId) => buttonRef(buttonKey(view, action, recordId)),
-    onPin: (view, row, index) => {
-      const id = row.record.normalized.recordId;
-      const pinned = row.override === "pinned";
-      press(
-        { list: view, action: "pin", recordId: id, index },
-        (current) => (pinned ? unpin(current, id) : pin(current, id)),
-        pinned ? TEXT.unpinned(id) : TEXT.pinned(id),
-      );
-    },
     onOmit: (view, row, index) => {
       const id = row.record.normalized.recordId;
       press({ list: view, action: "omit", recordId: id, index }, (current) => omit(current, id), TEXT.omitted(id));
@@ -386,7 +335,7 @@ export function ResultsStep({
           locked: isRunning(discoveryState) || discoveryState.confirming,
         }
       : undefined;
-  const toConfirm = discoveryState?.confirming ? confirmItems(discoveryState, shown) : [];
+  const toConfirm = discoveryState?.confirming ? confirmItems(discoveryState, shown).length : 0;
 
   // The part of "Your search" that is open, once there are results.
   const [panel, setPanel] = useState<SearchPanel | null>(null);
@@ -409,39 +358,17 @@ export function ResultsStep({
     heading.focus({ preventScroll: true });
   }
 
-  function pinById(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!results || !pinContext) return;
-    const check = checkPin(pinId, pinContext);
-    if (!check.ok) {
-      setPinMessage((m) => ({ text: check.message, error: true, count: m.count + 1 }));
-      return;
-    }
-    const { recordId } = check;
-    const text = hasId(results.overrides.pinned, recordId)
-      ? TEXT.alreadyPinned(recordId)
-      : hasId(results.overrides.omitted, recordId)
-        ? TEXT.pinnedAndRestored(recordId)
-        : TEXT.pinned(recordId);
-    onOverridesChange((current) => pin(current, recordId));
-    setPinMessage((m) => ({ text, error: false, count: m.count + 1 }));
-    setPinId("");
-  }
-
-  const pinIds = { input: "translator-pin-id", hint: "translator-pin-id-hint", message: "translator-pin-id-message" };
-
   const panelButtons: { id: SearchPanel; label: string; icon: IconName }[] = [
     { id: "criteria", label: TEXT.editCriteria, icon: "pencil" },
     ...(aiEnabled ? [{ id: "chat" as const, label: TEXT.askAssistant, icon: "sparkles" as const }] : []),
-    { id: "counts", label: TEXT.counts, icon: "filter" },
-    { id: "pin", label: TEXT.pinRecord, icon: "pin" },
   ];
   // A part that is gone (the chat, once the AI turns off) is closed.
   const openPanel = panelButtons.some(({ id }) => id === panel) ? panel : null;
 
   const continueButton = (
-    <button type="button" onClick={onContinueToExport} className={buttonClasses("navy", "md", "cursor-pointer")}>
+    <button type="button" onClick={onContinueToExport} className={buttonClasses("navy", "sm", "cursor-pointer max-sm:w-full")}>
       {TEXT.continueToExport}
+      <Icon name="arrowRight" size={16} className="shrink-0" />
     </button>
   );
 
@@ -449,9 +376,10 @@ export function ResultsStep({
     <div className="flex flex-col gap-6">
       <section aria-label={results ? TEXT.searchHeading : undefined} className={stepCard}>
         {results && (
-          <div className="flex flex-col gap-4">
+          // The criteria and their buttons share a row when there is room.
+          <div className="flex flex-col gap-4 min-[90rem]:flex-row min-[90rem]:items-center min-[90rem]:justify-between min-[90rem]:gap-6">
             <ChipLine brief={results.brief} />
-            <div className="flex flex-wrap gap-2 border-t border-sand pt-4">
+            <div className="flex shrink-0 flex-wrap gap-2 max-[90rem]:border-t max-[90rem]:border-sand max-[90rem]:pt-4">
               {panelButtons.map(({ id, label, icon }) => (
                 <button
                   key={id}
@@ -513,42 +441,6 @@ export function ResultsStep({
             </section>
           </Panel>
         )}
-        {results && counts && (
-          <Panel id={panelId("counts")} framed open={openPanel === "counts"}>
-            <CountsSummary counts={counts} />
-          </Panel>
-        )}
-        {results && (
-          <Panel id={panelId("pin")} framed open={openPanel === "pin"}>
-            <form onSubmit={pinById} noValidate className="flex flex-col gap-2">
-              <label htmlFor={pinIds.input} className="font-semibold text-ink">
-                {TEXT.pinByIdLabel}
-              </label>
-              <p id={pinIds.hint} className="-mt-1 text-[15px] text-slate">
-                {TEXT.pinByIdHint}
-              </p>
-              <div className="flex flex-wrap gap-3">
-                <input
-                  id={pinIds.input}
-                  type="text"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={pinId}
-                  onChange={(event) => setPinId(event.target.value)}
-                  aria-describedby={`${pinIds.hint} ${pinIds.message}`}
-                  aria-invalid={pinMessage.error ? true : undefined}
-                  className={cn(inputClasses, "w-56 max-w-full")}
-                />
-                <button type="submit" className={buttonClasses("outline", "sm", "cursor-pointer")}>
-                  {TEXT.pinByIdButton}
-                </button>
-              </div>
-              <p id={pinIds.message} aria-live="polite" className={pinMessage.error ? errorText : "text-[15px] text-ink"}>
-                <span key={pinMessage.count}>{pinMessage.text}</span>
-              </p>
-            </form>
-          </Panel>
-        )}
       </section>
 
       {/* Always rendered, so the note is announced when it appears. */}
@@ -558,17 +450,8 @@ export function ResultsStep({
         )}
       </div>
 
-      {results && counts && (
+      {results && (
         <div ref={resultsRef} tabIndex={-1} className="flex flex-col gap-6 focus:outline-none">
-          {/* Always rendered, so the notice is announced when it appears. */}
-          <div role="status" className="empty:hidden">
-            {unpinned.length > 0 && (
-              <p className="rounded-lg border border-peach-border bg-peach-soft p-3 text-base text-peach-text">
-                {TEXT.droppedPins(unpinned)}
-              </p>
-            )}
-          </div>
-
           {introDrafts && atAiLimit && (
             <p id={limitMessageId} className="rounded-lg border border-peach-border bg-peach-soft p-3 text-base text-peach-text">
               {SESSION_LIMIT_TEXT.reached}
@@ -666,10 +549,7 @@ export function ResultsStep({
       )}
       {discovery && discoveryState?.confirming && results && (
         <ConfirmDialog
-          items={toConfirm}
-          // The synthetic layout's businesses are all made up, and it has no website to check.
-          demoNote={usesTestDomains(toConfirm) || layout === "synthetic"}
-          noWebsite={withoutWebsite(toConfirm)}
+          count={toConfirm}
           onCancel={() => {
             discovery.cancelConfirm();
             findButtonRef.current?.focus();
