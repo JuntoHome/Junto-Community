@@ -70,6 +70,7 @@ export function createRouteHarness(ai: AiCall, overrides: Partial<Omit<AiRouteDe
   const deps: AiRouteDeps = {
     getAdmin: async () => ({ userId: "admin-1" }),
     aiEnabled: () => true,
+    discoveryEnabled: () => true,
     rateLimit: () => false,
     ...overrides,
     callAi: async (input) => {

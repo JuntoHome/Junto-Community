@@ -27,6 +27,7 @@
  * or put in the URL.
  * This module is pure (no React, no I/O).
  */
+import { APP_LABELS } from "../ai/app-labels";
 import { type DiscoverySource, FIELDS_TEXT, pickDiscoveryFields } from "./fields";
 import { DISCOVERY_LIMITS } from "./limits";
 import type { DiscoveryProgress, PostDiscoverResult } from "./post-discover";
@@ -74,7 +75,7 @@ export const DISCOVERY_TEXT = Object.freeze({
   tickLabel: (name: string) => `Select ${name} for Find contacts`,
   noCompany: FIELDS_TEXT.noCompany,
 
-  findContacts: (count: number) => `Find contacts (${count})`,
+  findContacts: (count: number) => `${APP_LABELS.findContacts} (${count})`,
   /** The button while a run is going. */
   finding: "Finding contacts",
   noneTicked: "Tick the businesses you want contacts for, then click Find contacts.",
@@ -104,7 +105,7 @@ export const DISCOVERY_TEXT = Object.freeze({
     /** "1 Saguaro Metal Works" */
     item: (rank: number, company: string) => `${rank} ${company}`,
     cancel: "Cancel",
-    find: "Find contacts",
+    find: APP_LABELS.findContacts,
   },
 
   status: {

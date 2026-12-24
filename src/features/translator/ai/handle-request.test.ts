@@ -41,6 +41,7 @@ function fakeDeps(overrides: Partial<AiRouteDeps> = {}) {
   const deps: AiRouteDeps = {
     getAdmin: async () => ({ userId: "admin-1" }),
     aiEnabled: () => true,
+    discoveryEnabled: () => true,
     callAi,
     rateLimit: () => false,
     ...overrides,
@@ -105,6 +106,12 @@ describe("handleAiRequest: who may call it", () => {
       "Please log in as a JCA admin to use the AI assistant.",
     );
     expect(deps.callAi).not.toHaveBeenCalled();
+  });
+
+  it.each([[true], [false]])("tells the AI about Find contacts only when discovery is on (%s)", async (on) => {
+    const callAi = vi.fn<AiCall>(answerInFormat);
+    await handleAiRequest(post(INTERVIEW), fakeDeps({ callAi, discoveryEnabled: () => on }));
+    expect(callAi.mock.calls[0][0].instructions.includes('"Find contacts"')).toBe(on);
   });
 
   it("returns 403 for a request from another site", async () => {
