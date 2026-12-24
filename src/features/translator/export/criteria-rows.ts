@@ -81,7 +81,6 @@ export const CRITERIA_TEXT = {
   noPreferences: "No preferences, so all scores are 0.",
   counts: "Counts",
   overrides: "Overrides",
-  pinned: "Pinned",
   omitted: "Omitted",
   none: "None",
   /** "1 record", "2 records": how many omitted rows are listed below. */
@@ -171,12 +170,9 @@ function scoringRows(rankResult: RankResult): CriteriaRow[] {
 }
 
 function overrideRows(rankResult: RankResult): CriteriaRow[] {
-  const { pinned } = rankResult.overrides;
   const omitted = rankResult.omittedRows;
-  const rows: CriteriaRow[] = [[CRITERIA_TEXT.pinned, pinned.length > 0 ? pinned.join(", ") : CRITERIA_TEXT.none]];
-  if (omitted.length === 0) return [...rows, [CRITERIA_TEXT.omitted, CRITERIA_TEXT.none]];
+  if (omitted.length === 0) return [[CRITERIA_TEXT.omitted, CRITERIA_TEXT.none]];
   return [
-    ...rows,
     [CRITERIA_TEXT.omitted, CRITERIA_TEXT.omittedCount(omitted.length)],
     ...omitted.map(({ record, displayScore }): CriteriaRow => {
       const { company, recordId } = record.normalized;

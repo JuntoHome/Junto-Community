@@ -17,7 +17,7 @@ import { type ImportState, summarizeImport } from "../normalize/summary";
 import { compareIssues, validateRows } from "../normalize/validate-rows";
 import { rank } from "../ranking";
 import { buildCounts } from "../ranking/counts";
-import { NO_OVERRIDES, type Overrides, pinContext } from "../ranking/overrides";
+import { NO_OVERRIDES, type Overrides } from "../ranking/overrides";
 import { type BriefOrigin, confirmedFromAi, confirmedFromForm, INITIAL_BRIEF_ORIGIN, savedInSummary } from "./brief-origin";
 import { type CriteriaMode, initialCriteriaMode, MODE_ANNOUNCEMENT } from "./criteria-mode";
 import { CriteriaStep } from "./criteria-step";
@@ -126,10 +126,8 @@ export function TranslatorWizard({
   // brief) and `firstAiRequest` (the first confirmed chat's first message, set once). Changed only
   // through `ui/brief-origin.ts`. Start over resets it with the remount. Never in `SearchBrief`.
   const [briefOrigin, setBriefOrigin] = useState<BriefOrigin>(INITIAL_BRIEF_ORIGIN);
-  // The user's pins and omits (TR-21), two lists of Record IDs. They survive brief edits.
+  // The user's omits (TR-21), by Record ID. (Nothing on screen pins since 2026-12-23.) They survive brief edits.
   const [overrides, setOverrides] = useState<Overrides>(NO_OVERRIDES);
-  // Pins the last brief change removed because those rows stopped matching, for a notice on Results.
-  const [unpinned, setUnpinned] = useState<string[]>([]);
   // The intro drafts (TR-49), by Record ID, as the user left them. Here, so Start over and a new
   // file clear them through the remount; the export has them on its Intro drafts sheet (TR-52).
   // Never stored or logged.
@@ -164,7 +162,7 @@ export function TranslatorWizard({
   /**
    * The single entry point for a workbook, whether it comes from a sample button, the file
    * picker or a drop. While a workbook is loaded, another one starts a new session (TR-28), so
-   * nothing from the old file (criteria, briefs, pins, omits, results) carries over; the new
+   * nothing from the old file (criteria, briefs, omits, results) carries over; the new
    * session then loads it with `checkAndLoad()`.
    */
   function handleWorkbook(input: WorkbookFileInput) {
@@ -221,24 +219,11 @@ export function TranslatorWizard({
   }, []);
 
   // Ranked again whenever the confirmed brief or the overrides change. `results.brief` is the
-  // brief the rows came from, and `results.overrides` the pins and omits they were made with.
+  // brief the rows came from, and `results.overrides` the omits they were made with.
   const records = workbook?.records;
   const results = useMemo(
     () => (records && confirmedBrief ? rank(records, confirmedBrief, overrides) : null),
     [records, confirmedBrief, overrides],
-  );
-  // A pin whose row no longer matches the brief is dropped from state, and the user is told. Done
-  // while rendering, so the stale pin is never shown; the next render has nothing to drop.
-  if (results && results.droppedPins.length > 0) {
-    setOverrides(results.overrides);
-    setUnpinned(results.droppedPins);
-  }
-  // What a typed Record ID is checked against before it is pinned.
-  const leftOutRows = workbook?.validation.excluded;
-  const statusById = results?.filter.statusById;
-  const pinCheckContext = useMemo(
-    () => (records && leftOutRows && statusById ? pinContext(records, leftOutRows, statusById) : null),
-    [records, leftOutRows, statusById],
   );
 
   // Which fields the file has columns for, so the shortlist lists only the gaps in those (TR-22).
@@ -248,7 +233,7 @@ export function TranslatorWizard({
     [parsedWorkbook],
   );
 
-  // The import's counts, for the Results step's counts summary (TR-23).
+  // The import's counts, for the export's Criteria sheet (TR-23, TR-26).
   const importSummary = useMemo(() => (workbook ? summarizeImport(workbook) : null), [workbook]);
 
   // The file the rows came from, recorded on the export's Criteria sheet (TR-26).
@@ -267,8 +252,8 @@ export function TranslatorWizard({
    * Confirms a brief from the AI (TR-45 on the Criteria step, TR-46 on the Results step): the
    * form's Continue and Confirm and rank in one go. The form becomes `briefToFormState(next)`, so
    * the criteria summary's editors and the form show it; the pending and confirmed brief become
-   * `next` itself, and the results re-rank with the same `rank()`. Pins and omits are kept, as for
-   * any brief change, and pins that stop matching are reported (TR-21). `firstRequest` is that
+   * `next` itself, and the results re-rank with the same `rank()`. Omits are kept, as for
+   * any brief change (TR-21). `firstRequest` is that
    * chat's first user message; only the session's first confirm records it (TR-52).
    */
   function confirmAiBrief(next: SearchBrief, firstRequest: string | null) {
@@ -276,7 +261,6 @@ export function TranslatorWizard({
     setCriteriaForm(form);
     setPendingBrief(next);
     setPendingForm(form);
-    setUnpinned([]);
     setConfirmedBrief(next);
     setBriefOrigin((origin) => confirmedFromAi(origin, firstRequest));
   }
@@ -307,7 +291,7 @@ export function TranslatorWizard({
   const step = STEPS.find((s) => s.id === current) ?? STEPS[0];
 
   return (
-    <div className="flex flex-col gap-6 md:gap-8">
+    <div className="flex flex-col gap-6">
       <StepIndicator
         current={current}
         done={done}
@@ -403,7 +387,7 @@ export function TranslatorWizard({
                 setCurrent("results");
               }}
             />
-          ) : step.id === "results" && workbook && importSummary && pendingBrief && pendingForm ? (
+          ) : step.id === "results" && workbook && pendingBrief && pendingForm ? (
             <ResultsStep
               aiEnabled={aiAvailable}
               aiOffNote={aiEnabled && !aiAvailable ? FALLBACK_TEXT.unavailable : null}
@@ -417,12 +401,9 @@ export function TranslatorWizard({
               onEditRevision={openCriteriaForm}
               onUseForm={(brief) => openCriteriaForm(brief, FALLBACK_TEXT.resultsUnchanged)}
               records={workbook.records}
-              importSummary={importSummary}
               pendingBrief={pendingBrief}
               pendingForm={pendingForm}
               results={results}
-              pinContext={pinCheckContext}
-              unpinned={unpinned}
               onSave={(next, form) => {
                 // The form is committed too, so going back to Criteria shows what the summary shows.
                 setCriteriaForm(form);
@@ -431,19 +412,10 @@ export function TranslatorWizard({
                 // An AI brief changed by hand is reported as "AI chat, then edited" (TR-52).
                 setBriefOrigin((origin) => savedInSummary(origin, confirmedBrief ?? pendingBrief, next));
                 // With results showing, the edit re-ranks straight away. The overrides are kept.
-                if (confirmedBrief) {
-                  setUnpinned([]);
-                  setConfirmedBrief(next);
-                }
+                if (confirmedBrief) setConfirmedBrief(next);
               }}
-              onConfirm={() => {
-                setUnpinned([]);
-                setConfirmedBrief(pendingBrief);
-              }}
-              onOverridesChange={(change) => {
-                setUnpinned([]);
-                setOverrides(change);
-              }}
+              onConfirm={() => setConfirmedBrief(pendingBrief)}
+              onOverridesChange={setOverrides}
               onContinueToExport={() => {
                 setDone(new Set<StepId>(["upload", "preview", "criteria", "results"]));
                 focusHeading.current = true;

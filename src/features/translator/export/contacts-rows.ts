@@ -82,7 +82,7 @@ export type ContactsTable = {
 
 type Cells = Record<ContactsColumnKey, CellValue>;
 
-/** The routes in the order the card shows them: the one to use first, the others, then the leads. */
+/** The routes in the sheet's order (the card shows leads earlier): the one to use first, the others, then the leads. */
 function orderedRoutes(result: ResultEnvelope): { route: ContactRoute; lead: boolean }[] {
   const byId = new Map(result.routes.map((route) => [route.routeId, route]));
   const leads = new Set(result.leadIds);

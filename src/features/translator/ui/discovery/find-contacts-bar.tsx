@@ -13,8 +13,10 @@ import { DISCOVERY_TEXT, type FindContactsBar as Bar } from "../../discovery";
  * `findContactsBar()`.
  *
  * The button is `aria-disabled`, not `disabled`, so it keeps focus when the confirm box closes
- * and gives it back; its reason (nothing ticked, the cap, a run going) is visible text linked
- * with `aria-describedby`.
+ * and gives it back; its reason is linked with `aria-describedby`: visible text when nothing is
+ * ticked or at the cap, screen reader text while a run is going. (The lines "Finding contacts..."
+ * and "Contacts found here are lost..." were removed from the screen on 2026-12-23; the browser
+ * still asks before leaving, `useDiscovery()`.)
  */
 export function FindContactsBar({
   bar,
@@ -32,7 +34,7 @@ export function FindContactsBar({
 }) {
   const reasonId = useId();
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-sand bg-linear-to-br from-white to-panel p-3 shadow-soft sm:p-4">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-sand bg-white p-3 shadow-soft">
       <div className="flex flex-wrap items-center gap-2">
         <button
           ref={buttonRef}
@@ -43,13 +45,17 @@ export function FindContactsBar({
           aria-disabled={bar.disabled || undefined}
           aria-describedby={bar.reason ? reasonId : undefined}
           className={buttonClasses(
-            "navy",
+            "outline",
             "sm",
-            cn("cursor-pointer px-4 shadow-sm", bar.disabled ? "cursor-not-allowed opacity-60" : "hover:shadow-md"),
+            cn("px-4", bar.disabled ? "cursor-not-allowed opacity-60 hover:bg-white" : "cursor-pointer"),
           )}
         >
-          <Icon name="search" size={16} className="shrink-0" />
-          {bar.label}
+          {bar.running ? (
+            <span aria-hidden="true" className="block size-4 shrink-0 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin" />
+          ) : (
+            <Icon name="search" size={16} className="shrink-0" />
+          )}
+          {bar.running ? DISCOVERY_TEXT.finding : bar.label}
         </button>
         {bar.count > 0 && !bar.running && (
           <button type="button" onClick={onClear} className={buttonClasses("subtle", "sm", "cursor-pointer px-4")}>
@@ -64,29 +70,18 @@ export function FindContactsBar({
           </button>
         )}
       </div>
-      {(bar.reason || bar.leaveWarning) && (
-        <div className="flex flex-col gap-1.5">
-          {bar.reason && (
-            <p id={reasonId} className="flex items-start gap-2 text-[15px] text-slate">
-              {bar.running ? (
-                <span aria-hidden="true" className="relative mt-1.5 flex size-2.5 shrink-0">
-                  <span className="absolute inline-flex size-2.5 rounded-full bg-navy/40 motion-safe:animate-ping" />
-                  <span className="relative inline-flex size-2.5 rounded-full bg-navy" />
-                </span>
-              ) : (
-                <Icon name="info" size={18} className="mt-px shrink-0 text-muted" />
-              )}
-              <span className="min-w-0">{bar.reason}</span>
-            </p>
-          )}
-          {bar.leaveWarning && (
-            <p className="flex items-start gap-2 text-[15px] text-peach-text">
-              <Icon name="alert" size={18} className="mt-px shrink-0" />
-              <span className="min-w-0">{bar.leaveWarning}</span>
-            </p>
-          )}
-        </div>
-      )}
+      {bar.reason &&
+        (bar.running ? (
+          // Each row shows its own progress, so a run only says this to screen readers.
+          <p id={reasonId} className="sr-only">
+            {bar.reason}
+          </p>
+        ) : (
+          <p id={reasonId} className="flex items-start gap-2 text-[15px] text-slate">
+            <Icon name="info" size={18} className="mt-px shrink-0 text-muted" />
+            <span className="min-w-0">{bar.reason}</span>
+          </p>
+        ))}
     </div>
   );
 }

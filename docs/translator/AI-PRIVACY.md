@@ -22,7 +22,7 @@ For the one business you choose: its company name, industry, city, state, contac
 
 **Draft until TR-69.** This part describes contact discovery, which is being built. It stays a draft until the real test on staging (TR-69) checks every sentence.
 
-**When.** Only after you tick the businesses you want (at most 10 at a time) and confirm in a box that shows exactly what will be sent. Nothing is sent for the businesses you don't tick.
+**When.** Only after you tick the businesses you want (at most 10 at a time) and confirm in a box that asks "Find contacts for 3 businesses?". The box doesn't list what is sent; that is described here, below. Nothing is sent for the businesses you don't tick.
 
 **What is sent.** For each business you tick: its company name, city, state, website, contact name and contact title. Nothing else from the row: no record IDs, phone numbers, emails or addresses.
 

@@ -75,6 +75,8 @@ export const DISCOVERY_TEXT = Object.freeze({
   noCompany: FIELDS_TEXT.noCompany,
 
   findContacts: (count: number) => `Find contacts (${count})`,
+  /** The button while a run is going. */
+  finding: "Finding contacts",
   noneTicked: "Tick the businesses you want contacts for, then click Find contacts.",
   overCap: `You can tick up to ${MAX_TICKED} businesses for one run. Untick one to choose another.`,
   running: "Finding contacts. You can stop at any time.",

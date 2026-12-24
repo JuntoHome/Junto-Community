@@ -25,7 +25,7 @@ export function AdminPage({
 }) {
   if (headerHidden) {
     return (
-      <div className="mx-auto w-full max-w-[86rem] px-4 py-5 sm:px-5 md:px-8 md:py-7 lg:px-6 xl:px-10">
+      <div className="mx-auto w-full max-w-[96rem] px-4 py-5 sm:px-5 md:px-8 md:py-7 lg:px-6 xl:px-10">
         <h1 className="sr-only">{title}</h1>
         {children}
       </div>

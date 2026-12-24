@@ -37,7 +37,7 @@ const TEXT = {
   sheets: {
     shortlist: (rows: number, columns: number) =>
       `${rows} ${rows === 1 ? "business" : "businesses"} in rank order, with ${columns} columns: contact details, score, reasons and what is missing.`,
-    criteria: "How the list was made: your criteria, the counts, your pins and omits, and the source file.",
+    criteria: "How the list was made: your criteria, the counts, the records you omitted, and the source file.",
     drafts: (count: number) => `${count} ${count === 1 ? "draft" : "drafts"}, as you left ${count === 1 ? "it" : "them"}.`,
     contacts: (businesses: number, rows: number) =>
       `${rows} ${rows === 1 ? "row" : "rows"} for ${businesses} ${businesses === 1 ? "business" : "businesses"} you ran Find contacts on: every route and lead found, with its source, label and statuses, and why any couldn't be searched.`,

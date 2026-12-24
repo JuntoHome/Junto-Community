@@ -55,9 +55,9 @@ Where: All.
 | 3.1 | Upload: choose `JCA_Synthetic_Contacts.xlsx` | Preview: Layout Synthetic, sheet Contacts. Rows read 500, Duplicates grouped 1, Unique records 499, Rows left out 0, Rows with warnings 0. "SYN-0001 also appears as SYN-0500 (row 501)". The top card says "No problems found." and there is no Issues section. One Continue to criteria, in the top card (none at the bottom) |
 | 3.2 | Continue to criteria. Click Continue without choosing a goal | "Choose what you're trying to do." shown inline and in a summary at the top |
 | 3.3 | Goal "Find prospective customers or partners"; City Phoenix; State AZ. Preferences: Industry Prefer Fabrication, Title Prefer Owner, Company size Prefer 10 to 99. List size 40. Continue | Results step opens with "Your criteria": Must be in Phoenix, AZ. Prefer Fabrication, Owner, 10 to 99 employees. Show 40. |
-| 3.4 | Confirm and rank, then open How we got here | No figures row and no "Top of your shortlist" cards above the table; Continue to export is beside the shortlist heading only. Counts: 500 read, 1 duplicate, 499 unique, 399 didn't meet the must-haves, 100 match, 60 not shown, 40 in your shortlist and export |
+| 3.4 | Confirm and rank | No figures row, no "Top of your shortlist" cards, and no "How we got here" or "Pin a record" button. Continue to export is beside the shortlist heading only, which says "Your shortlist (40)". (The counts are checked on the export's Criteria sheet.) |
 | 3.5 | Set Rows per page to 50 and read the table | SYN-0001 first at 100; then SYN-0101, SYN-0201, SYN-0301, SYN-0401 at 86. Row 40 is SYN-0441 at 36. SYN-0500 is not listed |
-| 3.6 | Look at SYN-0001's Actions; hover each button, then Tab to each | Three square icon buttons in one row (Pin, Omit and, with the AI on, Draft intro), each with a tooltip naming it on hover and on keyboard focus. No Details button. Rank and Score are right-aligned |
+| 3.6 | Look at SYN-0001's Actions; hover each button, then Tab to each | Two square icon buttons in one row (Omit and, with the AI on, Draft intro), each with a tooltip naming it on hover and on keyboard focus. No Details button. Rank and Score are right-aligned |
 | 3.7 | Read SYN-0001's Why | Its own values, for example "Location: Phoenix, AZ (required)", "Industry: Fabrication (preferred)" |
 | 3.8 | Set Rows per page back to 10 | Under the table: "Showing 1 to 10 of 40", Rows per page 10, Previous (disabled), pages 1 to 4 with 1 marked, Next |
 | 3.9 | Click Next, then 4 | "Showing 11 to 20 of 40" with rank 11 first; then "Showing 31 to 40 of 40" with Next disabled. If the shortlist heading was scrolled off the top, the page scrolls back to it |
@@ -75,7 +75,7 @@ Where: All.
 | 4.2 | Read the table (Rows per page 50) | SYN-0006 first at 100. SYN-0011 is 8th with "Title unknown". Row 40 is SYN-0476 at 50 |
 | 4.3 | Click Cancel in an open editor instead of Save | Nothing changes |
 
-## 5. Pin and omit
+## 5. Omit
 
 Where: Chrome and the phone. Start from the business owner results (section 3), with Rows per page 50 so all 40 rows show.
 
@@ -83,11 +83,6 @@ Where: Chrome and the phone. Start from the business owner results (section 3), 
 |---|---|---|
 | 5.1 | Click Omit on SYN-0001 | SYN-0001 leaves the list, SYN-0461 comes in, still 40 rows. "Omitted by you (1)" lists SYN-0001 |
 | 5.2 | Click Restore on SYN-0001 | SYN-0001 is back first |
-| 5.3 | Pin by Record ID: type `SYN-0496`, click "Pin record" | SYN-0496 is first with "Pinned by user" and score 0; SYN-0441 leaves the list; still 40 rows |
-| 5.4 | Pin by Record ID: `SYN-0500` | "SYN-0500 is a duplicate of SYN-0001. Pin SYN-0001 instead." |
-| 5.5 | Pin by Record ID: `SYN-9999` | "No record with ID SYN-9999 in this file." |
-| 5.6 | Click Unpin on SYN-0496 | Back to the list from 3.5 |
-| 5.7 | Rows per page 10. Go to page 2, Pin SYN-0011 | The table jumps to page 1, SYN-0011 is first with "Pinned by user", its Pin button is filled and named Unpin, and focus is on it |
 
 ## 6. Business owner export
 
@@ -156,7 +151,7 @@ Where: the phone for 11.1 to 11.3; Chrome for 11.4 and 11.5.
 | # | Do | Expected |
 |---|---|---|
 | 11.1 | Run section 3 on the phone | Results show as cards, not a table, 10 per page; the page doesn't scroll sideways. Under the cards: "Showing 1 to 10 of 40", Rows per page, and Previous and Next as arrows with "Page 1 of 4" between them (no page numbers) |
-| 11.2 | Pin and Omit from a card; Next and Previous | They work as in sections 3 and 5. The card buttons show their words (Pin, Omit, Draft intro) beside the icon and are easy to tap. A pinned card's Pin button is filled |
+| 11.2 | Omit from a card; Next and Previous | They work as in sections 3 and 5. The card buttons show their words (Omit, Draft intro) beside the icon and are easy to tap |
 | 11.3 | Download the export on the phone | The file downloads (opening it is optional) |
 | 11.4 | Keyboard only (Tab, Shift+Tab, Space, Enter): load the sample, fill the form, rank, omit a row, export | Everything can be reached and used; the focus outline is visible |
 | 11.5 | Zoom the browser to 200% on Results | Text stays readable; the table scrolls inside its own box; the page controls wrap instead of overflowing |
@@ -204,11 +199,11 @@ Runs on staging, a branch preview or your own machine with discovery on (`OPENAI
 | 14.1 | Choose `JCA_Synthetic_RS_Layout.xlsx`, Continue, choose a goal, Continue, Confirm and rank | The shortlist has a tick box column first; above it "Find contacts (0)", disabled, with "Tick the businesses you want contacts for, then click Find contacts." |
 | 14.2 | With a screen reader, or in DevTools' Accessibility pane, check row 1's tick box | Its name is "Select Synthetic Co 001 for Find contacts" |
 | 14.3 | Tick 10 rows, then an 11th | The 11th stays unticked; "You can tick up to 10 businesses for one run. Untick one to choose another." Untick one: the message goes |
-| 14.4 | Clear ticks; tick 3 rows; Find contacts (3) | A dialog: "Find contacts for 3 businesses?", the line naming the six fields (company, city, state, website, contact name, contact title) and web searches, the cost line, the 3 businesses in rank order, and "The demo file's businesses are made up, so the web search won't find them." Focus is in the dialog |
+| 14.4 | Clear ticks; tick 3 rows; Find contacts (3) | A dialog with only "Find contacts for 3 businesses?", Cancel and Find contacts. Focus is in the dialog |
 | 14.5 | Press Esc | The dialog closes; focus is on Find contacts (3); the ticks are kept |
 | 14.6 | Find contacts (3), then Find contacts in the dialog. In DevTools, Network, open the requests to `/api/translator/discover` | Exactly 3 requests, each body only `{"business":{...}}` with the six fields; no record ID, phone, email or address. Each row's status moves: "Queued", "Searching: step n of 6 (...)", then a result. The tick boxes are disabled while it runs, and Stop shows |
-| 14.7 | When all three finish | Each row shows "Contact found", "Next best option", "Leads only", "Search incomplete", "Not searched" or "Not found", with View result. "Not found" appears only after a full search, never for a business stopped at a limit or blocked. The bar shows "Contacts found here are lost if you leave or reload this page." and no run cost (removed on 2026-12-22); each result card still shows its own cost |
-| 14.8 | Open each result | The card for its kind: Contact found (person, email, label, source address and date, why), Next best option ("Your contact, ...: not found", then the route, its scope and what it is for), Not found (the reason). Leads, if any, are listed apart with "Lead, not verified". The source address is plain text, not a link. Copy email puts the address on the clipboard |
+| 14.7 | When all three finish | Each row shows "Contact found", "Next best option", "Leads only", "Search incomplete", "Not searched" or "Not found", with View result. "Not found" appears only after a full search, never for a business stopped at a limit or blocked. The bar shows no "Contacts found here are lost" line (removed on 2026-12-23) and no run cost (removed on 2026-12-22) |
+| 14.8 | Open each result | The card for its kind: Contact found (person, email, source address, what to do), Next best option ("Your contact, ...: not found", then the route and what it is for), Not found (the reason). In this order: a found contact, Leads (each "Lead, not verified"), Next best option, Other ways in (closed when there are more than 4: click it to open). No Why box, scope, read date or cost. The source address is plain text, not a link. Copy email puts the address on the clipboard |
 | 14.9 | Reload the page | The browser asks before leaving. Cancel: everything is still there |
 | 14.10 | Tick 4 rows, Find contacts, confirm, and press Stop within a few seconds | Every row still running or queued shows "Couldn't search" with "You stopped the run before this business finished." (or "...was searched."); nothing else arrives later |
 | 14.11 | Start over, Clear everything | Back on Upload; no warning on reload afterwards |
@@ -217,8 +212,7 @@ Runs on staging, a branch preview or your own machine with discovery on (`OPENAI
 | 14.14 | At 375 px wide (phone or DevTools) | Each card has a "Find contacts" tick box at the top, the status under the person and View result; the page doesn't scroll sideways |
 | 14.15 | At 1280 px wide, run the fit check from README's [Results table](README.md#results-table) with a result card open | `true`: the table fits its box |
 | 14.16 | Tick 10 rows, scroll to the bottom of the list and tick an 11th with a screen reader on | The 11th stays unticked and the screen reader says "You can tick up to 10 businesses for one run. Untick one to choose another." |
-| 14.17 | Open the confirm box for 3 businesses of the synthetic sample (9-column file) | The cost note says "up to $0.90 for these 3"; a note says these businesses have no website in your file; the demo note says the made-up businesses won't be found |
-| 14.18 | After a run with a "Couldn't search" or "Search incomplete" row, press Try again (or Search again) on it | The confirm box opens with that business ticked; a business searched before says "Searched before: its result will be replaced, and it costs again." |
+| 14.18 | After a run with a "Couldn't search" or "Search incomplete" row, press Try again (or Search again) on it | The confirm box opens with that business ticked: "Find contacts for 1 business?" |
 | 14.19 | Run 3 businesses, press Stop within a few seconds, and watch the server logs | No further web search or page read for those businesses after Stop, and no `translator_ai_discover_timeout` line for them |
 | 14.20 | While a business is still searching, Continue to export | The Export step says the business is still being searched and its result isn't in the file yet |
 | 14.16 | With `TRANSLATOR_DISCOVERY=off` (restart the server), run section 3 | No tick boxes, no Find contacts, no statuses: the Results step is as before. The chat still works |
@@ -258,7 +252,7 @@ Runs on the `translator` preview only, with discovery on, by someone who has the
 | 16.2 | Continue, choose a goal, add no must-haves, Confirm and rank | Every contact is on the shortlist |
 | 16.3 | Tick every row, Find contacts | The dialog names the six fields and the cost, and lists the businesses. It does not show "The demo file's businesses are made up..." |
 | 16.4 | Open DevTools, Network, then Find contacts in the dialog. Open the requests to `/api/translator/discover` | One request per contact, each body only `{"business":{...}}` with the six fields. Note the time each request took |
-| 16.5 | When all finish, open each result | For each contact, write down: the kind (Contact found, Next best option, Not found), the evidence label of the main route, and the cost on the card. The source page shown really shows that address when you open it yourself in another tab |
+| 16.5 | When all finish, open each result | For each contact, write down: the kind (Contact found, Next best option, Not found), the evidence label of the main route (on the Excel file's Contacts sheet), and the cost (`costUsd` in the reply to `/api/translator/discover`, in DevTools' Network tab). The source page shown really shows that address when you open it yourself in another tab |
 | 16.6 | Ask Jeel whether each found email is correct | Correct, wrong, or can't be confirmed, per contact |
 | 16.7 | On a Contact found card, Use for intro draft, Write draft. Open the request to `/api/translator/ai` | Six fields, the found name and role, no email. The draft has no email, phone or website in it |
 | 16.8 | Continue to export, Download Excel, open the Contacts sheet | One row per route and lead. Write down Searches used and Pages read for each contact. Every Source URL is a page you could open in 16.5 |
@@ -301,7 +295,7 @@ Tested by <name> on Chrome <version>, Safari <version>, <phone and browser>.
 | 2 Upload and file checks | | n/a | n/a | |
 | 3 Business owner | | | | |
 | 4 Role change | | | | |
-| 5 Pin and omit | | n/a | | |
+| 5 Omit | | n/a | | |
 | 6 Business owner export (Excel, Sheets) | | | n/a | |
 | 7 Job seeker and export | | | | |
 | 8 Unknown city and empty results | | n/a | n/a | |

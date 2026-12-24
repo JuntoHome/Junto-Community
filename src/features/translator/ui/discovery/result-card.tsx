@@ -4,8 +4,7 @@ import { useId, useState } from "react";
 import { buttonClasses } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
-import { DISCOVERY_TEXT, type IntroContact, type ResultCardView, type RouteView } from "../../discovery";
-import { DiscoveryStatus } from "./discovery-status";
+import { DISCOVERY_TEXT, type IntroContact, RESULT_WORDS, type ResultCardView, type RouteView } from "../../discovery";
 
 const TEXT = DISCOVERY_TEXT.card;
 
@@ -13,9 +12,9 @@ type CopyState = { kind: "idle" | "copied" | "manual"; count: number };
 
 /**
  * Copy (TR-66): writes the value to the clipboard. Without clipboard access it selects the value
- * on the card instead, so the user can copy it with the keyboard.
+ * on the card instead, so the user can copy it with the keyboard. `main`: on the route to use first.
  */
-function CopyButton({ value, label, valueId }: { value: string; label: string; valueId: string }) {
+function CopyButton({ value, label, valueId, main }: { value: string; label: string; valueId: string; main: boolean }) {
   const [copy, setCopy] = useState<CopyState>({ kind: "idle", count: 0 });
 
   async function copyValue() {
@@ -39,7 +38,7 @@ function CopyButton({ value, label, valueId }: { value: string; label: string; v
   const message = copy.kind === "copied" ? TEXT.copied : copy.kind === "manual" ? TEXT.copyManually : "";
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 @lg:flex-col @lg:items-end">
-      <button type="button" onClick={() => void copyValue()} className={buttonClasses("subtle", "xs", "cursor-pointer bg-white")}>
+      <button type="button" onClick={() => void copyValue()} className={buttonClasses(main ? "outline" : "subtle", "xs", "cursor-pointer")}>
         <Icon name="copy" size={16} className="shrink-0" />
         {label}
       </button>
@@ -64,28 +63,40 @@ export type UseForIntro = {
   disabledBy: string | null;
 };
 
+/** Labels that need no mention on a route: it is as published as it looks. Any other is shown. */
+const PLAIN_LABELS: readonly string[] = [
+  RESULT_WORDS.evidenceLabel("officially_published"),
+  RESULT_WORDS.evidenceLabel("independently_corroborated"),
+];
+/** On a lead, "Lead, not verified" already says it isn't fully corroborated. */
+const PLAIN_LEAD_LABELS: readonly string[] = [...PLAIN_LABELS, RESULT_WORDS.evidenceLabel("published_not_fully_corroborated")];
+
 /**
- * One route: its value (plain text, never a link), who or what it reaches, its label and its
- * source page (plain text too, so it can be selected and copied), and what to do with it. A named
- * person's route also has "Use for intro draft", when the card is given `intro`.
+ * One route: its value (plain text, never a link), who or what it reaches, and its source page
+ * (plain text too, so it can be selected and copied) unless that is the value itself. Kept short
+ * (2026-12-23): the evidence label shows only when it is a caution (historical, conflicting), and
+ * what to do only on the route to use first and on a lead with a caution. The Excel file's
+ * Contacts sheet has the label, scope and date of every route. A named person's route also has
+ * "Use for intro draft", when the card is given `intro`.
  */
-function Route({ route, badge, intro }: { route: RouteView; badge?: string; intro?: UseForIntro }) {
+function Route({ route, use, intro }: { route: RouteView; use: "first" | "lead" | "other"; intro?: UseForIntro }) {
   const valueId = useId();
+  const caution = !(use === "lead" ? PLAIN_LEAD_LABELS : PLAIN_LABELS).includes(route.label);
+  const showAction = use === "first" || (use === "lead" && caution);
   return (
     // A container, so the actions sit beside the route when its box is wide enough, wherever it is.
     <div className="@container min-w-0">
       <div className="flex min-w-0 flex-col gap-3 @lg:flex-row @lg:items-start @lg:justify-between @lg:gap-4">
         <div className="flex min-w-0 flex-col gap-1.5">
           <p className="flex flex-wrap items-center gap-1.5 text-[13px] font-semibold">
-            {badge && (
+            {use === "lead" && (
               <span className="inline-flex items-center gap-1 rounded-full border border-peach-border bg-peach-soft px-2 py-0.5 text-peach-text">
                 <Icon name="alert" size={12} strokeWidth={2.5} className="shrink-0" />
-                {badge}
+                {TEXT.lead}
               </span>
             )}
             <span className="rounded-full bg-mist px-2 py-0.5 text-ink">{route.type}</span>
-            <span className="rounded-full border border-sand bg-white px-2 py-0.5 text-slate">{route.scope}</span>
-            <span className="rounded-md border border-sand bg-ivory px-2 py-0.5 text-ink">{route.label}</span>
+            {caution && <span className="rounded-md border border-sand bg-ivory px-2 py-0.5 text-ink">{route.label}</span>}
           </p>
           {route.recipient && <p className="text-[15px] font-semibold wrap-anywhere text-ink">{route.recipient}</p>}
           <p className="text-lg leading-snug wrap-anywhere">
@@ -93,25 +104,25 @@ function Route({ route, badge, intro }: { route: RouteView; badge?: string; intr
               {route.value}
             </span>
           </p>
-          {route.source && (
+          {route.source && route.source.url !== route.value && (
             <p className="flex min-w-0 items-start gap-1.5 text-[15px] text-slate">
               <Icon name="globe" size={14} className="mt-1 shrink-0 text-muted" />
               <span className="min-w-0 wrap-anywhere">
                 <span className="sr-only">{TEXT.source}: </span>
                 <span className="select-all">{route.source.url}</span>
-                <span aria-hidden="true"> · </span>
-                {route.source.date}
               </span>
             </p>
           )}
           {route.dateNote && <p className="text-[15px] text-muted">{route.dateNote}</p>}
-          <p className="flex items-start gap-2 text-[15px] text-ink">
-            <Icon name="arrowRight" size={16} className="mt-0.5 shrink-0 text-gold-text" />
-            <span className="min-w-0">{route.nextAction}</span>
-          </p>
+          {showAction && (
+            <p className="flex items-start gap-2 text-[15px] text-ink">
+              <Icon name="arrowRight" size={16} className="mt-0.5 shrink-0 text-gold-text" />
+              <span className="min-w-0">{route.nextAction}</span>
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 flex-wrap items-start gap-2 @lg:flex-col @lg:items-end">
-          <CopyButton value={route.value} label={route.copyLabel} valueId={valueId} />
+          <CopyButton value={route.value} label={route.copyLabel} valueId={valueId} main={use === "first"} />
           {intro && route.introContact && <UseForIntroButton contact={route.introContact} intro={intro} />}
         </div>
       </div>
@@ -145,6 +156,9 @@ const eyebrow = "text-[13px] font-bold tracking-[0.08em] text-muted uppercase";
 /** Other ways in and leads: tiles, two across on a wide card. */
 const routeGrid = "grid gap-2 @3xl:grid-cols-2";
 
+/** Up to this many other ways in show straight away. */
+const OTHERS_SHOWN = 4;
+
 /** Each result's accent and the box its first route sits in. */
 const TONE: Record<ResultCardView["kind"], { accent: string; primary: string }> = {
   found: { accent: "bg-green", primary: "border-sage-border bg-sage/50" },
@@ -156,11 +170,10 @@ const TONE: Record<ResultCardView["kind"], { accent: string; primary: string }> 
 };
 
 /**
- * One business's result (TR-66), opened from its row: Contact found (the person, their email, its
- * label, source and date), Next best option (the route, what it is for, local or corporate, its
- * label and source, with the person shown as not found), or, with no route to use first, Leads
- * only, Search incomplete, Not searched or Not found (the reason). Leads are
- * listed apart, marked "Lead, not verified". Every value is plain text, never a link (README, "No
+ * One business's result (TR-66), opened from its row, in this order (2026-12-23): the contact, when
+ * it was found; leads, each marked "Lead, not verified"; the next best option; other ways in. With
+ * no route to use first, the reason is shown too. Unless the contact was found, a line under the
+ * company says so. The result's status is on the row, so it isn't repeated here. Every value is plain text, never a link (README, "No
  * links in results"). Render only: everything comes from `resultCardView()`.
  *
  * With `intro` (the AI is on, TR-67), each named person's route that isn't a lead has "Use for
@@ -172,17 +185,18 @@ export function ResultCard({ company, view, intro }: { company: string; view: Re
   const tone = TONE[view.kind];
 
   const primaryBox = primary && (
-    <div className={cn("flex min-w-0 flex-col gap-2 rounded-xl border p-3 sm:p-4", tone.primary)}>
-      {view.kind === "next-best" && <h5 className={eyebrow}>{TEXT.nextBestRoute}</h5>}
-      <Route route={primary} intro={intro} />
-    </div>
-  );
-  const why = (
-    <div className="flex min-w-0 gap-3 self-start rounded-xl bg-ivory p-3 sm:p-4">
-      <Icon name="info" size={18} className="mt-0.5 shrink-0 text-muted" />
-      <div className="flex min-w-0 flex-col gap-1">
-        <h5 className={eyebrow}>{TEXT.why}</h5>
-        <p className="text-[15px] text-ink">{view.explanation}</p>
+    // The grid keeps it as wide as the tiles.
+    <div className={routeGrid}>
+      <div className={cn("flex min-w-0 flex-col gap-2 rounded-xl border p-3 sm:p-4", tone.primary)}>
+        {view.kind === "found" ? (
+          <h5 className={cn(eyebrow, "flex items-center gap-1.5 text-green!")}>
+            <Icon name="check" size={14} strokeWidth={2.75} className="shrink-0" />
+            {view.heading}
+          </h5>
+        ) : (
+          <h5 className={eyebrow}>{TEXT.nextBestRoute}</h5>
+        )}
+        <Route route={primary} use="first" intro={intro} />
       </div>
     </div>
   );
@@ -193,42 +207,22 @@ export function ResultCard({ company, view, intro }: { company: string; view: Re
       // A container: on a wide card the parts sit side by side, so less scrolling.
       className="@container relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-sand bg-white shadow-soft"
     >
-      {/* A thin accent along the top, in the result's colour. Decorative: the status says it. */}
+      {/* A thin accent along the top, in the result's colour. Decorative: the row's status says it. */}
       <span aria-hidden="true" className={cn("absolute inset-x-0 top-0 h-1", tone.accent)} />
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-sand/70 bg-panel px-4 pt-4 pb-3 sm:px-5">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h4 id={headingId} className="text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-ink">
-            {company}
-          </h4>
-          {view.person && (
-            <p className="flex items-start gap-2 text-[15px] text-slate">
-              <Icon name="users" size={16} className="mt-0.5 shrink-0 text-muted" />
-              <span className="min-w-0">{view.person}</span>
-            </p>
-          )}
-        </div>
-        <DiscoveryStatus status={{ kind: view.kind, text: view.heading, detail: null }} />
+      <div className="flex min-w-0 flex-col gap-1 border-b border-sand/70 bg-panel px-4 pt-4 pb-3 sm:px-5">
+        <h4 id={headingId} className="text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-ink">
+          {company}
+        </h4>
+        {view.person && (
+          <p className="flex items-start gap-2 text-[15px] text-slate">
+            <Icon name="users" size={16} className="mt-0.5 shrink-0 text-muted" />
+            <span className="min-w-0">{view.person}</span>
+          </p>
+        )}
       </div>
 
       <div className="flex flex-col gap-4 p-4 sm:p-5">
-        {/* The route to use first and why, side by side on a wide card. */}
-        <div className={cn("grid items-start gap-4", primary && "@3xl:grid-cols-2")}>
-          {primaryBox}
-          {why}
-        </div>
-
-        {view.others.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <h5 className={eyebrow}>{TEXT.otherRoutes}</h5>
-            <ul className={routeGrid}>
-              {view.others.map((route) => (
-                <li key={route.routeId} className="min-w-0 rounded-xl border border-sand p-3">
-                  <Route route={route} intro={intro} />
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        {view.kind === "found" && primaryBox}
 
         {view.leads.length > 0 && (
           <div className="flex flex-col gap-2">
@@ -236,15 +230,40 @@ export function ResultCard({ company, view, intro }: { company: string; view: Re
             <ul className={routeGrid}>
               {view.leads.map((route) => (
                 <li key={route.routeId} className="min-w-0 rounded-xl border border-dashed border-peach-border bg-peach-soft/40 p-3">
-                  <Route route={route} badge={TEXT.lead} />
+                  <Route route={route} use="lead" />
                 </li>
               ))}
             </ul>
           </div>
         )}
-      </div>
 
-      <p className="border-t border-sand/70 bg-panel px-4 py-2.5 text-sm text-muted sm:px-5">{view.cost}</p>
+        {view.kind !== "found" && primaryBox}
+
+        {!primary && <p className="rounded-xl bg-ivory p-3 text-[15px] text-ink sm:p-4">{view.explanation}</p>}
+
+        {view.others.length > 0 && (
+          // Many of them start closed, with the count, so the card stays short.
+          <details open={view.others.length <= OTHERS_SHOWN} className="group/others">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-lg hover:text-navy [&::-webkit-details-marker]:hidden">
+              <Icon
+                name="chevronDown"
+                size={16}
+                className="shrink-0 -rotate-90 text-muted transition-transform group-open/others:rotate-0 motion-reduce:transition-none"
+              />
+              <h5 className={eyebrow}>
+                {TEXT.otherRoutes} ({view.others.length})
+              </h5>
+            </summary>
+            <ul className={cn(routeGrid, "mt-1")}>
+              {view.others.map((route) => (
+                <li key={route.routeId} className="min-w-0 rounded-xl border border-sand p-3">
+                  <Route route={route} use="other" intro={intro} />
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
     </section>
   );
 }
