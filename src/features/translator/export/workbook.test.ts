@@ -380,12 +380,15 @@ describe("export with Find contacts results (TR-67)", () => {
     "Found contact": null,
     "Found route type": null,
     "Found email": null,
+    Leads: null,
+    "Next Best Option": null,
+    "Other Ways In": null,
   };
 
-  it("no business searched: no Contacts sheet, and the five Shortlist columns are there but empty", async () => {
+  it("no business searched: no Contacts sheet, and the eight Shortlist columns are there but empty", async () => {
     const { workbook } = await exportFile(result, FORM);
     expect(sheetNames(workbook)).toEqual([SHORTLIST_SHEET_NAME, CRITERIA_SHEET_NAME]);
-    const headers = (workbook.getWorksheet(SHORTLIST_SHEET_NAME)!.getRow(1).values as unknown[]).slice(-5);
+    const headers = (workbook.getWorksheet(SHORTLIST_SHEET_NAME)!.getRow(1).values as unknown[]).slice(-8);
     expect(headers).toEqual(Object.keys(EMPTY));
     expect(shortlistRow(workbook, "SYN-0006")).toMatchObject(EMPTY);
   });
@@ -400,6 +403,70 @@ describe("export with Find contacts results (TR-67)", () => {
       "Found route type": "General inbox",
       "Found email": "info@cholla-freight.example",
     });
+  });
+
+  it("puts leads, the next best option and the other ways in in their own columns", async () => {
+    const [conflict, chain, manager, phone, lead] = await Promise.all(
+      ["t13-conflicting-role", "t06-chain-branch", "t05-alternate-manager", "t11-access-limited", "t07-historical-listings"].map(worldResult),
+    );
+    const ids = result.rankResult.shortlist.slice(0, 7).map((row) => row.record.normalized.recordId);
+    const { workbook } = await exportFile(
+      result,
+      FORM,
+      {},
+      Object.fromEntries([conflict, chain, manager, phone, lead, found, nothing].map((r, i) => [ids[i], { company: "Company", result: r }])),
+    );
+    const groups = ids.map((id) => {
+      const row = shortlistRow(workbook, id);
+      return [row.Leads, row["Next Best Option"], row["Other Ways In"]];
+    });
+    expect(groups).toEqual([
+      [
+        "Named contact: Ellen Park, Branch Manager, ellen.park@redrock-realty.example (Conflicting/unresolved)",
+        "Branch inbox: sedona@redrock-realty.example",
+        null,
+      ],
+      [null, "Branch inbox: mesa@desertsun-hardware.example", "Corporate inbox: partnerships@desertsun-hardware.example"],
+      [null, "Another named contact: Ray Kim, Practice Manager, ray.kim@palo-verde-dental.example", null],
+      [null, "Phone: (602) 555-0142", null],
+      ["Named contact: Nora Diaz, Owner, nora@coppercanyon-catering.example (Published, not fully corroborated)", null, null],
+      // The person's own email was accepted: it is in Found email, and is no next best option.
+      [null, null, "General inbox: info@saguaro-metal.example"],
+      [null, null, null],
+    ]);
+  });
+
+  it("several leads and other ways in: one per line, in the result's order, wrapped, as text", async () => {
+    const [target, inbox] = found.routes;
+    const route = (routeId: string, changes: Partial<typeof inbox>) => ({ ...inbox, routeId, ...changes });
+    const many: ResultEnvelope = {
+      ...found,
+      targetStatus: "not_established",
+      primaryRouteId: "p",
+      otherRouteIds: ["o1", "o2", "o3"],
+      leadIds: ["l1", "l2"],
+      routes: [
+        { ...target, routeId: "p", routeType: "alternative_named", recipientName: "=1+1", recipientRole: null },
+        route("o1", { routeType: "department", value: "sales@example.invalid" }),
+        route("o2", { routeType: "form", value: "https://saguaro-metal.example/contact" }),
+        route("o3", { routeType: "phone", value: "(602) 555-0142" }),
+        route("l1", { evidenceLabel: "historical", value: "old@example.invalid" }),
+        route("l2", { evidenceLabel: "published_not_fully_corroborated", value: "other@example.invalid" }),
+      ],
+    };
+    const { bytes, workbook } = await exportFile(result, FORM, {}, { "SYN-0006": { company: "Company", result: many } });
+    expect(shortlistRow(workbook, "SYN-0006")).toMatchObject({
+      Leads: "General inbox: old@example.invalid (Historical)\nGeneral inbox: other@example.invalid (Published, not fully corroborated)",
+      "Next Best Option": "Another named contact: =1+1, dana@saguaro-metal.example",
+      "Other Ways In": "Department inbox: sales@example.invalid\nContact form: https://saguaro-metal.example/contact\nPhone: (602) 555-0142",
+    });
+    // SYN-0006 is rank 1, so row 2. The last three columns.
+    const sheet = workbook.getWorksheet(SHORTLIST_SHEET_NAME)!;
+    for (const back of [0, 1, 2]) {
+      const cell = sheet.getCell(2, sheet.columnCount - back);
+      expect([cell.type, cell.numFmt, cell.alignment?.wrapText]).toEqual([ExcelJS.ValueType.String, "@", true]);
+    }
+    await expectNoFormulaXml(bytes, 3);
   });
 
   it("a business that couldn't be searched says so in the Shortlist, and has a row with why on Contacts", async () => {

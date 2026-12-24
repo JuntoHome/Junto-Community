@@ -82,7 +82,7 @@ function saveFile(bytes: ArrayBuffer, fileName: string) {
  * drafts (TR-49) they go on a third sheet, Intro drafts, and a line under the button says so. Beside
  * the button: the sheets, and the first rows from the same `shortlistTable()` the file is made from.
  *
- * With Find contacts results (`searched`, TR-67), the Shortlist sheet's last three columns say what
+ * With Find contacts results (`searched`, TR-67), the Shortlist sheet's last eight columns say what
  * was found for each searched row, and a Contacts sheet lists every route and lead. Once the file is
  * saved, `onDownloaded` gets the very results it was made from, which clears the leave-page warning
  * for them.
