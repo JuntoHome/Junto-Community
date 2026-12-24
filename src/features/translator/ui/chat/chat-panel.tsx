@@ -51,6 +51,9 @@ import { TypedText } from "./typed-text";
 import { useChatSession } from "./use-chat-session";
 import { useFitToViewport } from "./use-fit-to-viewport";
 
+/** The chat header's status, beside the green dot ("Thinking..." while the AI answers). */
+const HEADER_TEXT = { online: "Online" } as const;
+
 /** What the Results step may do to its chat: add the explanation after a confirmed revision (TR-47). */
 export type ChatPanelHandle = {
   /** Adds `text` as a note at the end of the chat, moves focus to it and has it announced. Never sent. */
@@ -317,7 +320,7 @@ export function ChatPanel({
   }
 
   const conversation = visibleItems.length > 0 && (
-    <ol aria-label={CHAT_TEXT.conversation} className="flex flex-col gap-4">
+    <ol aria-label={CHAT_TEXT.conversation} className="flex flex-col gap-6">
       {visibleItems.map((item) => (
         <ChatBubble
           key={item.id}
@@ -351,7 +354,7 @@ export function ChatPanel({
         />
       )}
       {full && (
-        <p role="status" className="text-base text-navy">
+        <p role="status" className="text-base text-ink">
           {CHAT_TEXT.limitReached}
         </p>
       )}
@@ -363,32 +366,37 @@ export function ChatPanel({
       {CHAT_TEXT.startOver}
     </button>
   );
-  // The Criteria step's header keeps only an icon, labelled for screen readers and on hover.
+  // The Criteria step's header: an icon button, with its words beside it where the card is wide
+  // enough (still read by screen readers where they are hidden).
   const restartIcon = (
     <button
       type="button"
       onClick={startOver}
-      aria-label={CHAT_TEXT.startOver}
       title={CHAT_TEXT.startOver}
-      className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate transition-colors hover:bg-ivory hover:text-navy"
+      className="group inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-sand bg-white px-3 text-[13px] font-medium text-slate transition-colors hover:border-field hover:bg-ivory hover:text-ink @max-lg:px-2.5"
     >
-      <Icon name="refresh" size={18} />
+      <Icon
+        name="refresh"
+        size={15}
+        className="transition-transform duration-300 group-hover:-rotate-90 motion-reduce:transition-none motion-reduce:group-hover:rotate-0"
+      />
+      <span className="@max-lg:sr-only">{CHAT_TEXT.startOver}</span>
     </button>
   );
 
   const composer = (
     <div className="flex flex-col gap-2">
-      <label htmlFor={inputId} className={revise ? "text-base font-semibold text-navy" : "sr-only"}>
+      <label htmlFor={inputId} className={revise ? "text-base font-semibold text-ink" : "sr-only"}>
         {CHAT_TEXT.messageLabel}
       </label>
       {/* Always rendered, so the count and the limit message are announced when they appear. */}
-      <p role="status" className={budgetNotice ? "text-base font-semibold text-navy" : "sr-only"}>
+      <p role="status" className={budgetNotice ? "text-sm font-semibold text-ink" : "sr-only"}>
         {budgetNotice}
       </p>
       <div
         className={cn(
-          "flex items-end gap-2 rounded-2xl border border-field p-2 shadow-sm transition-colors focus-within:border-navy focus-within:ring-2 focus-within:ring-gold/50",
-          atLimit ? "bg-ivory" : "bg-white",
+          "flex flex-col rounded-[1rem] border border-sand shadow-[0_1px_2px_rgb(15_23_42/0.04),0_4px_16px_-6px_rgb(15_23_42/0.08)] transition-[border-color,box-shadow] duration-150 focus-within:border-navy/60 focus-within:ring-4 focus-within:ring-navy/10",
+          atLimit ? "bg-ivory" : "bg-white hover:border-field",
         )}
       >
         <textarea
@@ -402,29 +410,41 @@ export function ChatPanel({
           rows={1}
           placeholder={suggestions ? CHAT_TEXT.placeholderWithOptions : CHAT_TEXT.placeholder}
           aria-describedby={counter ? `${helpId} ${counterId}` : helpId}
-          className="max-h-40 min-h-11 min-w-0 sm:min-h-12 flex-1 resize-none bg-transparent px-2 py-1 text-base leading-relaxed text-ink field-sizing-content placeholder:text-subtle focus:outline-none disabled:cursor-not-allowed"
+          className="max-h-48 min-h-12 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-6 text-ink field-sizing-content placeholder:text-subtle focus:outline-none disabled:cursor-not-allowed"
         />
-        <button
-          type="button"
-          onClick={submit}
-          disabled={atLimit || !canSend(state, state.draft)}
-          aria-label={waiting ? CHAT_TEXT.thinking : CHAT_TEXT.send}
-          className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-navy text-white transition-colors hover:bg-navy-deep disabled:cursor-not-allowed disabled:bg-fog disabled:text-slate"
-        >
-          <Icon name="arrowRight" size={20} />
-        </button>
+        <div className="flex items-center justify-between gap-3 px-2.5 pb-2.5 pl-4">
+          <p id={helpId} className="min-w-0 truncate text-xs text-subtle @max-lg:sr-only">
+            {CHAT_TEXT.messageHelp}
+          </p>
+          <div className="ml-auto flex items-center gap-2.5">
+            {counter && (
+              <p id={counterId} className="text-xs text-muted tabular-nums">
+                {counter}
+              </p>
+            )}
+            {/* Disabled while empty or waiting for a reply (canSend), so a message can't go twice. */}
+            <button
+              type="button"
+              onClick={submit}
+              disabled={atLimit || !canSend(state, state.draft)}
+              aria-label={waiting ? CHAT_TEXT.thinking : CHAT_TEXT.send}
+              className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-navy text-white shadow-sm transition-[background-color,transform,box-shadow] duration-150 hover:bg-navy-deep hover:shadow-md active:scale-95 disabled:cursor-not-allowed disabled:bg-parchment disabled:text-subtle disabled:shadow-none disabled:active:scale-100 max-md:size-11"
+            >
+              {waiting ? (
+                <span className="size-4 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin" />
+              ) : (
+                <Icon name="arrowUp" size={18} strokeWidth={2.25} />
+              )}
+            </button>
+          </div>
+        </div>
       </div>
-      {counter && (
-        <p id={counterId} className="self-end text-sm text-muted">
-          {counter}
-        </p>
-      )}
-      <div className="flex flex-wrap justify-between gap-x-6 gap-y-1 text-[13px] text-muted">
-        <p id={helpId} className={revise ? undefined : composerNote ? "sr-only" : "@max-3xl:sr-only"}>
-          {CHAT_TEXT.messageHelp}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 px-1 text-xs leading-5 text-muted">
         {composerNote}
-        <p>{CHAT_TEXT.privacy}</p>
+        <p className="inline-flex items-center gap-1.5">
+          <Icon name="lock" size={12} className="shrink-0" />
+          {CHAT_TEXT.privacy}
+        </p>
       </div>
     </div>
   );
@@ -434,7 +454,7 @@ export function ChatPanel({
     return (
       <div className="flex w-full flex-col gap-4">
         {(shownItems.length > 0 || waiting) && (
-          <div ref={listRef} className="relative flex max-h-80 flex-col gap-4 overflow-y-auto rounded-xl border border-sand bg-panel p-4">
+          <div ref={listRef} className="relative flex max-h-96 flex-col gap-4 overflow-y-auto rounded-[1rem] border border-sand bg-white p-4">
             {conversation}
             {waiting && <TypingIndicator />}
           </div>
@@ -476,27 +496,42 @@ export function ChatPanel({
   // The Criteria step's chat, "Chat first": one card, the conversation in a centred column, and
   // "Your search" (the search dock) just above the message box once the search is ready, so the
   // criteria and Confirm and rank are always in view from then on.
-  const column = "mx-auto w-full max-w-3xl";
+  const column = "mx-auto w-full max-w-5xl";
   return (
     <div
       ref={cardRef}
-      className="@container flex min-h-110 w-full min-w-0 flex-col overflow-hidden rounded-3xl border border-sand/80 bg-white shadow-soft"
+      className="@container flex min-h-110 w-full min-w-0 flex-col overflow-hidden rounded-[1rem] border border-sand bg-white shadow-[0_1px_2px_rgb(15_23_42/0.04),0_8px_24px_-12px_rgb(15_23_42/0.12)]"
     >
-      <div className="flex items-center justify-between gap-x-4 border-b border-sand px-4 py-3 md:px-6">
+      <div className="flex items-center justify-between gap-x-4 border-b border-sand bg-white px-4 py-3.5 md:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <AssistantAvatar size={40} online thinking={waiting} />
           <div className="min-w-0">
-            {/* Where the chat is very narrow the avatar stands for the name, which stays for screen readers. */}
-            <h3
-              id={headingId}
-              ref={headingRef}
-              tabIndex={-1}
-              className="truncate text-[17px] font-semibold text-navy focus:outline-none @max-md:sr-only"
-            >
-              {CHOOSER_TEXT.chatHeading}
-            </h3>
-            <p className="truncate text-sm leading-snug text-muted @max-xl:hidden">
-              {CHOOSER_TEXT.chatKnows} · {CHOOSER_TEXT.loaded(records.length)}
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <h3
+                id={headingId}
+                ref={headingRef}
+                tabIndex={-1}
+                className="truncate text-base font-semibold tracking-tight text-ink focus:outline-none"
+              >
+                {CHOOSER_TEXT.chatHeading}
+              </h3>
+              <span className="inline-flex items-center gap-1 rounded-full bg-parchment px-2 py-0.5 text-xs font-medium whitespace-nowrap text-slate">
+                <Icon name="sheet" size={12} className="shrink-0 text-subtle" />
+                {CHOOSER_TEXT.loaded(records.length)}
+              </span>
+            </div>
+            <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] leading-snug text-muted">
+              <span className="inline-flex shrink-0 items-center gap-1 font-medium text-green">
+                <span aria-hidden="true" className="relative flex size-1.5">
+                  <span className="absolute inline-flex size-full rounded-full bg-green-500 opacity-60 motion-safe:animate-ping" />
+                  <span className="relative inline-flex size-1.5 rounded-full bg-green-600" />
+                </span>
+                {waiting ? CHAT_TEXT.thinking : HEADER_TEXT.online}
+              </span>
+              <span aria-hidden="true" className="text-field @max-md:hidden">
+                {"\u00b7"}
+              </span>
+              <span className="truncate @max-md:hidden">{CHOOSER_TEXT.chatKnows}</span>
             </p>
           </div>
         </div>
@@ -511,8 +546,11 @@ export function ChatPanel({
         </div>
       )}
 
-      <div ref={listRef} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain bg-panel px-4 py-6 md:px-6">
-        <div className={cn(column, "flex flex-col gap-4")}>
+      <div
+        ref={listRef}
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain bg-white px-3 py-5 [scrollbar-gutter:stable] sm:px-4 md:px-6 md:py-6"
+      >
+        <div className={cn(column, "flex flex-col gap-6")}>
           {conversation}
           {search && reviewOpen && typingId === null && (
             <SearchReview
@@ -553,7 +591,7 @@ export function ChatPanel({
       </div>
       {liveRegion}
 
-      <div className="border-t border-sand bg-white px-4 py-3 md:px-6 md:py-4">
+      <div className="border-t border-sand bg-white px-3 pt-3 pb-3 sm:px-4 md:px-6 md:pb-4">
         <div className={cn(column, "flex flex-col gap-3")}>
           {search && barShown && (
             <SearchBar
@@ -590,10 +628,16 @@ function FailureMessage({
   onUseForm: () => void;
   onStartOver: () => void;
 }) {
-  const button = buttonClasses("outline", "sm", "cursor-pointer");
+  const button = buttonClasses("outline", "xs", "cursor-pointer rounded-full! bg-white");
   return (
-    <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-red-700 bg-red-50 p-4 text-base">
-      <p className="text-red-800">{message}</p>
+    <div
+      role="alert"
+      className="flex flex-col items-start gap-3 self-start rounded-[1rem] rounded-tl-md border border-red-200 bg-red-50 px-4 py-3.5 text-[15px] motion-safe:animate-rise sm:ml-11 sm:max-w-[78%]"
+    >
+      <p className="flex items-start gap-2.5 leading-relaxed font-medium text-red-700">
+        <Icon name="alert" size={16} className="mt-1 shrink-0 text-red-600" />
+        <span>{message}</span>
+      </p>
       {actions.logIn && (
         <div className="flex flex-col items-start gap-1">
           {/* A new tab, so this page and everything on it stay as they are. */}
@@ -625,29 +669,36 @@ function FailureMessage({
 }
 
 /**
- * Where the interview is: one line ("Location · Step 2 of 4", "Company size · Optional", "Ready to
- * confirm") and a slim bar of the four steps, done ones green, the current one navy, all gold once
- * the search is ready. The step names are a list for screen readers.
+ * Where the interview is: the topic on the left ("Location"), the count on the right ("Step 2 of
+ * 4", "Optional"), and a segmented bar of the four steps under them: done ones blue, the current
+ * one light blue, all green with a tick once the search is ready ("Ready to confirm"). The step
+ * names are a list for screen readers.
  */
 function TopicProgressBar({ progress }: { progress: TopicProgress }) {
   const active = progress.ready || progress.active === null ? null : TOPIC_TEXT.names[progress.active];
   return (
-    <div className="flex items-center gap-4 py-2.5">
-      <p className={cn("shrink-0 text-sm text-muted", progress.ready && "font-semibold text-navy")}>
-        {active && <span className="font-semibold text-navy">{active} </span>}
-        <span className={active ? "text-subtle" : undefined}>
-          {active ? "\u00b7 " : ""}
-          {progress.label}
-        </span>
+    <div className="flex flex-col gap-2 py-3">
+      <p className="flex items-center justify-between gap-4 text-[13px] leading-5">
+        {active ? (
+          <>
+            <span className="font-semibold text-ink">{active}</span>
+            <span className="font-medium text-muted tabular-nums">{progress.label}</span>
+          </>
+        ) : (
+          <span className={cn("inline-flex items-center gap-1.5 font-semibold", progress.ready ? "text-green" : "text-ink")}>
+            {progress.ready && <Icon name="check" size={14} strokeWidth={2.5} />}
+            {progress.label}
+          </span>
+        )}
       </p>
-      <ol aria-label={TOPIC_TEXT.progress} className="flex flex-1 gap-1">
+      <ol aria-label={TOPIC_TEXT.progress} className="flex gap-1.5">
         {progress.topics.map(({ id, name, status }) => (
           <li
             key={id}
             aria-current={status === "active" ? "step" : undefined}
             className={cn(
-              "h-1.5 flex-1 rounded-full transition-colors motion-reduce:transition-none",
-              progress.ready ? "bg-gold" : status === "active" ? "bg-navy" : status === "done" ? "bg-sage-border" : "bg-sand",
+              "h-1.5 flex-1 rounded-full transition-colors duration-500 motion-reduce:transition-none",
+              progress.ready ? "bg-green-600" : status === "active" ? "bg-navy/35" : status === "done" ? "bg-navy" : "bg-sand",
             )}
           >
             <span className="sr-only">
@@ -678,40 +729,48 @@ function SuggestedAnswers({
   const [showAll, setShowAll] = useState(false);
   const all = [...suggestions.options, ...suggestions.more];
   const chip =
-    "min-h-10 max-w-full cursor-pointer rounded-full border px-3.5 py-1.5 text-left text-sm wrap-anywhere transition-colors max-md:min-h-11 @xl:px-4 @xl:text-[15px]";
+    "inline-flex min-h-9 max-w-full cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-left text-[13px] leading-5 font-medium wrap-anywhere transition-[background-color,border-color,color,box-shadow,transform] duration-150 active:scale-[0.98] max-md:min-h-11 max-md:text-sm";
   return (
-    <div role="group" aria-label={TOPIC_TEXT.suggestions} className="flex flex-wrap gap-2 sm:pl-11">
-      {(showAll ? all : suggestions.options).map((option) => {
-        const picked = isPicked(draft, option.text);
-        return (
+    <div className="flex flex-col gap-2 motion-safe:animate-rise sm:pl-11">
+      {/* The group is named for screen readers by its aria-label. */}
+      <p aria-hidden="true" className="flex items-center gap-1.5 text-xs font-medium text-subtle">
+        <Icon name="sparkles" size={12} />
+        {TOPIC_TEXT.suggestions}
+      </p>
+      <div role="group" aria-label={TOPIC_TEXT.suggestions} className="flex flex-wrap gap-2">
+        {(showAll ? all : suggestions.options).map((option) => {
+          const picked = isPicked(draft, option.text);
+          return (
+            <button
+              key={option.text}
+              type="button"
+              aria-pressed={picked}
+              onClick={() => onPick(pickOption(draft, option, all))}
+              className={cn(
+                chip,
+                picked
+                  ? "border-navy bg-mist text-navy shadow-xs ring-1 ring-navy/20"
+                  : option.soft
+                    ? "border-dashed border-field bg-white text-muted hover:border-navy/40 hover:text-navy"
+                    : "border-sand bg-white text-ink shadow-xs hover:-translate-y-px hover:border-navy/40 hover:bg-mist hover:text-navy hover:shadow-sm",
+              )}
+            >
+              {picked && <Icon name="check" size={14} strokeWidth={2.5} className="shrink-0" />}
+              {option.label}
+            </button>
+          );
+        })}
+        {suggestions.showAll && (
           <button
-            key={option.text}
             type="button"
-            aria-pressed={picked}
-            onClick={() => onPick(pickOption(draft, option, all))}
-            className={cn(
-              chip,
-              picked
-                ? "border-navy bg-navy text-white hover:bg-navy-deep"
-                : option.soft
-                  ? "border-dashed border-field bg-transparent text-muted hover:bg-white hover:text-navy"
-                  : "border-field bg-white text-ink hover:border-navy hover:bg-mist",
-            )}
+            aria-expanded={showAll}
+            onClick={() => setShowAll((value) => !value)}
+            className={cn(chip, "border-dashed border-field bg-white text-muted hover:border-navy/40 hover:text-navy")}
           >
-            {option.label}
+            {showAll ? TOPIC_TEXT.showFewer : suggestions.showAll}
           </button>
-        );
-      })}
-      {suggestions.showAll && (
-        <button
-          type="button"
-          aria-expanded={showAll}
-          onClick={() => setShowAll((value) => !value)}
-          className={cn(chip, "border-dashed border-field bg-transparent text-muted hover:bg-white hover:text-navy")}
-        >
-          {showAll ? TOPIC_TEXT.showFewer : suggestions.showAll}
-        </button>
-      )}
+        )}
+      </div>
     </div>
   );
 }
@@ -741,9 +800,9 @@ function TypingIndicator() {
   return (
     <div aria-hidden="true" className="flex items-center gap-3 motion-safe:animate-rise">
       <AiTile thinking />
-      <span className="flex items-center gap-1.5 rounded-2xl rounded-tl-md border border-sand/80 bg-white px-4 py-3.5 shadow-sm">
+      <span className="flex items-center gap-1.5 rounded-[1rem] rounded-tl-md bg-parchment px-4 py-3.5">
         {["", "[animation-delay:160ms]", "[animation-delay:320ms]"].map((delay) => (
-          <span key={delay} className={cn("size-2 rounded-full bg-gold motion-safe:animate-hop", delay)} />
+          <span key={delay} className={cn("size-2 rounded-full bg-subtle motion-safe:animate-hop", delay)} />
         ))}
       </span>
       <span key={step} className="text-sm text-muted motion-safe:animate-rise">
@@ -776,7 +835,7 @@ function ChatBubble({
       <li
         ref={noteRef}
         tabIndex={noteRef ? -1 : undefined}
-        className="max-w-[92%] self-start rounded-lg border border-peach-border bg-peach-soft px-3.5 py-2.5 text-[15px] leading-relaxed wrap-anywhere text-peach-text focus:outline-none motion-safe:animate-rise sm:ml-11 sm:max-w-[80%]"
+        className="max-w-[92%] self-start rounded-xl border border-peach-border bg-peach-soft px-3.5 py-2.5 text-sm leading-relaxed wrap-anywhere text-peach-text focus:outline-none motion-safe:animate-rise sm:ml-11 sm:max-w-[80%]"
       >
         {item.content}
       </li>
@@ -786,15 +845,15 @@ function ChatBubble({
   return (
     <li
       className={cn(
-        "flex max-w-[92%] items-start gap-3 motion-safe:animate-rise sm:max-w-[85%]",
+        "flex max-w-[94%] items-start gap-3 motion-safe:animate-rise sm:max-w-[82%] lg:max-w-[78%]",
         mine ? "self-end" : "self-start",
       )}
     >
       {!mine && <AiTile />}
       <div
         className={cn(
-          "min-w-0 rounded-2xl px-3.5 py-2.5 text-[15px] leading-relaxed wrap-anywhere whitespace-pre-wrap @xl:px-4 @xl:py-3 @xl:text-base",
-          mine ? "rounded-tr-md bg-navy text-white shadow-sm" : "rounded-tl-md border border-sand/80 bg-white text-ink shadow-sm",
+          "min-w-0 rounded-[1rem] px-4 py-3 text-[15px] leading-7 wrap-anywhere whitespace-pre-wrap",
+          mine ? "rounded-tr-md bg-navy text-white shadow-sm shadow-navy/20" : "rounded-tl-md bg-parchment text-ink",
         )}
       >
         <span className="sr-only">{mine ? CHAT_TEXT.you : CHAT_TEXT.ai} </span>

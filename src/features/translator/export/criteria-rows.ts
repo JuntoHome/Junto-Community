@@ -2,7 +2,6 @@ import { type BriefSection, DIMENSION_NAMES, describeLines } from "../criteria/d
 import type { AllowedWorkbook } from "../import/allowlist";
 import type { RankResult } from "../ranking";
 import { type Counts, describeCounts } from "../ranking/counts";
-import { SYNTHETIC_NOTE } from "./labels";
 
 /**
  * The Criteria sheet as plain data (TR-26): how the list was made, so it can be explained and
@@ -25,7 +24,7 @@ export type ExportSource = {
   layout: string;
   /** The sheet the rows were read from. */
   sheetName: string;
-  /** The SHA-256 the file gate matched in the allowlist (TR-07). */
+  /** The file's SHA-256, as the file gate computed it (TR-07). */
   sha256: AllowedWorkbook["sha256"];
 };
 
@@ -59,7 +58,6 @@ export type CriteriaSection = { heading: string | null; rows: CriteriaRow[] };
 // Every string the Criteria sheet shows. Plain language, no em-dashes.
 export const CRITERIA_TEXT = {
   title: "JCA Data Axle Translator: how this list was made",
-  synthetic: SYNTHETIC_NOTE,
   created: "Created",
   dateTime: "Date and time",
   source: "Source file",
@@ -83,7 +81,6 @@ export const CRITERIA_TEXT = {
   noPreferences: "No preferences, so all scores are 0.",
   counts: "Counts",
   overrides: "Overrides",
-  pinned: "Pinned",
   omitted: "Omitted",
   none: "None",
   /** "1 record", "2 records": how many omitted rows are listed below. */
@@ -173,12 +170,9 @@ function scoringRows(rankResult: RankResult): CriteriaRow[] {
 }
 
 function overrideRows(rankResult: RankResult): CriteriaRow[] {
-  const { pinned } = rankResult.overrides;
   const omitted = rankResult.omittedRows;
-  const rows: CriteriaRow[] = [[CRITERIA_TEXT.pinned, pinned.length > 0 ? pinned.join(", ") : CRITERIA_TEXT.none]];
-  if (omitted.length === 0) return [...rows, [CRITERIA_TEXT.omitted, CRITERIA_TEXT.none]];
+  if (omitted.length === 0) return [[CRITERIA_TEXT.omitted, CRITERIA_TEXT.none]];
   return [
-    ...rows,
     [CRITERIA_TEXT.omitted, CRITERIA_TEXT.omittedCount(omitted.length)],
     ...omitted.map(({ record, displayScore }): CriteriaRow => {
       const { company, recordId } = record.normalized;
@@ -188,7 +182,7 @@ function overrideRows(rankResult: RankResult): CriteriaRow[] {
 }
 
 /**
- * The Criteria sheet's sections for one ranking run, in order: title and synthetic note, Created,
+ * The Criteria sheet's sections for one ranking run, in order: the title, Created,
  * Source file, Criteria (ending with how they were set), Scoring, Counts, Overrides, Technical.
  *
  * - `counts`: `buildCounts()` for the same `rankResult`.
@@ -217,10 +211,7 @@ export function criteriaTable({
   return [
     {
       heading: null,
-      rows: [
-        [CRITERIA_TEXT.title, ""],
-        [CRITERIA_TEXT.synthetic, ""],
-      ],
+      rows: [[CRITERIA_TEXT.title, ""]],
     },
     { heading: CRITERIA_TEXT.created, rows: [[CRITERIA_TEXT.dateTime, localDateTime(now)]] },
     {

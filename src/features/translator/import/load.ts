@@ -6,7 +6,8 @@
  *
  * 1. `checkWorkbookFile()`: one file, not empty, at most 2 MB, .xlsx name, ZIP signature.
  * 2. `file.arrayBuffer()`: the only full read of the file.
- * 3. `checkAllowlist()`: the SHA-256 of those bytes must be in the allowlist.
+ * 3. `checkAllowlist()`: the SHA-256 of those bytes must be in the allowlist, unless the file
+ *    gate is switched off (`fileGate: false`, from `TRANSLATOR_FILE_GATE=off` on the server).
  * 4. `parseWorkbook()` on the same bytes, loaded with `import()` on first use so ExcelJS isn't
  *    part of the page's first download.
  *
@@ -46,11 +47,12 @@ export type LoadResult = { ok: true; workbook: LoadedWorkbook } | LoadFailure;
  * Runs the four steps on `input`. `isCurrent` is asked after each step that waits; once it says
  * false (the user chose another file meanwhile), loading stops and the result is `null`, so a
  * slow file can't replace a newer choice. A failure to log is still returned, so it is logged
- * even when a newer choice has started.
+ * even when a newer choice has started. `fileGate: false` accepts workbooks not in the allowlist.
  */
 export async function loadWorkbook(
   input: WorkbookFileInput,
   isCurrent: () => boolean = () => true,
+  { fileGate = true }: { fileGate?: boolean } = {},
 ): Promise<LoadResult | null> {
   const check = await checkWorkbookFile(input);
   if (!isCurrent()) return null;
@@ -67,7 +69,7 @@ export async function loadWorkbook(
   }
   if (!isCurrent()) return null;
 
-  const gate = await checkAllowlist(buffer);
+  const gate = await checkAllowlist(buffer, { enforce: fileGate });
   if (!isCurrent()) return null;
   if (!gate.ok) return { ok: false, step: "gate", code: gate.code, message: gate.message, log: null };
 
@@ -92,5 +94,5 @@ export async function loadWorkbook(
     return { ok: false, step: "parse", code: parsed.code, message, log: null };
   }
 
-  return { ok: true, workbook: { file, buffer, entry: gate.entry, parsed: parsed.workbook } };
+  return { ok: true, workbook: { file, buffer, sha256: gate.sha256, entry: gate.entry, parsed: parsed.workbook } };
 }

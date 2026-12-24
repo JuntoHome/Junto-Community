@@ -4,7 +4,7 @@ import { useId, useState, type DragEvent } from "react";
 import { buttonClasses } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
-import { XLSX_MIME_TYPE } from "./samples";
+import { XLSX_MIME_TYPE } from "../export/file-name";
 
 /**
  * The file picker on the Upload step, inside a drop zone. Both hand the chosen files to
@@ -44,61 +44,54 @@ export function FileUpload({
 
   return (
     <div className="flex flex-1 flex-col gap-3">
-      {/* A gradient hairline around the card, like an assistant's message box. */}
+      {/* A dashed outline says "drop here"; it turns gold while a file is dragged over it. */}
       <div
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
         className={cn(
-          "rounded-[28px] p-px shadow-soft transition-shadow",
-          dragging ? "bg-gold shadow-card" : "bg-linear-to-br from-gold/60 via-sand to-navy/30",
+          "flex flex-col items-center justify-center gap-4 rounded-xl border-2 border-dashed px-5 py-10 text-center shadow-soft transition-colors md:py-14",
+          dragging ? "border-navy bg-mist" : "border-field bg-white hover:border-navy/50 hover:bg-mist/40",
         )}
       >
-        <div
-          onDragOver={onDragOver}
-          onDragLeave={onDragLeave}
-          onDrop={onDrop}
-          className={cn(
-            "flex flex-col items-center justify-center gap-4 rounded-[27px] px-5 py-10 text-center transition-colors md:py-14",
-            dragging ? "bg-peach-soft" : "bg-white",
+        <span
+          aria-hidden="true"
+          className="flex size-14 items-center justify-center rounded-xl bg-mist text-navy ring-1 ring-navy/15"
+        >
+          <Icon name="upload" size={26} />
+        </span>
+        <div>
+          <p className="text-lg font-semibold tracking-tight text-ink md:text-xl">Drop your workbook here</p>
+          <p className="mt-1 text-[15px] text-muted">or choose one from your computer</p>
+        </div>
+        {/* Hidden but focusable; the label below is its button. */}
+        <input
+          id={id}
+          type="file"
+          accept={`.xlsx,${XLSX_MIME_TYPE}`}
+          aria-describedby={[ids.hint, error && ids.error].filter(Boolean).join(" ")}
+          aria-invalid={error ? true : undefined}
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            // Clear it so the same file can be picked again after it is fixed.
+            event.target.value = "";
+            onFiles(files);
+          }}
+          className="peer sr-only"
+        />
+        <label
+          htmlFor={id}
+          className={buttonClasses(
+            "navy",
+            "md",
+            "cursor-pointer rounded-lg! shadow-sm peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-gold",
           )}
         >
-          <span
-            aria-hidden="true"
-            className="flex size-14 items-center justify-center rounded-2xl bg-linear-to-br from-gold to-gold-glow text-white shadow-lg shadow-gold/30"
-          >
-            <Icon name="upload" size={26} />
-          </span>
-          <div>
-            <p className="text-lg font-semibold tracking-tight text-navy md:text-xl">Drop your workbook here</p>
-            <p className="mt-1 text-[15px] text-muted">or choose one from your computer</p>
-          </div>
-          {/* Hidden but focusable; the label below is its button. */}
-          <input
-            id={id}
-            type="file"
-            accept={`.xlsx,${XLSX_MIME_TYPE}`}
-            aria-describedby={[ids.hint, error && ids.error].filter(Boolean).join(" ")}
-            aria-invalid={error ? true : undefined}
-            onChange={(event) => {
-              const files = Array.from(event.target.files ?? []);
-              // Clear it so the same file can be picked again after it is fixed.
-              event.target.value = "";
-              onFiles(files);
-            }}
-            className="peer sr-only"
-          />
-          <label
-            htmlFor={id}
-            className={buttonClasses(
-              "navy",
-              "md",
-              "cursor-pointer rounded-full! shadow-sm peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-gold",
-            )}
-          >
-            Choose a workbook
-          </label>
-          <p id={ids.hint} className="text-sm text-subtle">
-            .xlsx only, up to 2 MB
-          </p>
-        </div>
+          Choose a workbook
+        </label>
+        <p id={ids.hint} className="text-sm text-subtle">
+          .xlsx only, up to 2 MB
+        </p>
       </div>
       <p
         id={ids.error}

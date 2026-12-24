@@ -47,12 +47,12 @@ export function ProposalCard({
       aria-labelledby={headingId}
       className="flex w-full min-w-0 flex-col gap-5 rounded-xl border border-navy bg-white p-4 text-base md:p-5"
     >
-      <h4 id={headingId} ref={headingRef} tabIndex={-1} className="text-lg font-semibold tracking-tight text-navy focus:outline-none">
+      <h4 id={headingId} ref={headingRef} tabIndex={-1} className="text-lg font-semibold tracking-tight text-ink focus:outline-none">
         {PROPOSAL_TEXT.heading}
       </h4>
 
       <div className="flex flex-col gap-2 rounded-lg border border-peach-border bg-peach-soft p-3">
-        <p className="font-semibold text-navy">{REVISE_TEXT.changed}</p>
+        <p className="font-semibold text-ink">{REVISE_TEXT.changed}</p>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-ink">
           {revise.changes.map((change) => (
             <li key={change.text} className="wrap-anywhere">

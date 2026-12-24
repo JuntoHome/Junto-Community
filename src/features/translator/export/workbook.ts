@@ -1,16 +1,17 @@
 import ExcelJS from "exceljs";
+import type { FailedBusiness, SearchedBusiness } from "../discovery";
 import type { MappingRow } from "../import/describe-mapping";
 import type { RankResult } from "../ranking";
 import type { Counts } from "../ranking/counts";
 import { setTextCell } from "./cells";
+import { type ContactsColumnKey, contactsTable } from "./contacts-rows";
 import { type CriteriaSection, criteriaTable, type ExportBriefOrigin, type ExportSource } from "./criteria-rows";
-import { type ExportIntroDraft, type IntroDraftColumnKey, type IntroDraftsTable, introDraftsTable } from "./intro-drafts-rows";
+import { type ExportIntroDraft, type IntroDraftColumnKey, introDraftsTable } from "./intro-drafts-rows";
 import {
+  CONTACTS_SHEET_NAME,
   CRITERIA_SHEET_NAME,
   INTRO_DRAFTS_SHEET_NAME,
   SHORTLIST_SHEET_NAME,
-  SYNTHETIC_NOTE,
-  WORKBOOK_SUBJECT,
   WORKBOOK_TITLE,
 } from "./labels";
 import { type ShortlistColumnKey, shortlistTable } from "./shortlist-rows";
@@ -33,24 +34,44 @@ import { type ShortlistColumnKey, shortlistTable } from "./shortlist-rows";
 /** Shown in the file's properties. */
 export const WORKBOOK_CREATOR = "JCA Data Axle Translator";
 
-export { CRITERIA_SHEET_NAME, INTRO_DRAFTS_SHEET_NAME, SHORTLIST_SHEET_NAME };
+export { CONTACTS_SHEET_NAME, CRITERIA_SHEET_NAME, INTRO_DRAFTS_SHEET_NAME, SHORTLIST_SHEET_NAME };
 
 /**
- * The Shortlist sheet's layout (TR-28): row 1 is the synthetic note, row 2 is blank, the table
- * header is row 3 and the first shortlist row is row 4.
+ * The Shortlist sheet's layout: the table header is row 1 and the first shortlist row is row 2.
+ * (Until 2026-12-22 a synthetic note sat in row 1 and the header in row 3.)
  */
-export const SHORTLIST_NOTE_ROW = 1;
-export const SHORTLIST_HEADER_ROW = 3;
+export const SHORTLIST_HEADER_ROW = 1;
 
-/**
- * The Intro drafts sheet (TR-52) has the Shortlist sheet's layout: the note in row 1, row 2
- * blank, the header in row 3, the first draft in row 4.
- */
-export const INTRO_DRAFTS_NOTE_ROW = SHORTLIST_NOTE_ROW;
+/** The Intro drafts sheet (TR-52) has the Shortlist sheet's layout: the header in row 1, the first draft in row 2. */
 export const INTRO_DRAFTS_HEADER_ROW = SHORTLIST_HEADER_ROW;
 
 /** Intro drafts column widths in characters. Only Draft wraps. */
 const INTRO_DRAFT_WIDTHS: Record<IntroDraftColumnKey, number> = { rank: 8, recordId: 14, company: 30, draft: 90 };
+
+/** The Contacts sheet (TR-67) has the Shortlist sheet's layout: the header in row 1, the first route in row 2. */
+export const CONTACTS_HEADER_ROW = SHORTLIST_HEADER_ROW;
+
+/** Contacts column widths in characters. Only Why wraps. */
+const CONTACTS_WIDTHS: Record<ContactsColumnKey, number> = {
+  rank: 8,
+  recordId: 14,
+  company: 28,
+  kind: 14,
+  routeType: 24,
+  value: 34,
+  person: 20,
+  role: 20,
+  scope: 10,
+  evidenceLabel: 24,
+  sourceUrl: 40,
+  sourceTitle: 24,
+  sourceDate: 16,
+  targetStatus: 24,
+  pathwayStatus: 24,
+  why: 60,
+  searchesUsed: 10,
+  pagesRead: 10,
+};
 
 /** The Criteria sheet's two columns. */
 const CRITERIA_COLUMNS = [
@@ -80,10 +101,18 @@ const WIDTHS: Record<ShortlistColumnKey, number> = {
   reasons: 60,
   missing: 18,
   override: 10,
+  contactResult: 20,
+  contactStatus: 24,
+  foundContact: 26,
+  foundRouteType: 20,
+  foundEmail: 30,
+  leads: 60,
+  nextBestOption: 60,
+  otherWaysIn: 60,
 };
 
 /** Long text that wraps inside its cell instead of running across the next ones. */
-const WRAPPED: ReadonlySet<ShortlistColumnKey> = new Set(["otherExecutives", "reasons"]);
+const WRAPPED: ReadonlySet<ShortlistColumnKey> = new Set(["otherExecutives", "reasons", "leads", "nextBestOption", "otherWaysIn"]);
 
 /** Why `buildWorkbook()` refused to write the file. The Export step shows its own generic message. */
 export const FORMULA_BLOCKED_MESSAGE = "Export blocked: a cell would contain a formula.";
@@ -121,8 +150,8 @@ function toArrayBuffer(data: ExcelJS.Buffer): ArrayBuffer {
 /**
  * Adds the Criteria sheet (TR-26): a bold, frozen `Item` / `Details` header, then each section
  * of `criteriaTable()` with its heading in bold on its own row and a blank row between sections.
- * The first section (title and synthetic note) has no heading; its rows span both columns, and
- * the title is bold. Every cell is text, through `setTextCell()`, so "1.0" stays "1.0". Empty
+ * The first section (the title) has no heading; its row spans both columns, and the title is
+ * bold. Every cell is text, through `setTextCell()`, so "1.0" stays "1.0". Empty
  * strings are left as truly empty cells.
  */
 function addCriteriaSheet(workbook: ExcelJS.Workbook, sections: readonly CriteriaSection[]) {
@@ -147,7 +176,7 @@ function addCriteriaSheet(workbook: ExcelJS.Workbook, sections: readonly Criteri
     section.rows.forEach(([label, value], rowIndex) => {
       const row = sheet.getRow(rowNumber);
       if (section.heading === null) {
-        // Title and note: one cell across both columns, so the wrap uses the full width.
+        // The title: one cell across both columns, so the wrap uses the full width.
         sheet.mergeCells(rowNumber, 1, rowNumber, CRITERIA_COLUMNS.length);
         write(row.getCell(1), label, rowIndex === 0);
       } else {
@@ -159,23 +188,28 @@ function addCriteriaSheet(workbook: ExcelJS.Workbook, sections: readonly Criteri
   });
 }
 
+/** One extra sheet laid out like Shortlist (TR-52, TR-67): its name, columns, widths and rows. */
+type TableSheet<Key extends string> = {
+  name: string;
+  columns: readonly { key: Key; header: string }[];
+  rows: readonly (readonly (string | number | null)[])[];
+  widths: Record<Key, number>;
+  /** The one column whose long text wraps. */
+  wrapped: Key;
+};
+
 /**
- * Adds the Intro drafts sheet (TR-52), laid out like Shortlist: the synthetic note in bold in row
- * 1, row 2 blank, a bold header in row 3 with a filter, frozen with everything above it, then one
- * row per draft (`introDraftsTable()`). Rank is a number for a shortlisted record; every other
- * value is text through `setTextCell()`, so a draft that starts with `=` or `@` stays text.
+ * Adds a sheet laid out like Shortlist: a bold header in row 1 with a filter, frozen, then one
+ * row per table row.
+ * Used for Intro drafts (TR-52) and Contacts (TR-67). Numbers stay numbers; every string goes
+ * through `setTextCell()`, so a value that starts with `=` or `@` stays text. A null is left as
+ * a truly empty cell.
  */
-function addIntroDraftsSheet(workbook: ExcelJS.Workbook, { columns, rows }: IntroDraftsTable) {
-  const sheet = workbook.addWorksheet(INTRO_DRAFTS_SHEET_NAME, {
-    views: [{ state: "frozen", ySplit: INTRO_DRAFTS_HEADER_ROW }],
-  });
-  sheet.columns = columns.map(({ key }) => ({ key, width: INTRO_DRAFT_WIDTHS[key] }));
+function addTableSheet<Key extends string>(workbook: ExcelJS.Workbook, { name, columns, rows, widths, wrapped }: TableSheet<Key>) {
+  const sheet = workbook.addWorksheet(name, { views: [{ state: "frozen", ySplit: SHORTLIST_HEADER_ROW }] });
+  sheet.columns = columns.map(({ key }) => ({ key, width: widths[key] }));
 
-  const note = sheet.getRow(INTRO_DRAFTS_NOTE_ROW).getCell(1);
-  setTextCell(note, SYNTHETIC_NOTE);
-  note.font = { bold: true };
-
-  const header = sheet.getRow(INTRO_DRAFTS_HEADER_ROW);
+  const header = sheet.getRow(SHORTLIST_HEADER_ROW);
   columns.forEach((column, index) => {
     const cell = header.getCell(index + 1);
     setTextCell(cell, column.header);
@@ -184,27 +218,27 @@ function addIntroDraftsSheet(workbook: ExcelJS.Workbook, { columns, rows }: Intr
   });
 
   rows.forEach((values, rowIndex) => {
-    const row = sheet.getRow(INTRO_DRAFTS_HEADER_ROW + 1 + rowIndex);
+    const row = sheet.getRow(SHORTLIST_HEADER_ROW + 1 + rowIndex);
     columns.forEach((column, index) => {
       const value = values[index];
+      if (value === null) return;
       const cell = row.getCell(index + 1);
-      // Only Rank can be a number. Every string goes through setTextCell().
       if (typeof value === "number") {
         cell.value = value;
       } else {
         setTextCell(cell, value);
       }
-      cell.alignment = column.key === "draft" ? { vertical: "top", wrapText: true } : { vertical: "top" };
+      cell.alignment = column.key === wrapped ? { vertical: "top", wrapText: true } : { vertical: "top" };
     });
   });
 
   sheet.autoFilter = {
-    from: { row: INTRO_DRAFTS_HEADER_ROW, column: 1 },
-    to: { row: INTRO_DRAFTS_HEADER_ROW + rows.length, column: columns.length },
+    from: { row: SHORTLIST_HEADER_ROW, column: 1 },
+    to: { row: SHORTLIST_HEADER_ROW + rows.length, column: columns.length },
   };
 }
 
-/** What the Criteria and Intro drafts sheets need besides the ranking result. */
+/** What the Criteria, Contacts and Intro drafts sheets need besides the ranking result. */
 export type CriteriaInput = {
   /** `buildCounts()` for the same ranking result. */
   counts: Counts;
@@ -216,22 +250,37 @@ export type CriteriaInput = {
   origin: ExportBriefOrigin;
   /** The intro drafts by Record ID (TR-49), for the Intro drafts sheet. `{}` when there are none. */
   introDrafts: Readonly<Record<string, ExportIntroDraft>>;
+  /**
+   * Find contacts' results by Record ID (`searchedBusinesses()`, TR-67), for the Shortlist's
+   * contact columns and the Contacts sheet. `{}` when nothing was searched.
+   */
+  searched: Readonly<Record<string, SearchedBusiness>>;
+  /**
+   * The businesses Find contacts couldn't search (`failedBusinesses()`), by Record ID: "Couldn't
+   * search" in the Shortlist and a row with why on the Contacts sheet. Left out: none.
+   */
+  failed?: Readonly<Record<string, FailedBusiness>>;
 };
 
 /**
  * The export workbook for one ranking run, as the bytes of an .xlsx file. `mapping` is
  * `describeMapping()` for the loaded file, for the Missing column.
  *
- * Sheet `Shortlist`: row 1 is the synthetic note in bold, row 2 is blank, row 3 is a bold header
- * with a filter, frozen with everything above it, then one row per shortlist row
- * (`shortlistTable()`) from row 4. Text columns are stored as text, so long IUSA numbers and phone numbers
+ * Sheet `Shortlist`: row 1 is a bold header with a filter, frozen, then one row per shortlist row
+ * (`shortlistTable()`) from row 2. Text columns are stored as text, so long IUSA numbers and phone numbers
  * never turn into numbers or scientific notation; only Rank, Source row, Employees and Score are
  * numbers. Values the row doesn't have are left as truly empty cells.
  *
+ * Its last eight columns are what Find contacts found for the row, empty when it wasn't searched.
+ *
  * Sheet `Criteria`, after it: how the list was made (`criteriaTable()`), see `addCriteriaSheet()`.
  *
+ * Sheet `Contacts`, next, only when at least one business was searched or couldn't be (TR-67): one
+ * row per route and lead, and one per business that couldn't be searched (`contactsTable()`), laid
+ * out like Shortlist, see `addTableSheet()`.
+ *
  * Sheet `Intro drafts`, last, only when the user kept at least one non-empty draft
- * (`introDraftsTable()`), see `addIntroDraftsSheet()`.
+ * (`introDraftsTable()`), see `addTableSheet()`.
  *
  * Every text cell is a literal string with the Text format (`setTextCell()`), so a value such as
  * `=SUM(1,1)` shows as that text, never as 2. Throws `FORMULA_BLOCKED_MESSAGE` if a cell would
@@ -240,25 +289,18 @@ export type CriteriaInput = {
 export async function buildWorkbook(
   rankResult: RankResult,
   mapping: readonly MappingRow[],
-  { counts, source, now, origin, introDrafts }: CriteriaInput,
+  { counts, source, now, origin, introDrafts, searched, failed = {} }: CriteriaInput,
 ): Promise<ArrayBuffer> {
-  const { columns, rows } = shortlistTable(rankResult, mapping);
+  const { columns, rows } = shortlistTable(rankResult, mapping, searched, failed);
 
   const workbook = new ExcelJS.Workbook();
   workbook.creator = WORKBOOK_CREATOR;
-  // The file's properties say it is a synthetic demonstration too (TR-28).
   workbook.title = WORKBOOK_TITLE;
-  workbook.subject = WORKBOOK_SUBJECT;
 
   const sheet = workbook.addWorksheet(SHORTLIST_SHEET_NAME, {
     views: [{ state: "frozen", ySplit: SHORTLIST_HEADER_ROW }],
   });
   sheet.columns = columns.map(({ key }) => ({ key, width: WIDTHS[key] }));
-
-  // The note: one bold cell that runs across the empty cells next to it. Row 2 stays blank.
-  const note = sheet.getRow(SHORTLIST_NOTE_ROW).getCell(1);
-  setTextCell(note, SYNTHETIC_NOTE);
-  note.font = { bold: true };
 
   const header = sheet.getRow(SHORTLIST_HEADER_ROW);
   columns.forEach((column, index) => {
@@ -292,8 +334,11 @@ export async function buildWorkbook(
 
   addCriteriaSheet(workbook, criteriaTable({ rankResult, counts, source, now, origin }));
 
+  const contacts = contactsTable(searched, rankResult, failed);
+  if (contacts) addTableSheet(workbook, { name: CONTACTS_SHEET_NAME, ...contacts, widths: CONTACTS_WIDTHS, wrapped: "why" });
+
   const drafts = introDraftsTable(introDrafts, rankResult);
-  if (drafts) addIntroDraftsSheet(workbook, drafts);
+  if (drafts) addTableSheet(workbook, { name: INTRO_DRAFTS_SHEET_NAME, ...drafts, widths: INTRO_DRAFT_WIDTHS, wrapped: "draft" });
 
   // The backstop: no formula ever leaves this function.
   assertNoFormulas(workbook);

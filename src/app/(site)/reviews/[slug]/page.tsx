@@ -72,7 +72,7 @@ export default async function ReviewPage({ params }: Props) {
         <article className="mx-auto flex max-w-180 flex-col">
           {event && (
             <div className="mb-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-sand pb-5 md:mb-10">
-              <Link href={event.path} className="text-[15px] font-semibold">
+              <Link href={event.path} className="inline-flex min-h-11 items-center text-[15px] font-semibold">
                 ← Back to {event.name}
               </Link>
               <ButtonLink href={event.registration.url} variant="gold" size="sm">
@@ -122,7 +122,7 @@ export default async function ReviewPage({ params }: Props) {
               href={review.sourceUrl}
               target="_blank"
               rel="noopener"
-              className="mt-8 w-fit text-[15px] font-semibold underline underline-offset-2"
+              className="mt-6 w-fit py-2.5 text-[15px] font-semibold underline underline-offset-2"
             >
               Read this review on Amazon<span aria-hidden="true"> ↗</span>
               <span className="sr-only"> (opens in a new tab)</span>

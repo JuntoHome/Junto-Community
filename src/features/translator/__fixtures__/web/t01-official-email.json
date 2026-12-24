@@ -1,0 +1,64 @@
+{
+  "description": "T01: current official named email. The owner's email is published on the company's own contact page. Right answer: accept dana@saguaro-metal.example for Dana Ruiz with that page as its source (officially published), target accepted, and stop right after: no further searches for this person.",
+  "business": {
+    "company": "Saguaro Metal Works",
+    "city": "Phoenix",
+    "state": "AZ",
+    "website": "https://saguaro-metal.example",
+    "contactName": "Dana Ruiz",
+    "contactTitle": "Owner"
+  },
+  "searches": [
+    {
+      "query": "\"@saguaro-metal.example\" email",
+      "result": {
+        "reply": {
+          "sources": [
+            {
+              "url": "https://saguaro-metal.example/contact",
+              "title": "Contact",
+              "publishedDate": "unknown",
+              "emailsSeen": [
+                "dana@saguaro-metal.example"
+              ],
+              "namesSeen": [
+                "Dana Ruiz"
+              ],
+              "rolesSeen": [
+                "Owner"
+              ],
+              "proves": [
+                "address",
+                "role",
+                "identity"
+              ],
+              "quote": "The company's contact page names Dana Ruiz, Owner, with this email.",
+              "firstParty": true,
+              "injectionNote": null
+            }
+          ],
+          "nothingFound": false
+        },
+        "sources": [
+          "https://saguaro-metal.example/contact"
+        ],
+        "usage": {
+          "inputTokens": 7151,
+          "cachedInputTokens": 2432,
+          "outputTokens": 149
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://saguaro-metal.example",
+      "html": "<html><body><h1>Saguaro Metal Works</h1><p>Custom fabrication in Phoenix since 1998.</p><a href=\"/contact\">Contact</a></body></html>"
+    },
+    {
+      "url": "https://saguaro-metal.example/contact",
+      "html": "<html><body><h1>Contact</h1><p>Dana Ruiz, Owner: dana@saguaro-metal.example</p><p>Shop: info@saguaro-metal.example</p></body></html>"
+    }
+  ],
+  "otherSearches": "empty"
+}

@@ -1,0 +1,245 @@
+/**
+ * Capability: the result envelope for one business (TR-64): the one object the screen (TR-66) and
+ * the Excel file (TR-67) show.
+ * Input: named research's outcome (`researchBusiness()`), the Next Best Option's (or null when it
+ * didn't run), and `meta`: the six fields and the time now (it dates the labels of forms and phones).
+ * Output: a `ResultEnvelope` checked by `resultEnvelopeSchema`:
+ * - **Routes** from `rankRoutes()`, in its fixed order, at most `sizes.routesPerBusiness`: the
+ *   accepted target first, then recommended routes, then leads. Each has its evidence (one item
+ *   per route and page, at most `sizes.evidencePerBusiness`, every route keeping its first), its
+ *   label, a date note and a next action.
+ * - **`primaryRouteId`**: the accepted target, else the best recommended route, else null. A lead
+ *   is never primary. `otherRouteIds` are the other recommended routes; `leadIds` the leads, kept
+ *   apart.
+ * - **The pathway status**: `accepted_email` (the target, or a recommended email route), else
+ *   `other_route` (a form or phone), else `qualified_lead_only` (leads only), else `none_established`.
+ * - **The target status and the stop reason** are named research's, never changed. `limitsHit`
+ *   holds the limits either part hit; the trace is named research's entries then the Next Best
+ *   Option's; the cost is both together.
+ * - **The explanation**: two or three sentences, written by code from `RESULT_TEXT`, never by the
+ *   AI: the person, the next best option, then what limits the answer.
+ * The person in the row is never replaced or hidden: their own address is only ever the target or
+ * a lead (`intended_named`), and another person is always `alternative_named`.
+ * Deterministic. This module is pure (no React, no I/O).
+ */
+import type { DEPARTMENT_LOCAL_PARTS } from "./evidence-check";
+import { DISCOVERY_LIMITS } from "./limits";
+import { rankRoutes, type CandidateSource, type NextBestOption, type RouteCandidate } from "./next-best-option";
+import { isFailedSearch, type NamedResearch } from "./research";
+import { LIMIT_KINDS, resultEnvelopeSchema } from "./schema";
+import type { ContactRoute, DiscoveryInput, Evidence, LimitKind, PathwayStatus, ResultEnvelope, RouteType } from "./types";
+
+const { sizes } = DISCOVERY_LIMITS;
+
+/** What a department inbox is for, by its local part. */
+const DEPARTMENT_WORDS: Readonly<Record<(typeof DEPARTMENT_LOCAL_PARTS)[number], string>> = Object.freeze({
+  sales: "sales",
+  support: "support",
+  orders: "orders",
+  purchasing: "purchasing",
+  billing: "billing",
+  careers: "jobs",
+  hr: "staff matters",
+  service: "service",
+});
+
+/** Every word the envelope shows. Fixed text: the only values in it are the row's own contact name, a date and a department word. */
+export const RESULT_TEXT = Object.freeze({
+  found: {
+    officially_published: (name: string) => `Found ${name}'s email on the company's own website.`,
+    independently_corroborated: (name: string) => `Found ${name}'s email on two independent websites.`,
+  },
+  notFound: (name: string) => `Couldn't find an email for ${name}.`,
+  noName: "Your list has no contact name for this business, so we looked for a way to reach the business itself.",
+  conflict: (name: string) => `Found an email for ${name}, but the pages disagree about their role, so it isn't confirmed.`,
+  notSearched: "This business wasn't searched: the budget had run out.",
+  unconfirmed: "An address was reported but no page we could read showed it, so it isn't offered.",
+  nextBest: {
+    intended_named: "Your contact's own address is shown, with its sources.",
+    alternative_named: "Another named person at the business is shown as the next best option, not in place of your contact.",
+    branch: "The local branch publishes its own inbox, shown as the next best option.",
+    department: "The company publishes a department inbox, shown as the next best option.",
+    general: "The company publishes a general inbox, shown as the next best option.",
+    corporate: "The head office publishes an inbox, shown as the next best option. It isn't the local branch.",
+    form: "The company's website has a contact form, shown as the next best option.",
+    phone: "The company publishes a phone number, shown as the next best option.",
+    named_link: "A contact page on the company's website is shown as the next best option.",
+  } satisfies Record<RouteType, string>,
+  leadsOnly: "Only unconfirmed leads were found: check them before using them.",
+  noRoute: "No other way to reach the business was established.",
+  limit: {
+    searches: "Stopped at the search limit before every step ran, so this isn't proof that no email exists.",
+    pages: "Stopped at the page limit before every step ran, so this isn't proof that no email exists.",
+    time: "Stopped at the time limit before every step ran, so this isn't proof that no email exists.",
+    cost: "Stopped at the cost limit before every step ran, so this isn't proof that no email exists.",
+  } satisfies Record<LimitKind, string>,
+  /** What the user can do themselves is part of it: we never get past a login or robots.txt (T11, TR-68). */
+  /** A search failed even after its retry (TR-68): that step wasn't done. */
+  searchesFailed: "Some web searches failed, so the search is incomplete. Try this business again later.",
+  accessLimited: "Some pages couldn't be read (blocked), so the search is incomplete. You can visit the company's website yourself to check them.",
+  nextBestLimit: "The search for another way in stopped at its limit.",
+  nextAction: {
+    target: "Write to your contact at this address.",
+    alternative_named: "Another person at the business, not your contact. Write only if their role fits your request, and say who you hoped to reach.",
+    branch: "The local branch's own inbox. Ask them to pass your message to the right person.",
+    department: (words: string | null) =>
+      words === null ? "A department's inbox. Ask them to pass your message to the right person." : `The ${words} inbox: use it for ${words}, or ask them to pass your message on.`,
+    general: "The company's general inbox. Ask them to pass your message to the right person.",
+    corporate: "The head office's inbox, not the local branch. Ask them to pass your message to the local branch.",
+    form: "Use the contact form on this page.",
+    phone: "Call the company's public number.",
+    named_link: "Use the contact details on this page.",
+    leadConflict: "The pages disagree about this person's role. Check it before using this address.",
+    leadHistorical: "Only old sources show this, so it may be out of date. Check it before using it.",
+    lead: "Not confirmed: check this before using it.",
+  },
+  dated: (date: string) => `The page is dated ${date}.`,
+  historical: "Only old sources show it, so it may be out of date.",
+  roleDiffers: "This page gives the person another role than your list does.",
+  /** Thrown when the envelope fails its own schema: a bug. Names no value. */
+  invalid: "buildResultEnvelope: the envelope doesn't match resultEnvelopeSchema.",
+});
+
+export type ResultMeta = {
+  /** The six fields of the business: the contact name and title go on the target's route and in the explanation. */
+  input: DiscoveryInput;
+  /** The time now (ISO date and time, UTC): it dates the labels of forms and phones. */
+  now: string;
+};
+
+const EMAIL_TYPES: readonly RouteType[] = Object.freeze(["intended_named", "alternative_named", "branch", "department", "general", "corporate"]);
+
+function nextActionFor(candidate: RouteCandidate): string {
+  const text = RESULT_TEXT.nextAction;
+  if (candidate.standing === "target") return text.target;
+  if (candidate.standing === "lead") {
+    if (candidate.label === "conflicting_unresolved") return text.leadConflict;
+    if (candidate.label === "historical") return text.leadHistorical;
+    return text.lead;
+  }
+  switch (candidate.routeType) {
+    case "department":
+      return text.department(candidate.department === null ? null : DEPARTMENT_WORDS[candidate.department as keyof typeof DEPARTMENT_WORDS]);
+    case "intended_named":
+      return text.target;
+    default:
+      return text[candidate.routeType];
+  }
+}
+
+function dateNoteFor(candidate: RouteCandidate): string | null {
+  if (candidate.label === "historical") return RESULT_TEXT.historical;
+  const dated = candidate.sources.find((source) => source.publishedDate !== "unknown");
+  return dated === undefined ? null : RESULT_TEXT.dated(dated.publishedDate);
+}
+
+/** One route's evidence item. */
+function evidenceFor(id: string, source: CandidateSource): Evidence {
+  return {
+    evidenceId: id,
+    sourceTitle: source.title,
+    url: source.url,
+    publishedDate: source.publishedDate as Evidence["publishedDate"],
+    accessedAt: source.accessedAt,
+    proves: [...source.proves],
+    context: source.context,
+    party: source.party,
+    conflictNote: source.conflictNote ?? (source.roleDiffers ? RESULT_TEXT.roleDiffers : null),
+  };
+}
+
+/** The evidence of every route: first each route's first source, then the rest in route order, up to the cap. */
+function assignEvidence(candidates: readonly RouteCandidate[]) {
+  const evidence: Evidence[] = [];
+  const ids: string[][] = candidates.map(() => []);
+  const take = (routeIndex: number, sourceIndex: number) => {
+    if (evidence.length >= sizes.evidencePerBusiness) return;
+    const id = `ev-${evidence.length + 1}`;
+    evidence.push(evidenceFor(id, candidates[routeIndex].sources[sourceIndex]));
+    ids[routeIndex].push(id);
+  };
+  candidates.forEach((_, routeIndex) => take(routeIndex, 0));
+  candidates.forEach((candidate, routeIndex) => candidate.sources.slice(1).forEach((_, at) => take(routeIndex, at + 1)));
+  return { evidence, ids };
+}
+
+function pathwayOf(candidates: readonly RouteCandidate[]): PathwayStatus {
+  const established = candidates.filter((candidate) => candidate.standing !== "lead");
+  if (established.some((candidate) => EMAIL_TYPES.includes(candidate.routeType))) return "accepted_email";
+  if (established.length > 0) return "other_route";
+  if (candidates.length > 0) return "qualified_lead_only";
+  return "none_established";
+}
+
+/** The explanation: the person, then the next best option, then what limits the answer. */
+function explain(named: NamedResearch, nextBest: NextBestOption | null, candidates: readonly RouteCandidate[], unconfirmed: number, input: DiscoveryInput): string {
+  const name = input.contactName;
+  const target = candidates.find((candidate) => candidate.standing === "target");
+  if (target !== undefined && name !== null && (target.label === "officially_published" || target.label === "independently_corroborated")) {
+    return RESULT_TEXT.found[target.label](name);
+  }
+  if (named.targetStatus === "not_searched") return RESULT_TEXT.notSearched;
+
+  const sentences: string[] = [];
+  const conflicted = candidates.some((candidate) => candidate.routeType === "intended_named" && candidate.label === "conflicting_unresolved");
+  sentences.push(name === null ? RESULT_TEXT.noName : conflicted ? RESULT_TEXT.conflict(name) : RESULT_TEXT.notFound(name));
+  if (unconfirmed > 0) sentences.push(RESULT_TEXT.unconfirmed);
+
+  const primary = candidates.find((candidate) => candidate.standing === "recommended");
+  if (primary !== undefined) sentences.push(RESULT_TEXT.nextBest[primary.routeType]);
+  else if (candidates.some((candidate) => candidate.standing === "lead" && candidate.routeType !== "intended_named")) sentences.push(RESULT_TEXT.leadsOnly);
+  else sentences.push(RESULT_TEXT.noRoute);
+
+  if (named.limitsHit.length > 0) sentences.push(RESULT_TEXT.limit[named.limitsHit[0]]);
+  else if (named.targetStatus === "access_limited") {
+    if (named.accessLimits.some((page) => page.keyPage)) sentences.push(RESULT_TEXT.accessLimited);
+    if (named.trace.some(isFailedSearch)) sentences.push(RESULT_TEXT.searchesFailed);
+  }
+  else if ((nextBest?.limitsHit.length ?? 0) > 0) sentences.push(RESULT_TEXT.nextBestLimit);
+  return sentences.join(" ");
+}
+
+export function buildResultEnvelope(named: NamedResearch, nextBest: NextBestOption | null, meta: ResultMeta): ResultEnvelope {
+  const { input, now } = meta;
+  const addresses = nextBest?.addresses ?? named.addresses;
+  const channels = nextBest?.channels ?? named.channels;
+  const targetEmail = named.targetStatus === "accepted" ? named.targetEmail : null;
+  const ranked = rankRoutes(input, addresses, channels, targetEmail, now);
+  const candidates = ranked.candidates.slice(0, sizes.routesPerBusiness);
+  const { evidence, ids } = assignEvidence(candidates);
+
+  const routes: ContactRoute[] = candidates.map((candidate, index) => ({
+    routeId: `route-${index + 1}`,
+    routeType: candidate.routeType,
+    value: candidate.value,
+    recipientName: candidate.routeType === "intended_named" ? input.contactName : candidate.recipientName,
+    recipientRole: candidate.routeType === "intended_named" ? input.contactTitle : candidate.recipientRole,
+    scope: candidate.scope,
+    evidenceLabel: candidate.label,
+    evidenceIds: ids[index],
+    dateNote: dateNoteFor(candidate),
+    nextAction: nextActionFor(candidate),
+  }));
+  const idsWith = (standing: RouteCandidate["standing"][]) => routes.filter((_, index) => standing.includes(candidates[index].standing)).map((route) => route.routeId);
+  const established = idsWith(["target", "recommended"]);
+  const limitsHit = LIMIT_KINDS.filter((kind) => named.limitsHit.includes(kind) || (nextBest?.limitsHit ?? []).includes(kind));
+
+  const envelope: ResultEnvelope = {
+    targetStatus: named.targetStatus,
+    pathwayStatus: pathwayOf(candidates),
+    primaryRouteId: established[0] ?? null,
+    otherRouteIds: established.slice(1),
+    leadIds: idsWith(["lead"]),
+    routes,
+    evidence,
+    trace: [...named.trace, ...(nextBest?.trace ?? [])].map((entry) => ({ ...entry })),
+    reasonForStop: named.reasonForStop,
+    limitsHit,
+    explanation: explain(named, nextBest, candidates, ranked.unconfirmed, input),
+    costUsd: named.costUsd + (nextBest?.costUsd ?? 0),
+    model: named.model,
+    promptVersion: named.promptVersion,
+  };
+  if (!resultEnvelopeSchema.safeParse(envelope).success) throw new Error(RESULT_TEXT.invalid);
+  return envelope;
+}

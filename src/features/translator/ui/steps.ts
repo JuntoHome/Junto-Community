@@ -32,9 +32,8 @@ export const STEPS = [
 
 export type StepId = (typeof STEPS)[number]["id"];
 
-/** The Upload step's hero: the badge above the heading and the line under it, with the AI on or off. */
+/** The Upload step's hero: the line under the heading, with the AI on or off. */
 export const UPLOAD_HERO = {
-  badge: { ai: "AI search assistant", off: "Data Axle Translator" },
   description: {
     ai: "Open a workbook of business contacts, tell the assistant who you're looking for, and get a ranked, explained shortlist to download. Your file stays in your browser.",
     off: STEPS[0].description,

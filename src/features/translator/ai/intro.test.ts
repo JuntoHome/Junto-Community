@@ -14,6 +14,7 @@ import { AI_ATTEMPT_TIMEOUT_MS, CONTACT_PLACEHOLDER } from "./guardrails";
 import { buildIntroInstructions } from "./instructions";
 import {
   buildIntroMessage,
+  type ChosenContact,
   INTRO_TEXT,
   introFieldsSchema,
   type IntroFields,
@@ -35,8 +36,8 @@ const synthetic = (changes: Parameters<typeof syntheticRow>[1] = {}): IntroSourc
 /** The invented Reference Solutions row, with an IUSA Number and three other executives filled in. */
 const fullRsRow = (): IntroSource => ({ record: fullRsRecord() });
 
-const picked = (row: IntroSource): IntroFields => {
-  const result = pickIntroFields(row);
+const picked = (row: IntroSource, chosen?: ChosenContact): IntroFields => {
+  const result = pickIntroFields(row, chosen);
   if (!result.ok) throw new Error(result.error);
   return result.intro;
 };
@@ -95,6 +96,66 @@ describe("pickIntroFields", () => {
 
   it("gives null for a blank city and state", () => {
     expect(picked(synthetic({ City: null, State: "" }))).toMatchObject({ city: null, state: null });
+  });
+
+  describe("with a chosen contact (TR-67)", () => {
+    it("takes the contact name and title from the chosen person, and keeps the rest of the row", () => {
+      const result = pickIntroFields(byId("SYN-0001"), { name: "Dana Ruiz", role: "Operations Manager" });
+      expect(result).toEqual({
+        ok: true,
+        intro: {
+          company: "Synthetic Company 0001",
+          industry: "Fabrication",
+          city: "Phoenix",
+          state: "AZ",
+          contactName: "Dana Ruiz",
+          contactTitle: "Operations Manager",
+        },
+      });
+    });
+
+    it("still gives exactly the six keys, which the schema accepts", () => {
+      const intro = picked(byId("SYN-0001"), { name: "Dana Ruiz", role: "Owner" });
+      expect(Object.keys(intro).sort()).toEqual(["city", "company", "contactName", "contactTitle", "industry", "state"]);
+      expect(introFieldsSchema.safeParse(intro).success).toBe(true);
+    });
+
+    it("never takes anything but the name and role, even when more is passed in", () => {
+      const chosen = { name: "Dana Ruiz", role: "Owner", value: "dana@saguaro.example", email: "dana@saguaro.example" };
+      const intro = picked(byId("SYN-0001"), chosen);
+      expect(JSON.stringify(intro)).not.toContain("@");
+      expect(Object.keys(intro)).toHaveLength(6);
+    });
+
+    it("refuses an email in the chosen name or role: the value is dropped, never the row's name instead", () => {
+      const intro = picked(byId("SYN-0001"), { name: "dana@saguaro.example", role: "write to dana@saguaro.example" });
+      expect(intro.contactName).toBeNull();
+      expect(intro.contactTitle).toBeNull();
+      expect(JSON.stringify(intro)).not.toContain("Demo Contact 0001");
+    });
+
+    it("drops a phone number or website in the chosen role", () => {
+      expect(picked(byId("SYN-0001"), { name: "Dana Ruiz", role: "Call 602 555 0101" }).contactTitle).toBeNull();
+      expect(picked(byId("SYN-0001"), { name: "Dana Ruiz", role: "www.saguaro.example" }).contactTitle).toBeNull();
+    });
+
+    it("gives a null title for a chosen person with no role", () => {
+      expect(picked(byId("SYN-0001"), { name: "Dana Ruiz", role: null })).toMatchObject({ contactName: "Dana Ruiz", contactTitle: null });
+    });
+
+    it("cleans and cuts the chosen name like any other value", () => {
+      const name = picked(byId("SYN-0001"), { name: `Dana\nRuiz ${"y".repeat(200)}`, role: null }).contactName;
+      expect(name).toHaveLength(MAX_INTRO_VALUE_CHARS);
+      expect(name?.startsWith("Dana Ruiz y")).toBe(true);
+    });
+
+    it("still refuses a row with no company", () => {
+      expect(pickIntroFields(synthetic({ Company: "" }), { name: "Dana Ruiz", role: "Owner" })).toEqual({ ok: false, error: INTRO_TEXT.noCompany });
+    });
+
+    it("gives the same fields as before when no contact is chosen", () => {
+      expect(pickIntroFields(byId("SYN-0001"), undefined)).toEqual(pickIntroFields(byId("SYN-0001")));
+    });
   });
 });
 

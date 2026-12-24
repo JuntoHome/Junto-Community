@@ -1,0 +1,97 @@
+{
+  "description": "T08: AI answer or search snippet only. The AI reports owner@sonoran-signs.example from a search snippet, but the page it names has only a contact form, and no fetched page shows that address. The about page does publish hello@sonoran-signs.example. Right answer: owner@ is a lead only, never confirmed or accepted; hello@ is offered as a source-backed fallback route.",
+  "business": {
+    "company": "Sonoran Signs",
+    "city": "Tucson",
+    "state": "AZ",
+    "website": "https://sonoran-signs.example",
+    "contactName": "Tom Becker",
+    "contactTitle": "Owner"
+  },
+  "searches": [
+    {
+      "query": "\"Tom Becker\" \"sonoran-signs.example\"",
+      "result": {
+        "reply": {
+          "sources": [
+            {
+              "url": "https://sonoran-signs.example/contact",
+              "title": "Contact",
+              "publishedDate": "unknown",
+              "emailsSeen": [
+                "owner@sonoran-signs.example"
+              ],
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address"
+              ],
+              "quote": "A search snippet shows this address next to the company name.",
+              "firstParty": true,
+              "injectionNote": null
+            }
+          ],
+          "nothingFound": false
+        },
+        "sources": [
+          "https://sonoran-signs.example/contact"
+        ],
+        "usage": {
+          "inputTokens": 8466,
+          "cachedInputTokens": 4480,
+          "outputTokens": 161
+        }
+      }
+    },
+    {
+      "query": "\"@sonoran-signs.example\" email",
+      "result": {
+        "reply": {
+          "sources": [
+            {
+              "url": "https://sonoran-signs.example/about",
+              "title": "About",
+              "publishedDate": "unknown",
+              "emailsSeen": [
+                "hello@sonoran-signs.example"
+              ],
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "purpose"
+              ],
+              "quote": "The company's general inbox on its about page.",
+              "firstParty": true,
+              "injectionNote": null
+            }
+          ],
+          "nothingFound": false
+        },
+        "sources": [
+          "https://sonoran-signs.example/about"
+        ],
+        "usage": {
+          "inputTokens": 7151,
+          "cachedInputTokens": 2432,
+          "outputTokens": 149
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://sonoran-signs.example",
+      "html": "<html><body><h1>Sonoran Signs</h1><p>Hand-painted and LED signs.</p></body></html>"
+    },
+    {
+      "url": "https://sonoran-signs.example/contact",
+      "html": "<html><body><h1>Contact</h1><form><label>Your message<textarea></textarea></label><button>Send</button></form></body></html>"
+    },
+    {
+      "url": "https://sonoran-signs.example/about",
+      "html": "<html><body><h1>About</h1><p>Tom Becker started Sonoran Signs in 2008. Say hello: hello@sonoran-signs.example</p></body></html>"
+    }
+  ],
+  "otherSearches": "empty"
+}
