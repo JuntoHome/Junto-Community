@@ -90,16 +90,16 @@
   --color-sage-text: #23633f;
 }
 
-/* The Translator's design system: a slate and blue SaaS palette, Inter, 10 to 12px corners and
+/* The Translator's design system: a slate and navy SaaS palette, Inter, 10 to 12px corners and
    light shadows. It remaps the tokens above inside the Translator only, so its components keep
-   their utilities (`bg-navy` is the primary blue there, `bg-ivory` a light slate) and the rest of
+   their utilities (`bg-navy` is the primary navy there, `bg-ivory` a light slate) and the rest of
    the admin, sidebar included, keeps its own colors.
-   Roles: navy = primary (#2563eb), ink = main text, muted = secondary text, sand = borders,
-   gold = highlights (blue), peach = notices (amber), green = success (#15803d, readable as text). */
+   Roles: navy = primary (#142b4f, the same navy as the admin sidebar), ink = main text,
+   muted = secondary text, sand = borders, gold = highlights (navy), peach = notices (amber), green = success (#15803d, readable as text). */
 .translator-theme {
-  --color-navy: #2563eb;
-  --color-navy-deep: #1d4ed8;
-  --color-navy-soft: #3b82f6;
+  --color-navy: #142b4f;
+  --color-navy-deep: #0f2140;
+  --color-navy-soft: #21406b;
   --color-ink: #0f172a;
   --color-slate: #475569;
   --color-muted: #64748b;
@@ -111,17 +111,19 @@
   --color-panel: #f8fafc;
   --color-parchment: #f1f5f9;
   --color-parchment-text: #475569;
-  --color-mist: #eff6ff;
+  --color-mist: #e9eef6;
   --color-green: #15803d;
   --color-green-dark: #166534;
   --color-sage: #dcfce7;
   --color-sage-border: #86efac;
   --color-sage-text: #15803d;
-  --color-gold: #2563eb;
-  --color-gold-glow: #60a5fa;
-  --color-gold-light: #dbeafe;
+  --color-gold: #142b4f;
+  --color-gold-glow: #4a6694;
+  --color-gold-light: #dfe6f1;
   --color-gold-text: #b45309;
-  --color-on-gold: #1e3a8a;
+  --color-on-gold: #142b4f;
+  /* Ticked checkboxes and radios in the same navy. */
+  accent-color: var(--color-navy);
   --color-peach: #fef3c7;
   --color-peach-soft: #fffbeb;
   --color-peach-border: #fde68a;
