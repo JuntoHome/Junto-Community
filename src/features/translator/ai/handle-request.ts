@@ -37,6 +37,8 @@ export type AiRouteDeps = {
   getAdmin: () => Promise<{ userId: string } | null>;
   /** Whether Chat with AI is switched on (client.ts). */
   aiEnabled: () => boolean;
+  /** Whether Find contacts is switched on (client.ts), so the chat points to it only when it is there. */
+  discoveryEnabled: () => boolean;
   /** The AI call the capabilities use. */
   callAi: AiCall;
   /** True when this admin is over the limit. Counts the request. */
@@ -147,7 +149,9 @@ async function handle(request: Request, deps: AiRouteDeps): Promise<Response> {
 
   const input = parsed.request;
   const run: Promise<InterviewResult | IntroResult> =
-    input.kind === "interview" ? runInterviewTurn(input, deps.callAi) : runIntroDraft(input, deps.callAi);
+    input.kind === "interview"
+      ? runInterviewTurn({ ...input, findContacts: deps.discoveryEnabled() }, deps.callAi)
+      : runIntroDraft(input, deps.callAi);
   let result: InterviewResult | IntroResult;
   try {
     // The whole request, retry included. Each attempt has its own 12-second limit in the capability.

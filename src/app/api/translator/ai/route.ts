@@ -1,4 +1,4 @@
-import { aiEnabled, createOpenAiCall } from "@/features/translator/ai/client";
+import { aiEnabled, createOpenAiCall, discoveryEnabled } from "@/features/translator/ai/client";
 import { AI_REQUESTS_PER_WINDOW, handleAiRequest } from "@/features/translator/ai/handle-request";
 import { getAdmin } from "@/lib/auth";
 import { isRateLimited } from "@/lib/rate-limit";
@@ -16,6 +16,7 @@ export function POST(request: Request) {
   return handleAiRequest(request, {
     getAdmin,
     aiEnabled,
+    discoveryEnabled,
     callAi: createOpenAiCall(),
     // Only requests that went through count, so the limit lifts as the 10 minutes move on.
     rateLimit: (userId) => isRateLimited(`translator-ai:${userId}`, AI_REQUESTS_PER_WINDOW, Date.now(), { countRefused: false }),
