@@ -855,8 +855,11 @@ Exactly `rankResult.shortlist`, in the same order, so it has as many rows as the
 | Found contact | The person on the route to use first (the result's primary route), as `Name (Role)`, the same format as Other executives. Empty when that route names no one (an inbox) | Text |
 | Found route type | The primary route's type, for example `Named contact (the person in your list)`, `General inbox` or `Department inbox` (`RESULT_WORDS.routeType()`), so an inbox in Found email never reads as the person's own address. Empty with no route | Text |
 | Found email | The primary route's email, when it is an email (a person's or an inbox). Empty for a form, a page or a phone, or no route | Text |
+| Leads | The result's leads (`leadIds`), not verified, one per line: `Named contact: Ellen Park, Branch Manager, ellen@... (Conflicting/unresolved)`. Each line is the route type, the person and role when there are any, the value, and the evidence label unless it is `Officially published` or `Independently corroborated` | Text |
+| Next Best Option | The primary route, in the same form. Empty when the person's own email was accepted (Contact found): that is in Found contact and Found email | Text |
+| Other Ways In | The other established routes (`otherRouteIds`), one per line, in the same form | Text |
 
-The last five are empty for a row that wasn't searched, and always present, even with Find contacts off. A row whose search failed or was stopped has only `Couldn't search` in Find contacts result. Every route and lead is on the [Contacts sheet](#sheet-contacts).
+The last eight are empty for a row that wasn't searched, and always present, even with Find contacts off. A row whose search failed or was stopped has only `Couldn't search` in Find contacts result. Every route and lead is on the [Contacts sheet](#sheet-contacts).
 
 - **Blanks stay blank.** A value the row doesn't have is left as a truly empty cell (`shortlistTable()` gives `null`): never `""`, `Unknown` or `None`. The same goes for an empty Duplicate IDs, Other executives, Missing or Override.
 - **Text and numbers.** Only Rank, Source row, Employees and Score are numbers. Everything else is stored as text with Excel's Text format (`@`), so a long IUSA Number or a phone number never becomes a number or scientific notation, even when the source cell was a number. Excel may mark a digits-only Record ID with a small "number stored as text" triangle; that is expected. The sheet has no ZIP column.
@@ -2155,7 +2158,7 @@ The person line follows the person's own search: with a route to use first but t
 
 ### Excel with contacts
 
-Built in TR-67. The Shortlist sheet's last five columns (`Find contacts result`, `Contact status`, `Found contact`, `Found route type`, `Found email`) and the [Contacts sheet](#sheet-contacts) carry what Find contacts found; see [Excel export](#excel-export). The intro draft can use a contact found: [The intro draft](#the-intro-draft) and [The intro panel](#the-intro-panel).
+Built in TR-67. The Shortlist sheet's last eight columns (`Find contacts result`, `Contact status`, `Found contact`, `Found route type`, `Found email`, and the card's three groups `Leads`, `Next Best Option`, `Other Ways In`) and the [Contacts sheet](#sheet-contacts) carry what Find contacts found; see [Excel export](#excel-export). The intro draft can use a contact found: [The intro draft](#the-intro-draft) and [The intro panel](#the-intro-panel).
 
 ```mermaid
 flowchart LR

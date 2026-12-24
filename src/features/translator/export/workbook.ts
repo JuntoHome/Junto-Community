@@ -106,10 +106,13 @@ const WIDTHS: Record<ShortlistColumnKey, number> = {
   foundContact: 26,
   foundRouteType: 20,
   foundEmail: 30,
+  leads: 60,
+  nextBestOption: 60,
+  otherWaysIn: 60,
 };
 
 /** Long text that wraps inside its cell instead of running across the next ones. */
-const WRAPPED: ReadonlySet<ShortlistColumnKey> = new Set(["otherExecutives", "reasons"]);
+const WRAPPED: ReadonlySet<ShortlistColumnKey> = new Set(["otherExecutives", "reasons", "leads", "nextBestOption", "otherWaysIn"]);
 
 /** Why `buildWorkbook()` refused to write the file. The Export step shows its own generic message. */
 export const FORMULA_BLOCKED_MESSAGE = "Export blocked: a cell would contain a formula.";
@@ -268,7 +271,7 @@ export type CriteriaInput = {
  * never turn into numbers or scientific notation; only Rank, Source row, Employees and Score are
  * numbers. Values the row doesn't have are left as truly empty cells.
  *
- * Its last five columns are what Find contacts found for the row (TR-67), empty when it wasn't searched.
+ * Its last eight columns are what Find contacts found for the row, empty when it wasn't searched.
  *
  * Sheet `Criteria`, after it: how the list was made (`criteriaTable()`), see `addCriteriaSheet()`.
  *

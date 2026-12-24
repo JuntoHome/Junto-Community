@@ -1,4 +1,4 @@
-import { DISCOVERY_TEXT, type FailedBusiness, RESULT_WORDS, resultStatusText, ROUTE_VALUE_KINDS, type SearchedBusiness } from "../discovery";
+import { type ContactRoute, DISCOVERY_TEXT, type FailedBusiness, RESULT_WORDS, resultKind, resultStatusText, ROUTE_VALUE_KINDS, type SearchedBusiness } from "../discovery";
 import type { MappingRow } from "../import/describe-mapping";
 import type { Executive } from "../import/fields";
 import type { Text } from "../normalize/types";
@@ -14,11 +14,13 @@ import { MISSING_SEPARATOR, missingFields } from "../ranking/missing";
  * and Missing values as the screen, and its length is the counts summary's "exported" figure.
  * Omitted rows aren't on it: the Criteria sheet (TR-26) lists them with the overrides.
  *
- * The last five columns (TR-67) are what Find contacts found for the row, and stay empty for a
+ * The last eight columns are what Find contacts found for the row, and stay empty for a
  * row that wasn't searched: the result in the screen's words ("Next best option", or "Couldn't
  * search" for a failed or stopped search), the person's status, the person on the route to use
  * first, that route's type ("General inbox"), so an inbox never reads as the person's own email,
- * and its email. The Contacts sheet (`contacts-rows.ts`) has every route and lead.
+ * and its email. Then the result card's three groups, one route per line in a cell: Leads (not
+ * verified), Next Best Option (the route to use first, empty when the person's own email was
+ * accepted: they are in Found contact and Found email) and Other Ways In. The Contacts sheet (`contacts-rows.ts`) has every route and lead.
  *
  * Pure and deterministic: no React, no I/O, no logging.
  */
@@ -56,6 +58,9 @@ export const SHORTLIST_COLUMNS = [
   { key: "foundContact", header: "Found contact", kind: "text" },
   { key: "foundRouteType", header: "Found route type", kind: "text" },
   { key: "foundEmail", header: "Found email", kind: "text" },
+  { key: "leads", header: "Leads", kind: "text" },
+  { key: "nextBestOption", header: "Next Best Option", kind: "text" },
+  { key: "otherWaysIn", header: "Other Ways In", kind: "text" },
 ] as const satisfies readonly { key: string; header: string; kind: CellKind }[];
 
 export type ShortlistColumn = (typeof SHORTLIST_COLUMNS)[number];
@@ -68,6 +73,8 @@ export const OVERRIDE_TEXT = { pinned: "Pinned" } as const;
 const ID_SEPARATOR = ", ";
 /** Joins Other executives. */
 const EXECUTIVE_SEPARATOR = "; ";
+/** Joins the routes of Leads and Other Ways In: a line break, so each is on its own line in the cell. */
+const ROUTE_SEPARATOR = "\n";
 
 export type ShortlistTable = { columns: readonly ShortlistColumn[]; rows: CellValue[][] };
 
@@ -85,21 +92,53 @@ function executiveText({ name, title }: Executive): string | null {
   return name === null ? `(${title})` : `${name} (${title})`;
 }
 
-type FoundCells = Pick<Record<ShortlistColumnKey, CellValue>, "contactResult" | "contactStatus" | "foundContact" | "foundRouteType" | "foundEmail">;
+type FoundKey = "contactResult" | "contactStatus" | "foundContact" | "foundRouteType" | "foundEmail" | "leads" | "nextBestOption" | "otherWaysIn";
+type FoundCells = Pick<Record<ShortlistColumnKey, CellValue>, FoundKey>;
 
-/** The Find contacts columns (TR-67) for one searched business. */
+/** Labels that need no mention: the route is as published as it looks. Any other is shown after it. */
+const PLAIN_LABELS: ReadonlySet<ContactRoute["evidenceLabel"]> = new Set(["officially_published", "independently_corroborated"]);
+
+/**
+ * One route on one line: "Another named contact: Ray Kim, Practice Manager, ray@example.invalid",
+ * "Phone: (602) 555-0142", with a cautionary label after it ("(Historical)"). Its source page is
+ * on the Contacts sheet.
+ */
+function routeLine(route: ContactRoute): string {
+  // Short here: the Contacts sheet and Found route type say "(the person in your list)".
+  const type = route.routeType === "intended_named" ? "Named contact" : RESULT_WORDS.routeType(route.routeType);
+  const parts = [route.recipientName, route.recipientRole, route.value].filter((part) => part !== null);
+  const label = PLAIN_LABELS.has(route.evidenceLabel) ? "" : ` (${RESULT_WORDS.evidenceLabel(route.evidenceLabel)})`;
+  return `${type}: ${parts.join(", ")}${label}`;
+}
+
+/** The Find contacts columns for one searched business. */
 function foundCells({ result }: SearchedBusiness): FoundCells {
   const primary = result.routes.find((route) => route.routeId === result.primaryRouteId);
+  const lines = (ids: readonly string[]) =>
+    joined(ids.flatMap((id) => result.routes.filter((route) => route.routeId === id).map(routeLine)), ROUTE_SEPARATOR);
   return {
     contactResult: resultStatusText(result),
     contactStatus: RESULT_WORDS.targetStatus(result.targetStatus),
     foundContact: primary ? executiveText({ name: primary.recipientName, title: primary.recipientRole }) : null,
     foundRouteType: primary ? RESULT_WORDS.routeType(primary.routeType) : null,
     foundEmail: primary && ROUTE_VALUE_KINDS[primary.routeType] === "email" ? primary.value : null,
+    leads: lines(result.leadIds),
+    // The person's own accepted email is the contact found, not a next best option.
+    nextBestOption: primary && resultKind(result) !== "found" ? routeLine(primary) : null,
+    otherWaysIn: lines(result.otherRouteIds),
   };
 }
 
-const NOT_SEARCHED: FoundCells = Object.freeze({ contactResult: null, contactStatus: null, foundContact: null, foundRouteType: null, foundEmail: null });
+const NOT_SEARCHED: FoundCells = Object.freeze({
+  contactResult: null,
+  contactStatus: null,
+  foundContact: null,
+  foundRouteType: null,
+  foundEmail: null,
+  leads: null,
+  nextBestOption: null,
+  otherWaysIn: null,
+});
 
 /** A business Find contacts couldn't search (failed or stopped): only the result says so; the Contacts sheet has why. */
 const COULD_NOT_SEARCH: FoundCells = Object.freeze({ ...NOT_SEARCHED, contactResult: DISCOVERY_TEXT.status.failed });
