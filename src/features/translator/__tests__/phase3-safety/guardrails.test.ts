@@ -66,9 +66,9 @@ const consoleCalls = () => consoleSpies.flatMap((spy) => spy.mock.calls.map((cal
 // ---------------------------------------------------------------------------------------------
 
 it("guardrail: the caps stay as limits.ts sets them", () => {
-  expect(research).toMatchObject({ namedSearches: 12, nextBestSearches: 5, namedPages: 15, nextBestPages: 15, pagesPerStep: 3 });
-  expect(fetching).toMatchObject({ maxRedirects: 3, requestsPerDomain: 5 });
-  expect(time).toMatchObject({ callTimeoutMs: 20_000, businessTimeoutMs: 120_000, pageFetchTimeoutMs: 10_000 });
+  expect(research).toMatchObject({ namedSearches: 14, nextBestSearches: 5, namedPages: 40, nextBestPages: 15, pagesPerStep: 3 });
+  expect(fetching).toMatchObject({ maxRedirects: 3, requestsPerDomain: 5, ownSiteRequests: 12, ownContactPages: 5, domainChecks: 3 });
+  expect(time).toMatchObject({ callTimeoutMs: 20_000, businessTimeoutMs: 180_000, pageFetchTimeoutMs: 20_000 });
   expect(cost).toMatchObject({ businessCapUsd: 0.3, runCapUsd: 3 });
   expect(run).toMatchObject({ businessesPerRun: 10, businessesAtOnce: 3 });
   // Frozen: no code can raise one at run time.
@@ -138,14 +138,13 @@ describe("guardrail: caps per business, on a hostile web", () => {
       },
       fetchPage: pages.fetchPage,
     });
-    // It really was pushed: research stopped at a limit, not because it ran out of work.
-    expect(result.targetStatus).toBe("unresolved_at_limit");
-    expect(result.limitsHit.length).toBeGreaterThan(0);
+    // It really was pushed: every site was asked for as many pages as it may be.
+    expect(result.trace.some((entry) => entry.reason?.includes("requests to one site"))).toBe(true);
     expect(searches.length).toBeLessThanOrEqual(research.namedSearches + research.nextBestSearches);
     expect(pages.asked.length).toBeLessThanOrEqual(research.namedPages + research.nextBestPages);
     expect(Math.max(...pagesPerSearch(result))).toBeLessThanOrEqual(research.pagesPerStep);
     for (const site of SITES) {
-      expect(pages.asked.filter((url) => new URL(url).host === site).length, site).toBeLessThanOrEqual(fetching.requestsPerDomain);
+      expect(pages.asked.filter((url) => new URL(url).host === site).length, site).toBe(site === SITES[0] ? fetching.ownSiteRequests : fetching.requestsPerDomain);
     }
     // The trace counts the same searches the web saw.
     expect(result.trace.filter((entry) => entry.query !== null).length).toBe(searches.length);

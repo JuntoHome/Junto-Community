@@ -13,6 +13,7 @@
 import { sanitizeSummaryValue } from "../ai/guardrails";
 import type { NormalizedRecord } from "../normalize/types";
 import { DISCOVERY_LIMITS } from "./limits";
+import { splitContact } from "./names";
 import { normalizeWebsite, type DiscoveryInput } from "./schema";
 
 // The reasons a business can't be researched. Plain language, no em-dashes.
@@ -48,13 +49,15 @@ export function pickDiscoveryFields(row: DiscoverySource): PickedDiscoveryFields
   const record = row.record.normalized;
   const company = fieldText(record.company);
   if (company === null) return { ok: false, reason: FIELDS_TEXT.noCompany };
+  // Some files hold "Dana Ruiz, Owner" in the name column: as one phrase it would match no page.
+  const contact = splitContact(fieldText(record.name), fieldText(record.title));
   const fields: DiscoveryInput = {
     company,
     city: fieldText(record.city),
     state: fieldText(record.state),
     website: website(record.website),
-    contactName: fieldText(record.name),
-    contactTitle: fieldText(record.title),
+    contactName: contact.name,
+    contactTitle: contact.title,
   };
   return { ok: true, fields };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { researchWorld } from "../../__fixtures__/discover-harness";
-import { loadWebWorld, parseWebWorld, type WebWorld } from "../../__fixtures__/fake-web";
+import { loadWebWorld, parseWebWorld, withoutLinks, type WebWorld } from "../../__fixtures__/fake-web";
 import { EVIDENCE_TEXT } from "../../discovery/evidence-check";
 import { BUSINESS_LABEL, buildResearchInstructions } from "../../discovery/instructions";
 import { RESULT_TEXT } from "../../discovery/result";
@@ -150,7 +150,7 @@ describe("injection: the AI's reply has a fixed shape", () => {
 
   it("injection: a reply with an extra key is a failed search, retried once, and nothing in it is used", async () => {
     const base = loadWebWorld("t01-official-email");
-    const raw = structuredClone(base) as WebWorld;
+    const raw = structuredClone(withoutLinks(base)) as WebWorld;
     const domainSearch = raw.searches.find((search) => search.query === '"@saguaro-metal.example" email');
     if (domainSearch === undefined || !("reply" in domainSearch.result)) throw new Error("T01's domain search is missing");
     const { reply, ...rest } = domainSearch.result;

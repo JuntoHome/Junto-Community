@@ -108,7 +108,7 @@ describe("contactsTable", () => {
       "Searches used": searches,
       "Pages read": pages,
     });
-    expect([searches, pages]).toEqual([4, 2]);
+    expect([searches, pages]).toEqual([0, 2]);
     // The inbox has no person.
     expect(named(table!.rows[1])).toMatchObject({ "Route type": "General inbox", Person: null, Role: null });
   });
@@ -142,10 +142,10 @@ describe("contactsTable", () => {
       "Source URL": null,
       "Source title": null,
       "Source date": null,
-      "Target status": "Incomplete/access-limited",
+      "Target status": "Not every step got an answer",
       "Pathway status": "None established",
       Why: nothing.explanation,
-      "Searches used": 16,
+      "Searches used": 18,
       "Pages read": 4,
     });
   });

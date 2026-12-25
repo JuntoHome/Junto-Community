@@ -174,10 +174,10 @@ type DiscoveryInput = {                                // discoveryInputSchema i
 | Body | 8 KB (8,192 bytes), by `Content-Length` and by the bytes actually read. The largest valid body is under 4 KB | `DISCOVER_MAX_BODY_BYTES` (`discovery/request-schema.ts`) |
 | Businesses per request | 1 | `discoverRequestSchema` |
 | Requests per admin | 20 per 10 minutes (two full runs of 10 businesses), per server instance (best effort); only requests that went through count | `DISCOVER_REQUESTS_PER_WINDOW` (`discovery/handle-discover-request.ts`) |
-| Searches and pages per business | 12 searches and 15 pages for named research, then 5 and 15 for the Next Best Option | `DISCOVERY_LIMITS.research` (`discovery/limits.ts`) |
+| Searches and pages per business | 14 searches and 40 pages for named research, then 5 and 15 for the Next Best Option | `DISCOVERY_LIMITS.research` (`discovery/limits.ts`) |
 | Cost per business | $0.30, shared by both parts | `DISCOVERY_LIMITS.cost.businessCapUsd` |
-| Time per business | 120 seconds, both parts together | `DISCOVERY_LIMITS.time.businessTimeoutMs` |
-| Vercel function duration | 150 seconds: the 120 s plus time to build, check and send the result | `export const maxDuration = 150` in `route.ts` |
+| Time per business | 180 seconds, both parts together | `DISCOVERY_LIMITS.time.businessTimeoutMs` |
+| Vercel function duration | 210 seconds: the 180 s plus time to build, check and send the result | `export const maxDuration = 210` in `route.ts` |
 
 The run cap ($3.00) and the 10 businesses per run are kept by the browser (TR-66, at most 3 requests at once): the route sees one business per request and keeps nothing between requests.
 

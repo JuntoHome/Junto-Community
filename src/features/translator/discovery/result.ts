@@ -23,11 +23,13 @@
  * Deterministic. This module is pure (no React, no I/O).
  */
 import type { DEPARTMENT_LOCAL_PARTS } from "./evidence-check";
+import { failedStages, isFailedSearch } from "./failed-searches";
 import { DISCOVERY_LIMITS } from "./limits";
+import { registrableDomain } from "./evidence-check";
 import { rankRoutes, type CandidateSource, type NextBestOption, type RouteCandidate } from "./next-best-option";
-import { isFailedSearch, type NamedResearch } from "./research";
-import { LIMIT_KINDS, resultEnvelopeSchema } from "./schema";
-import type { ContactRoute, DiscoveryInput, Evidence, LimitKind, PathwayStatus, ResultEnvelope, RouteType } from "./types";
+import type { NamedResearch } from "./research";
+import { LIMIT_KINDS, RESEARCH_STAGE_WORDS, resultEnvelopeSchema } from "./schema";
+import type { ContactRoute, DiscoveryInput, Evidence, LimitKind, PathwayStatus, ResearchStage, ResultEnvelope, RouteType } from "./types";
 
 const { sizes } = DISCOVERY_LIMITS;
 
@@ -41,6 +43,13 @@ const DEPARTMENT_WORDS: Readonly<Record<(typeof DEPARTMENT_LOCAL_PARTS)[number],
   careers: "jobs",
   hr: "staff matters",
   service: "service",
+  parts: "parts",
+  marketing: "marketing",
+  wholesale: "wholesale orders",
+  accounting: "accounting",
+  payables: "invoices and payments",
+  shipping: "shipping",
+  jobs: "jobs",
 });
 
 /** Every word the envelope shows. Fixed text: the only values in it are the row's own contact name, a date and a department word. */
@@ -50,6 +59,8 @@ export const RESULT_TEXT = Object.freeze({
     independently_corroborated: (name: string) => `Found ${name}'s email on two independent websites.`,
   },
   notFound: (name: string) => `Couldn't find an email for ${name}.`,
+  /** An unverified address in their name is shown as a lead. */
+  leadFound: (name: string) => `Couldn't verify an email for ${name}. A possible address is shown as a lead: check it before using it.`,
   noName: "Your list has no contact name for this business, so we looked for a way to reach the business itself.",
   conflict: (name: string) => `Found an email for ${name}, but the pages disagree about their role, so it isn't confirmed.`,
   notSearched: "This business wasn't searched: the budget had run out.",
@@ -61,6 +72,7 @@ export const RESULT_TEXT = Object.freeze({
     department: "The company publishes a department inbox, shown as the next best option.",
     general: "The company publishes a general inbox, shown as the next best option.",
     corporate: "The head office publishes an inbox, shown as the next best option. It isn't the local branch.",
+    other_address: "The company publishes another address, shown as the next best option. Its page doesn't say who reads it.",
     form: "The company's website has a contact form, shown as the next best option.",
     phone: "The company publishes a phone number, shown as the next best option.",
     named_link: "A contact page on the company's website is shown as the next best option.",
@@ -74,9 +86,20 @@ export const RESULT_TEXT = Object.freeze({
     cost: "Stopped at the cost limit before every step ran, so this isn't proof that no email exists.",
   } satisfies Record<LimitKind, string>,
   /** What the user can do themselves is part of it: we never get past a login or robots.txt (T11, TR-68). */
-  /** A search failed even after its retry (TR-68): that step wasn't done. */
-  searchesFailed: "Some web searches failed, so the search is incomplete. Try this business again later.",
-  accessLimited: "Some pages couldn't be read (blocked), so the search is incomplete. You can visit the company's website yourself to check them.",
+  /** Every search of a step failed even after its retry (TR-68): that step wasn't done. */
+  searchesFailed: (stages: readonly ResearchStage[]) =>
+    `The web search didn't answer for ${stages.length === 1 ? "one step" : `${stages.length} steps`} (${stages.map((stage) => RESEARCH_STAGE_WORDS[stage]).join(", ")}), even when tried again. Search again later.`,
+  /** Some searches failed, though their step got answers from others: said, but the search is complete. */
+  someSearchesFailed: (count: number) => `${count === 1 ? "1 web search" : `${count} web searches`} didn't answer, even when tried again.`,
+  ownSiteUnread: {
+    blocked: "The company's own website refuses automated reading, so its pages weren't checked. You can visit it yourself.",
+    no_text: "The company's own website is drawn by scripts we can't read, so its pages weren't checked. You can visit it yourself.",
+    unreachable: "The company's own website didn't answer, so its pages weren't checked. You can try it yourself.",
+  },
+  someOwnUnread: "Some of the company's own pages couldn't be read, so check its website yourself too.",
+  /** One source among many: said, but the search is complete. */
+  othersBlocked: (count: number) =>
+    `${count === 1 ? "1 other website" : `${count} other websites`} couldn't be read, so an address shown only there would be missed.`,
   nextBestLimit: "The search for another way in stopped at its limit.",
   nextAction: {
     target: "Write to your contact at this address.",
@@ -86,6 +109,7 @@ export const RESULT_TEXT = Object.freeze({
       words === null ? "A department's inbox. Ask them to pass your message to the right person." : `The ${words} inbox: use it for ${words}, or ask them to pass your message on.`,
     general: "The company's general inbox. Ask them to pass your message to the right person.",
     corporate: "The head office's inbox, not the local branch. Ask them to pass your message to the local branch.",
+    other_address: "An address the company publishes. Its page doesn't say who reads it, so ask them to pass your message to the right person.",
     form: "Use the contact form on this page.",
     phone: "Call the company's public number.",
     named_link: "Use the contact details on this page.",
@@ -107,7 +131,7 @@ export type ResultMeta = {
   now: string;
 };
 
-const EMAIL_TYPES: readonly RouteType[] = Object.freeze(["intended_named", "alternative_named", "branch", "department", "general", "corporate"]);
+const EMAIL_TYPES: readonly RouteType[] = Object.freeze(["intended_named", "alternative_named", "branch", "department", "general", "corporate", "other_address"]);
 
 function nextActionFor(candidate: RouteCandidate): string {
   const text = RESULT_TEXT.nextAction;
@@ -182,8 +206,11 @@ function explain(named: NamedResearch, nextBest: NextBestOption | null, candidat
 
   const sentences: string[] = [];
   const conflicted = candidates.some((candidate) => candidate.routeType === "intended_named" && candidate.label === "conflicting_unresolved");
-  sentences.push(name === null ? RESULT_TEXT.noName : conflicted ? RESULT_TEXT.conflict(name) : RESULT_TEXT.notFound(name));
-  if (unconfirmed > 0) sentences.push(RESULT_TEXT.unconfirmed);
+  const personLead = candidates.some((candidate) => candidate.routeType === "intended_named");
+  sentences.push(
+    name === null ? RESULT_TEXT.noName : conflicted ? RESULT_TEXT.conflict(name) : personLead ? RESULT_TEXT.leadFound(name) : RESULT_TEXT.notFound(name),
+  );
+  if (unconfirmed > 0 && !personLead) sentences.push(RESULT_TEXT.unconfirmed);
 
   const primary = candidates.find((candidate) => candidate.standing === "recommended");
   if (primary !== undefined) sentences.push(RESULT_TEXT.nextBest[primary.routeType]);
@@ -191,12 +218,31 @@ function explain(named: NamedResearch, nextBest: NextBestOption | null, candidat
   else sentences.push(RESULT_TEXT.noRoute);
 
   if (named.limitsHit.length > 0) sentences.push(RESULT_TEXT.limit[named.limitsHit[0]]);
-  else if (named.targetStatus === "access_limited") {
-    if (named.accessLimits.some((page) => page.keyPage)) sentences.push(RESULT_TEXT.accessLimited);
-    if (named.trace.some(isFailedSearch)) sentences.push(RESULT_TEXT.searchesFailed);
+  if (named.ownSiteUnread) sentences.push(RESULT_TEXT.ownSiteUnread[unreadKind(named)]);
+  else if (named.accessLimits.some((page) => page.keyPage && page.code !== "http_error" && page.code !== "too_big" && page.code !== "wrong_type")) sentences.push(RESULT_TEXT.someOwnUnread);
+  // The search the time limit cut off was sent once: it didn't fail "even when tried again".
+  const cutOff = named.limitsHit.includes("time") ? named.trace.findLast((entry) => entry.query !== null && entry.retries === 0 && isFailedSearch(entry)) : undefined;
+  const failed = failedStages(named.trace.filter((entry) => entry !== cutOff));
+  if (failed.length > 0) sentences.push(RESULT_TEXT.searchesFailed(failed));
+  else if (named.limitsHit.length === 0) {
+    const count = named.trace.filter(isFailedSearch).length;
+    if (count > 0) sentences.push(RESULT_TEXT.someSearchesFailed(count));
   }
-  else if ((nextBest?.limitsHit.length ?? 0) > 0) sentences.push(RESULT_TEXT.nextBestLimit);
+  if (named.limitsHit.length === 0 && (nextBest?.limitsHit.length ?? 0) > 0) sentences.push(RESULT_TEXT.nextBestLimit);
+  const blocked = new Set(
+    [...named.accessLimits, ...(nextBest?.accessLimits ?? [])]
+      .filter((page) => !page.keyPage)
+      .map((page) => registrableDomain(new URL(page.url).hostname)),
+  );
+  if (blocked.size > 0) sentences.push(RESULT_TEXT.othersBlocked(blocked.size));
   return sentences.join(" ");
+}
+
+/** Why the business's own site couldn't be read, from its first page tried. */
+function unreadKind(named: NamedResearch): keyof typeof RESULT_TEXT.ownSiteUnread {
+  const code = named.accessLimits.find((page) => page.keyPage)?.code;
+  if (code === "no_text") return "no_text";
+  return code === "robots" || code === "login_or_paywall" || code === "blocked_site" ? "blocked" : "unreachable";
 }
 
 export function buildResultEnvelope(named: NamedResearch, nextBest: NextBestOption | null, meta: ResultMeta): ResultEnvelope {

@@ -11,7 +11,7 @@
  *   notice, also announced in the live region. A row with no company can't be ticked. Only rows in the shortlist as shown can be
  *   ticked: each action that reads the ticks gets the shown rows and drops the others first. A row
  *   with a finished result runs again only when it is ticked again and confirmed. Try again (a
- *   failed row) and Search again (an incomplete or unsearched result) tick the row and open the
+ *   failed row) and Search again (a result with a gap, or an unsearched one) tick the row and open the
  *   confirm box, which marks a business searched before.
  * - **Running.** Confirm queues the ticked rows in rank order; `nextToStart()` starts them,
  *   `DISCOVERY_LIMITS.run.businessesAtOnce` at a time, and never past the run's cost cap. Nothing
@@ -32,6 +32,7 @@ import { type DiscoverySource, FIELDS_TEXT, pickDiscoveryFields } from "./fields
 import { DISCOVERY_LIMITS } from "./limits";
 import type { DiscoveryProgress, PostDiscoverResult } from "./post-discover";
 import type { DiscoverRequest } from "./request-schema";
+import { failedStages, isFailedSearch } from "./failed-searches";
 import {
   EVIDENCE_LABEL_WORDS,
   PATHWAY_STATUS_WORDS,
@@ -45,6 +46,7 @@ import type {
   ContactRoute,
   DiscoveryInput,
   EvidenceLabel,
+  LimitKind,
   PathwayStatus,
   ResearchStage,
   ResultEnvelope,
@@ -66,6 +68,9 @@ const usd = (amount: number) => `$${amount.toFixed(2)}`;
 const businesses = (count: number) => `${count} ${count === 1 ? "business" : "businesses"}`;
 /** "email trail" to "Email trail". */
 const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+
+/** Why a search couldn't cover every step: a limit of the person's search, a step whose searches all failed, or a company website none of whose pages could be read. */
+export type SearchGap = LimitKind | "searchFailed" | "siteUnread";
 
 // Every word the Find contacts screen shows. Plain language, no em-dashes.
 export const DISCOVERY_TEXT = Object.freeze({
@@ -118,8 +123,23 @@ export const DISCOVERY_TEXT = Object.freeze({
     nextBest: "Next best option",
     /** Only unverified leads: no route to use first. */
     leadsOnly: "Leads only",
-    /** A limit, a blocked page or a failed web search stopped it: not proof that nothing exists. */
-    incomplete: "Search incomplete",
+    /** The search has a real gap, named: never proof that nothing exists. One blocked source among many isn't a gap. */
+    gap: {
+      time: "Stopped at the time limit",
+      cost: "Stopped at the cost limit",
+      searches: "Stopped at the search limit",
+      pages: "Stopped at the page limit",
+      searchFailed: "Web search didn't answer",
+      siteUnread: "Company website couldn't be read",
+    } satisfies Record<SearchGap, string>,
+    gapDetail: {
+      time: "Not every step ran. Search again to try once more.",
+      cost: "Not every step ran: this business reached its cost limit.",
+      searches: "Not every step ran: this business reached its search limit.",
+      pages: "Not every step ran: this business reached its page limit.",
+      searchFailed: "At least one step got no answer, even when tried again. Search again later.",
+      siteUnread: "Every other step ran, and no contact was found.",
+    } satisfies Record<SearchGap, string>,
     /** The budget ran out before any web search. */
     notSearched: "Not searched",
     /** Only after the full search. */
@@ -128,7 +148,7 @@ export const DISCOVERY_TEXT = Object.freeze({
   },
   /** On a failed row: tick it again and open the confirm box. */
   tryAgain: "Try again",
-  /** On an incomplete or unsearched result: the same. */
+  /** On a result with a gap, or an unsearched one: the same. */
   searchAgain: "Search again",
   viewResult: "View result",
   hideResult: "Hide result",
@@ -149,8 +169,12 @@ export const DISCOVERY_TEXT = Object.freeze({
   card: {
     /** "Your contact, Dana Ruiz: not found" */
     contactNotFound: (name: string) => `Your contact, ${name}: not found`,
-    /** "Your contact, Dana Ruiz: search incomplete" */
-    contactIncomplete: (name: string) => `Your contact, ${name}: search incomplete`,
+    /** "Your contact, Dana Ruiz: possible email found, not verified" */
+    contactLead: (name: string) => `Your contact, ${name}: possible email found, not verified`,
+    /** "Your contact, Dana Ruiz: not found before the search stopped" */
+    contactStopped: (name: string) => `Your contact, ${name}: not found before the search stopped`,
+    /** "Your contact, Dana Ruiz: not found in the pages we could read" */
+    contactUnread: (name: string) => `Your contact, ${name}: not found in the pages we could read`,
     /** "Your contact, Dana Ruiz: not searched" */
     contactNotSearched: (name: string) => `Your contact, ${name}: not searched`,
     noContactName: "Your list has no contact name for this business.",
@@ -496,44 +520,61 @@ export function discoverOutcome(outcome: Exclude<PostDiscoverResult, { kind: "ab
 /** The kinds of result. */
 export type ResultKind = "found" | "next-best" | "leads-only" | "incomplete" | "not-searched" | "not-found";
 
-/** True when the person's search didn't run to the end: a limit, a blocked key page or a failed web search. */
-const searchIncomplete = (result: ResultEnvelope) =>
-  result.targetStatus === "unresolved_at_limit" || result.targetStatus === "access_limited" || result.limitsHit.length > 0;
+const GAP_OF_STOP: Readonly<Partial<Record<ResultEnvelope["reasonForStop"], SearchGap>>> = Object.freeze({
+  time_limit: "time",
+  cost_limit: "cost",
+  search_limit: "searches",
+  page_limit: "pages",
+});
+
+/** The gap in the person's search, or null when it was complete. The research decided it (`targetStatus`); this only names it. */
+export function searchGap(result: ResultEnvelope): SearchGap | null {
+  // When no search at all was answered, the limit was only where the retries ran out: the web search is the reason.
+  const searches = result.trace.filter((entry) => entry.query !== null);
+  if (result.targetStatus === "unresolved_at_limit" && searches.length > 1 && searches.every(isFailedSearch)) return "searchFailed";
+  if (result.targetStatus === "unresolved_at_limit") return GAP_OF_STOP[result.reasonForStop] ?? "searchFailed";
+  if (result.targetStatus !== "access_limited") return null;
+  // Research reads the homepage first, so a site none of whose pages could be read has a first entry that failed.
+  // (The trace also holds the Next Best Option's searches, which may have answered where the person's didn't.)
+  const homepageUnread = result.trace[0]?.url !== null && result.trace[0]?.accessLimit !== null;
+  return failedStages(result.trace).length > 0 || !homepageUnread ? "searchFailed" : "siteUnread";
+}
 
 /**
  * Contact found: the person's email was accepted. Next best option: another route to use first.
- * Without either: Not searched (the budget ran out first), Search incomplete (a limit, a blocked
- * page or a failed search: never proof that nothing exists), Leads only (only unverified leads),
- * or Not found, which is said only after the full search.
+ * Without either: Leads only (only unverified leads), Not searched (the budget ran out first),
+ * incomplete (a real gap, shown by its own name: `searchGap()`), or Not found, which is said only
+ * after the full search.
  */
 export function resultKind(result: ResultEnvelope): ResultKind {
   if (result.targetStatus === "accepted") return "found";
   if (result.primaryRouteId !== null) return "next-best";
+  if (result.leadIds.length > 0) return "leads-only";
   if (result.targetStatus === "not_searched") return "not-searched";
-  if (searchIncomplete(result)) return "incomplete";
-  return result.leadIds.length > 0 ? "leads-only" : "not-found";
+  return searchGap(result) === null ? "not-found" : "incomplete";
 }
 
 /** A row's status, as words and a kind (for its mark: never colour alone). */
 export type StatusView = {
   kind: "queued" | "searching" | ResultKind | "failed";
   text: string;
-  /** The reason, for "Couldn't search". */
+  /** The reason, for "Couldn't search" and for a search with a gap. */
   detail: string | null;
 };
 
-const RESULT_STATUS_WORDS: Readonly<Record<ResultKind, string>> = Object.freeze({
+const RESULT_STATUS_WORDS: Readonly<Record<Exclude<ResultKind, "incomplete">, string>> = Object.freeze({
   found: DISCOVERY_TEXT.status.found,
   "next-best": DISCOVERY_TEXT.status.nextBest,
   "leads-only": DISCOVERY_TEXT.status.leadsOnly,
-  incomplete: DISCOVERY_TEXT.status.incomplete,
   "not-searched": DISCOVERY_TEXT.status.notSearched,
   "not-found": DISCOVERY_TEXT.status.notFound,
 });
 
 function statusOfResult(result: ResultEnvelope): StatusView {
   const kind = resultKind(result);
-  return { kind, text: RESULT_STATUS_WORDS[kind], detail: null };
+  if (kind !== "incomplete") return { kind, text: RESULT_STATUS_WORDS[kind], detail: null };
+  const gap = searchGap(result) as SearchGap;
+  return { kind, text: DISCOVERY_TEXT.status.gap[gap], detail: DISCOVERY_TEXT.status.gapDetail[gap] };
 }
 
 /** The status words of a result, as the row shows them ("Next best option"): for the Excel file (TR-67). */
@@ -568,7 +609,7 @@ export type RowDiscovery = {
   status: StatusView | null;
   /** The result card, once there is a result. */
   result: ResultCardView | null;
-  /** "Try again" (a failed row) or "Search again" (an incomplete or unsearched result), or null. */
+  /** "Try again" (a failed row) or "Search again" (a result with a gap, or an unsearched one), or null. */
   retry: string | null;
 };
 
@@ -768,11 +809,11 @@ export type RouteView = {
 
 export type ResultCardView = {
   kind: ResultKind;
-  /** "Contact found", "Next best option", "Leads only", "Search incomplete", "Not searched" or "Not found". */
+  /** The row's status words (`statusView()`). */
   heading: string;
   /** The route to use first (the person's own for Contact found), or null. */
   primary: RouteView | null;
-  /** Unless Contact found: the person in the row, shown as not found, search incomplete or not searched. */
+  /** Unless Contact found: the person in the row, shown as not found or not searched. */
   person: string | null;
   /** The other established routes. */
   others: RouteView[];
@@ -780,6 +821,8 @@ export type ResultCardView = {
   leads: RouteView[];
   /** The result's explanation, written by code (`RESULT_TEXT`). */
   explanation: string;
+  /** What kept the search from covering every step, for a card that shows a route or a lead; else null. */
+  gap: string | null;
   cost: string;
 };
 
@@ -806,19 +849,23 @@ function personLine(result: ResultEnvelope, contactName: string | null): string 
   const { card } = DISCOVERY_TEXT;
   if (contactName === null) return card.noContactName;
   if (result.targetStatus === "not_searched") return card.contactNotSearched(contactName);
-  if (searchIncomplete(result)) return card.contactIncomplete(contactName);
+  if (result.routes.some((route) => route.routeType === "intended_named" && result.leadIds.includes(route.routeId))) return card.contactLead(contactName);
+  const gap = searchGap(result);
+  if (gap === "searchFailed" || gap === "siteUnread") return card.contactUnread(contactName);
+  if (gap !== null) return card.contactStopped(contactName);
   return card.contactNotFound(contactName);
 }
 
 /**
- * The card for one result. The person in the row is shown as "not found" (or "search incomplete",
- * "not searched") unless their email was accepted; another person or inbox is only ever the next
+ * The card for one result. The person in the row is shown as "not found" (or "not
+ * searched") unless their email was accepted; another person or inbox is only ever the next
  * best option, never in their place.
  */
 export function resultCardView(result: ResultEnvelope, contactName: string | null): ResultCardView {
   const kind = resultKind(result);
   const byId = new Map(result.routes.map((route) => [route.routeId, route]));
   const views = (ids: readonly string[]) => ids.flatMap((id) => (byId.has(id) ? [routeView(byId.get(id) as ContactRoute, result)] : []));
+  const gap = searchGap(result);
   const primary = result.primaryRouteId === null ? null : (views([result.primaryRouteId])[0] ?? null);
   return {
     kind,
@@ -828,6 +875,7 @@ export function resultCardView(result: ResultEnvelope, contactName: string | nul
     others: views(result.otherRouteIds),
     leads: views(result.leadIds),
     explanation: result.explanation,
+    gap: gap === null || kind === "incomplete" ? null : `${DISCOVERY_TEXT.status.gap[gap]}.`,
     cost: DISCOVERY_TEXT.card.cost(result.costUsd),
   };
 }

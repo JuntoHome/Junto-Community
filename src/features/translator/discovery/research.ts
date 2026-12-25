@@ -11,7 +11,9 @@
  *
  * How it goes (docs/translator/README.md, "The research loop"):
  * 1. The six steps run in order (`RESEARCH_STEPS`). `onProgress` is called as each starts.
- * 2. Step 1 first reads the business's homepage itself, and checks every email it shows.
+ * 2. Step 1 first reads the business's homepage itself, then the contact, team and about pages it
+ *    links to (people first), and checks every email they show. After each search, a mail domain that
+ *    may be the business's is proven by reading its website (`verifyDomains()`).
  * 3. Each step's queries are built again before every search (`buildQueries()`), so a mail domain
  *    approved on the business's own pages adds its `"@domain" email` query (T04). A query is sent
  *    once per business. Each goes through `runResearchStep()` (TR-62).
@@ -29,8 +31,10 @@
  * 7. Before each search: the search budget and the cost cap. Before each new page: the page
  *    budget. The whole business runs inside `withTimeout()`: on the time limit, what was found
  *    so far is returned, and no further call is made.
- * 8. Nothing accepted and no limit hit: incomplete (`access_limited`) when a key page couldn't be
- *    read or a search failed (`isFailedSearch()`, TR-68), so a failure is never "searched, not found".
+ * 8. Nothing accepted and no limit hit: incomplete (`access_limited`) only for a real gap: none of
+ *    the business's own pages could be read, or a whole step gave no answer because its searches
+ *    failed even after a retry (`failedStages()`). One blocked directory among many sources isn't a
+ *    gap: every step still ran. (Before 2026-12-25 any one of them made the search "incomplete".)
  * The reading, checking, counting and trace are `research-session.ts`, shared with the Next Best Option.
  *
  * Deterministic: the same input, the same fake web and the same clock give the same result, field
@@ -38,6 +42,7 @@
  * This module is pure (no React, no I/O of its own: every call goes through `deps`).
  */
 import type { KnownDomain } from "./evidence-check";
+import { failedStages } from "./failed-searches";
 import { DISCOVERY_PROMPT_VERSION } from "./instructions";
 import { DISCOVERY_LIMITS } from "./limits";
 import {
@@ -75,6 +80,7 @@ export const NAMED_RESEARCH_BUDGET: Readonly<ResearchBudget> = Object.freeze({
   pages: research.namedPages,
   pagesPerStep: research.pagesPerStep,
   requestsPerDomain: fetching.requestsPerDomain,
+  ownSiteRequests: fetching.ownSiteRequests,
   sameDomainDelayMs: fetching.sameDomainDelayMs,
   timeMs: time.businessTimeoutMs,
   costUsd: cost.businessCapUsd,
@@ -97,7 +103,11 @@ export type NamedResearch = {
   /** Links to contact pages on the business's own website that weren't read yet (TR-64). */
   contactLinks: string[];
   accessLimits: AccessLimitedPage[];
-  /** Alternate mail domains approved on the business's own pages (T04). */
+  /** The business's site: the row's, or one proven during the research, or null. */
+  siteDomain: string | null;
+  /** None of the business's own pages could be read, though we tried. */
+  ownSiteUnread: boolean;
+  /** Alternate mail domains approved on the business's own pages (T04), or proven by where their website leads. */
   knownDomains: KnownDomain[];
   /** One entry per search and per page read, in order. */
   trace: SearchTraceEntry[];
@@ -111,13 +121,6 @@ export type NamedResearch = {
 
 /** Labels that accept an address as current: the target, or a recommended route (TR-64). A single uncorroborated listing stays a lead (T07). */
 export const ACCEPTING_LABELS: readonly EvidenceLabel[] = Object.freeze(["officially_published", "independently_corroborated"]);
-
-/**
- * True for a search that gave no usable answer, even after its retry: it failed, or the search ran
- * another query (TR-62). That step wasn't done, so research can't say "not found" (TR-68).
- */
-export const isFailedSearch = (entry: SearchTraceEntry): boolean =>
-  entry.query !== null && (entry.outcome === "failed" || entry.outcome === "query_changed");
 
 /** The person's accepted address, or undefined. */
 const targetIn = (found: readonly FoundAddress[]) =>
@@ -139,6 +142,10 @@ export async function researchBusiness(input: DiscoveryInput, deps: ResearchDeps
         const stop = await session.readDirect(step.stage, input.website);
         if (targetIn(session.addresses())) return "target_accepted";
         if (stop !== null) return stop;
+        await session.verifyDomains(step.stage);
+        const pagesStop = await session.readContactPages(step.stage);
+        if (targetIn(session.addresses())) return "target_accepted";
+        if (pagesStop !== null) return pagesStop;
       }
       for (;;) {
         const query = step.buildQueries(input, { observedMailDomains: session.observedMailDomains() }).find((text) => !session.wasSent(text));
@@ -164,7 +171,7 @@ export async function researchBusiness(input: DiscoveryInput, deps: ResearchDeps
         ? "not_searched"
         : limit !== undefined
           ? "unresolved_at_limit"
-          : found.accessLimits.some((page) => page.keyPage) || found.trace.some(isFailedSearch)
+          : found.ownSiteUnread || failedStages(found.trace).length > 0
             ? "access_limited"
             : "not_established";
   return {

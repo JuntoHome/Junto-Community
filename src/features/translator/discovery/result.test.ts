@@ -109,7 +109,7 @@ describe("buildResultEnvelope: the primary route and the pathway", () => {
 
   it("gives other_route when only a phone is established (T11)", async () => {
     const { envelope } = await envelopeFor("t11-access-limited");
-    expect(envelope).toMatchObject({ targetStatus: "access_limited", pathwayStatus: "other_route", primaryRouteId: "route-1" });
+    expect(envelope).toMatchObject({ targetStatus: "not_established", pathwayStatus: "other_route", primaryRouteId: "route-1" });
     expect(envelope.routes[0]).toMatchObject({ routeType: "phone", value: "(602) 555-0142", nextAction: RESULT_TEXT.nextAction.phone });
   });
 
@@ -148,7 +148,7 @@ describe("buildResultEnvelope: the primary route and the pathway", () => {
         const many = Array.from({ length: sizes.routesPerBusiness + 5 }, (_, index) => ({
           ...inbox,
           email: `info${index}@cholla-freight.example`,
-          sources: [...inbox.sources, ...inbox.sources, ...inbox.sources, ...inbox.sources],
+          sources: Array.from({ length: 6 }, () => inbox.sources).flat(),
         }));
         return { ...named, addresses: many };
       },
@@ -181,15 +181,15 @@ describe("buildResultEnvelope: the explanation", () => {
     expect(envelope.explanation).toBe(`${RESULT_TEXT.notFound("Tom Becker")} ${RESULT_TEXT.unconfirmed} ${RESULT_TEXT.nextBest.general}`);
   });
 
-  it("access limited: the search is incomplete (T11)", async () => {
+  it("some of the company's own pages blocked: said, and the search is complete (T11)", async () => {
     const { envelope } = await envelopeFor("t11-access-limited");
-    expect(envelope.explanation).toBe(`${RESULT_TEXT.notFound("Grace Okafor")} ${RESULT_TEXT.nextBest.phone} ${RESULT_TEXT.accessLimited}`);
+    expect(envelope.explanation).toBe(`${RESULT_TEXT.notFound("Grace Okafor")} ${RESULT_TEXT.nextBest.phone} ${RESULT_TEXT.someOwnUnread}`);
   });
 
   it("not found and no route, with blocked pages and failed searches (T12)", async () => {
     const { envelope } = await envelopeFor("t12-limits-and-failures");
     expect(envelope.explanation).toBe(
-      `${RESULT_TEXT.notFound("Kevin Walsh")} ${RESULT_TEXT.unconfirmed} ${RESULT_TEXT.noRoute} ${RESULT_TEXT.accessLimited} ${RESULT_TEXT.searchesFailed}`,
+      `${RESULT_TEXT.notFound("Kevin Walsh")} ${RESULT_TEXT.unconfirmed} ${RESULT_TEXT.noRoute} ${RESULT_TEXT.someOwnUnread} ${RESULT_TEXT.searchesFailed(["email_trail"])}`,
     );
   });
 

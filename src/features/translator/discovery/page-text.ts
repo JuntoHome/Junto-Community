@@ -30,6 +30,7 @@
  */
 import { type DefaultTreeAdapterMap, parse } from "parse5";
 import { z } from "zod";
+import { cutText } from "../ai/guardrails";
 import { DISCOVERY_LIMITS } from "./limits";
 
 const { sizes } = DISCOVERY_LIMITS;
@@ -331,29 +332,51 @@ export type ContactChannels = {
 };
 
 /**
- * True when a `<form>` is a site search: `role="search"`, or an action whose path names search.
- * A search box is never a contact form, whatever it holds.
+ * True when a `<form>` is a site search (`role="search"`, or an action whose path names search) or a
+ * shop's basket, whose note box is a `<textarea>` too. Neither is ever a contact form.
  */
-function isSearchForm(form: Element): boolean {
+function isOtherForm(form: Element): boolean {
   const role = (attribute(form, "role") ?? "").trim().toLowerCase();
   const action = (attribute(form, "action") ?? "").split(/[?#]/)[0].toLowerCase();
-  return role === "search" || /(^|[/._-])search([/._-]|$)/.test(action);
+  return role === "search" || /(^|[/._-])(search|cart|checkout|basket)([/._-]|$)/.test(action);
 }
 
 /**
  * A US phone number as written: `(602) 555-0142`, `602-555-0142`, `602.555.0142`, `+1 602 555 0142`.
  * The last two groups need a separator, so a run of digits (an order number, a date) isn't one.
  */
-const PHONE_IN_TEXT = /(?<![\d+])(?:\+1[\s.-]?|1[\s.-])?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}(?!\d)/g;
+export const PHONE_IN_TEXT = /(?<![\d+])(?:\+1[\s.-]?|1[\s.-])?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}(?!\d)/g;
+
+/** The page's own `<title>`, or null: the name of a page we read ourselves, with no AI report. */
+export function pageTitle(html: string): string | null {
+  const root = parse(html).childNodes.find((node) => node.nodeName === "html") as Element | undefined;
+  const head = root?.childNodes.find((node) => node.nodeName === "head") as Element | undefined;
+  const title = head?.childNodes.find((node) => node.nodeName === "title") as Element | undefined;
+  const text = title?.childNodes.map((node) => ("value" in node ? node.value : "")).join("").replace(/\s+/g, " ").trim() ?? "";
+  return text === "" ? null : cutText(text, sizes.sourceTitleChars);
+}
 
 /** What a `tel:` link may hold: digits, `+`, spaces, dots, dashes and round brackets. */
 const TEL_VALUE = /^\+?[\d\s().-]+$/;
 
 /** Words that mark a link to a contact page, in its visible text or its path. */
-const CONTACT_LINK_WORDS = new Set(["contact", "about", "team", "staff", "people", "location", "locations", "store", "stores", "office", "offices"]);
+const CONTACT_LINK_WORDS = new Set(["contact", "about", "team", "staff", "people", "location", "locations", "store", "stores", "office", "offices", "leadership", "management", "directory", "employees", "founders", "story", "history", "company"]);
+/** The order contact pages are read in: people first, then contact, then about, then places. */
+const PEOPLE_LINK_WORDS = ["team", "staff", "people", "leadership", "management", "directory", "employees", "founders"];
+const ABOUT_LINK_WORDS = ["about", "story", "history", "company"];
+
+const linkWords = (text: string) => text.toLowerCase().split(/[^a-z]+/);
+
+/** 0 for a page about the people, 1 for a contact page, 2 for an about page, 3 for anything else. By its path, so a menu's wording doesn't matter. */
+export function contactLinkRank(url: string): number {
+  const words = linkWords(URL.canParse(url) ? new URL(url).pathname : url);
+  if (words.some((word) => PEOPLE_LINK_WORDS.includes(word))) return 0;
+  if (words.includes("contact")) return 1;
+  return words.some((word) => ABOUT_LINK_WORDS.includes(word)) ? 2 : 3;
+}
 
 /** A phone's digits, without the US country code: the key that makes two forms of one number equal. */
-function phoneKey(value: string): string {
+export function phoneKey(value: string): string {
   const digits = value.replace(/\D/g, "");
   return digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
 }
@@ -375,8 +398,7 @@ function telNumber(href: string): string | null {
 
 /** True when a link's text or path holds a contact word. */
 function isContactLink(text: string, url: URL): boolean {
-  const words = `${text} ${url.pathname}`.toLowerCase().split(/[^a-z]+/);
-  return words.some((word) => CONTACT_LINK_WORDS.has(word));
+  return linkWords(`${text} ${url.pathname}`).some((word) => CONTACT_LINK_WORDS.has(word));
 }
 
 /**
@@ -427,7 +449,7 @@ export function extractContactChannels(html: string, pageUrl: string): ContactCh
     // A contact form needs a message box (TR-68 real-web check): a form with only text inputs was a
     // site search, a newsletter signup or a page-wide wrapper form (ASP.NET's form1) on real sites.
     if (openForms.length > 0 && element.tagName === "textarea") openForms[openForms.length - 1].messageBox = true;
-    const form = element.tagName === "form" ? { start: builder.length, messageBox: false, search: isSearchForm(element) } : null;
+    const form = element.tagName === "form" ? { start: builder.length, messageBox: false, search: isOtherForm(element) } : null;
     if (form !== null) openForms.push(form);
     const href = element.tagName === "a" ? attribute(element, "href") : null;
     const tel = href !== null ? telNumber(href) : null;
@@ -451,7 +473,10 @@ export function extractContactChannels(html: string, pageUrl: string): ContactCh
     const context = around(phone.start, phone.end);
     if (context === "") continue;
     seenPhones.add(key);
-    phones.push({ value: phone.value, context });
+    // A phone link often shows the same number written for people: "(555) 555-0100", not "+15555550100".
+    const shown = fullText.slice(phone.start, phone.end).trim();
+    const sameNumber = TEL_VALUE.test(shown) && phoneKey(shown) === key;
+    phones.push({ value: sameNumber ? shown : phone.value, context });
     if (phones.length === sizes.phonesPerPage) break;
   }
 

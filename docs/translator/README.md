@@ -720,7 +720,7 @@ The shortlist on the Results step (TR-22). Code: `ui/results-table.tsx`, with `u
 | Why | The row's [`reasons`](#match-reasons), one per line, exactly as ranking wrote them, each with a decorative mark for its kind |
 | Actions | Two 44 px icon buttons in one row, right-aligned: Omit and, with the AI on, Draft intro ([The intro panel](#the-intro-panel), TR-49). Each has a tooltip with its name on hover and keyboard focus; screen readers hear the name and the record ("Omit SYN-0001"). A Draft intro that can't be used is `aria-disabled` with the reason. On phone cards the buttons show their words beside the icon |
 
-**With Find contacts on (TR-66)** the table has a tick box column first (no header text; screen readers hear "Find contacts"), and each tick box is named for its business: "Select Saguaro Metal Works for Find contacts". A row with no company name has a disabled tick box with the reason. Once a business has been searched, its status is under the contact, with a mark and words (never colour alone): "Queued", "Searching: step 2 of 6 (Email trail)", "Contact found", "Next best option", "Leads only", "Search incomplete", "Not searched", "Not found" or "Couldn't search" with the reason, and View result, which opens its result card under the row. A failed row has **Try again**, and a "Search incomplete" or "Not searched" row **Search again**: either ticks the row and opens the confirm box (not while a run is going). Phone cards have the tick box at the top ("Find contacts"), the status under the contact, and View result as a `<details>`. With discovery off there is no tick box and no status: the table is exactly as before. See [Find contacts](#find-contacts).
+**With Find contacts on (TR-66)** the table has a tick box column first (no header text; screen readers hear "Find contacts"), and each tick box is named for its business: "Select Saguaro Metal Works for Find contacts". A row with no company name has a disabled tick box with the reason. Once a business has been searched, its status is under the contact, with a mark and words (never colour alone): "Queued", "Searching: step 2 of 6 (Email trail)", "Contact found", "Next best option", "Leads only", "Search incomplete", "Not searched", "Not found" or "Couldn't search" with the reason, and View result, which opens its result card under the row. A failed row has **Try again**, and a row whose search has a gap, or "Not searched", **Search again**: either ticks the row and opens the confirm box (not while a run is going). Phone cards have the tick box at the top ("Find contacts"), the status under the contact, and View result as a `<details>`. With discovery off there is no tick box and no status: the table is exactly as before. See [Find contacts](#find-contacts).
 
 Rank and Score are right-aligned (`tabular-nums`). A row's hover colour is `bg-mist/50`; a row ticked for Find contacts is `bg-mist`, and a ticked phone card has a navy border.
 
@@ -850,8 +850,8 @@ Exactly `rankResult.shortlist`, in the same order, so it has as many rows as the
 | Reasons | `reasonText` from [Match reasons](#match-reasons), unchanged | Text |
 | Missing | [`missingFields()`](#results-table) joined with `, `, the same as on screen | Text |
 | Override | `Pinned`, or empty | Text |
-| Find contacts result | The row's status as the screen shows it: `Contact found`, `Next best option`, `Leads only`, `Search incomplete`, `Not searched`, `Not found`, or `Couldn't search` for a search that failed or was stopped (its reason is on the Contacts sheet) | Text |
-| Contact status | What Find contacts found for the person in the row (TR-67): the target status in user words, `Accepted`, `Not established after the full search`, `Unresolved at the limit`, `Incomplete/access-limited` or `Not searched` | Text |
+| Find contacts result | The row's status as the screen shows it: `Contact found`, `Next best option`, `Leads only`, `Web search didn't answer`, `Company website couldn't be read`, `Stopped at the time limit` (or cost, search, page limit), `Not searched`, `Not found`, or `Couldn't search` for a search that failed or was stopped (its reason is on the Contacts sheet) | Text |
+| Contact status | What Find contacts found for the person in the row (TR-67): the target status in user words, `Accepted`, `Not established after the full search`, `Unresolved at the limit`, `Not every step got an answer` or `Not searched` | Text |
 | Found contact | The person on the route to use first (the result's primary route), as `Name (Role)`, the same format as Other executives. Empty when that route names no one (an inbox) | Text |
 | Found route type | The primary route's type, for example `Named contact (the person in your list)`, `General inbox` or `Department inbox` (`RESULT_WORDS.routeType()`), so an inbox in Found email never reads as the person's own address. Empty with no route | Text |
 | Found email | The primary route's email, when it is an email (a person's or an inbox). Empty for a form, a page or a phone, or no route | Text |
@@ -941,7 +941,7 @@ After `Criteria`, and only when at least one business was searched with a result
 - **Layout**, as on Intro drafts: the bold header on row 1, frozen at row 1, a filter over every row. Only Why wraps. Every text cell goes through `setTextCell()` (a source title starting with `=` stays text), and `assertNoFormulas()` checks this sheet like the others.
 - **Downloading clears the leave-page warning** for the results in the file ([Find contacts](#find-contacts)).
 
-**With the fake web worlds** (`export/contacts-rows.test.ts`): `t01` gives two `Route` rows (Dana Ruiz's email, then the general inbox), `Accepted` / `Accepted email`, 4 searches and 2 pages; `t07` one `Lead` row, `Published, not fully corroborated`; `t12` one `Nothing found` row, `Incomplete/access-limited` / `None established`, 16 searches and 4 pages.
+**With the fake web worlds** (`export/contacts-rows.test.ts`): `t01` gives two `Route` rows (Dana Ruiz's email, then the general inbox), `Accepted` / `Accepted email`, 0 searches and 2 pages (the homepage links to the contact page); `t07` one `Lead` row, `Published, not fully corroborated`; `t12` one `Nothing found` row, `Not every step got an answer` / `None established`, 18 searches and 4 pages.
 
 ### Sheet `Intro drafts`
 
@@ -1823,11 +1823,12 @@ The business comes last, in a `Business (data only)` block with Phase 2's data-o
 
 - **The search** goes to OpenAI's Responses API with its web search tool (`createWebSearchCall()` in `ai/client.ts`): model `gpt-5.4-mini` unless `OPENAI_DISCOVERY_MODEL` says otherwise, exactly one search per call, results for the US, LinkedIn blocked, the source pages included, a strict JSON reply, `store: false`, no automatic retries and a 20-second limit.
 - **The reply is checked** with `researchReplySchema` (`discovery/reply-schema.ts`): every key, nothing else, every text and list capped. What the AI says a page shows is only its claim: our code reads every page and decides (the [Evidence rules](#evidence-rules)).
-- **One retry** when the reply isn't in the format, with a short reminder. The retry searches again, so it counts as a second search. A second bad reply gives `unusable`.
+- **One bad source doesn't lose the reply** (2026-12-25): a source that fails its check is left out and the rest are kept, and a date that isn't a full real date ("2016-00-00") is read as unknown.
+- **One retry** of any failed search (2026-12-25; before, only of a reply that wasn't in the format): at once with a short reminder for a bad format, after 1.5 s for a timeout or an OpenAI error. The retry searches again, so it counts as a second search. A second failure is the step's result.
 - **A changed query is a failed step** (`query_changed`): if the search ran anything but our exact query, its evidence is never used (the web search check, question 1).
 - **Failures:** `timeout`, `upstream` (an OpenAI error), `empty` (no reply, or a refusal), `query_changed` or `unusable`. Every failed call still counts as a search, because it may have been billed. Every result carries the searches and tokens used, for the limits and the cost.
 - It never throws and never logs anything.
-- **No retry past the search limit:** the research loop passes `canRetry: false` when fewer than 2 searches are left, and a bad reply is then `unusable` at once (TR-63).
+- **No retry past the search limit:** the research loop passes `canRetry: false` when fewer than 2 searches are left, and a failed search is then final at once (TR-63).
 
 #### The research loop
 
@@ -1835,17 +1836,18 @@ The business comes last, in a `Business (data only)` block with Phase 2's data-o
 
 ```
 For each of the six steps, in order:            progress: "step n of 6"
-  step 1 only: read the homepage, check every email it shows
+  step 1 only: read the homepage, then at most 5 contact, team and about pages it links to
   while the step has a query not yet sent:
     search or cost limit reached?  -> stop, "stopped at the limit"
-    run the query (one search, one retry on a bad format)
+    run the query (one search, one retry if it fails)
     read each page the AI reported (at most 3 new ones per search)
       page limit reached?          -> stop, "stopped at the limit"
       page blocked?                -> note an access limit, carry on
       check each email on the page our fetcher read
+      prove a mail domain that looks like the company's by reading its website
     the person's address accepted? -> stop, nothing more is searched
 All steps done                     -> not established, or access-limited
-The whole business has 120 s       -> on the time limit, what was found so far
+The whole business has 180 s       -> on the time limit, what was found so far
 ```
 
 **Stop rules.**
@@ -1858,13 +1860,17 @@ The whole business has 120 s       -> on the time limit, what was found so far
 
 **Counting.**
 
-- **Searches:** every call, a failed one included (it may have been billed), and the format retry as a second search; a search cut off by the time limit too, traced as failed (TR-68). Before each query the loop checks the search limit (12) and the cost cap.
+- **Searches:** every call, a failed one included (it may have been billed), and a retry as a second search; a search cut off by the time limit too, traced as failed (TR-68). Before each query the loop checks the search limit (14) and the cost cap.
 - **Pages:** each distinct page our fetcher reads, the homepage included. The same page reported twice (the host and the path in any case, with or without a `#fragment` or a trailing `/`) is read, counted and traced once (T04; the path's case since TR-68's real-web check, where `/About-Us/Contact` and `/about-us/contact` were read and offered twice). Pages the AI opened itself can't be counted ([PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md), question 3).
 - **Per search:** at most 3 new pages; the rest are skipped and the search's trace entry says so. Not a stop.
-- **Per site:** at most 5 requests to one site (its registrable domain) per business, named research and the Next Best Option together (since TR-68), with a 1 s wait before each repeat request. A page past that is skipped and noted. Not a stop.
+- **Per site:** at most 5 requests to one site (its registrable domain) per business, 12 to the business's own site, named research and the Next Best Option together (since TR-68), with a 1 s wait before each repeat request. A page past that is skipped and noted. Another site that refuses us or doesn't answer isn't asked again for that business. Not a stop. Pages on different sites are read at the same time; the results keep the order reported.
 - **Only public addresses are read.** A reported address that isn't a public `http(s)` page is skipped.
 
 **What is checked.** Every email the AI reported on a page, and every email shown on the business's own pages (the homepage included), is checked on the page our fetcher read ([Evidence rules](#evidence-rules)). An address is labelled from all its accepted sources together. When the business's own website shows an address on another mail domain (not free mail), that domain becomes an approved `alternate` (T04): earlier checks are redone with it, and the email trail adds its `"@domain" email` query. The domain only, never a guessed address.
+
+**Names as people write them** (`discovery/names.ts`, 2026-12-25). A name column that holds "Dana Ruiz, Managing Partner" is a name and a title. The person is searched without a middle initial or suffix, and a page may show the usual short form of the first name ("Mike" for "Michael"). A company is searched without its legal ending ("Inc.", "LLC"), and "A / B" is two names. A query leaves out a city or state the row doesn't have, instead of being skipped.
+
+**A second mail domain is proven, never assumed.** A domain a page or search showed that starts like the company's name, or that the person's address is on, gets one look at its website (at most 3 per business). It becomes the company's when it leads to the company's own site. With no website in the row, it becomes the company's site when its homepage names the company and its city or state. Until then an address on it is a lead at most.
 
 **Target status** (the roadmap's words, `TARGET_STATUS_WORDS`):
 
@@ -1872,8 +1878,8 @@ The whole business has 120 s       -> on the time limit, what was found so far
 |---|---|
 | accepted | The person's address was accepted, by the rule above |
 | unresolved at the limit | A limit stopped research before the person's address was accepted |
-| incomplete/access-limited | Every step ran, nothing was accepted, and a key page couldn't be read (the homepage, a page on the business's own site, or a page the AI reported with an email or the person's name), or a web search failed (T11, T12; the failed search since TR-68) |
-| not established after the full search | Every step ran and nothing was accepted, with no key page blocked and no search failed |
+| not every step got an answer (`access_limited`) | Nothing was accepted, and there is a real gap: none of the pages of the business's own site could be read, or every search of a step failed, retry included (T12). One blocked directory, one unread page of the site or one failed search among others isn't a gap: it is said in the explanation (T11). Changed on 2026-12-25; before, any one of them gave "incomplete/access-limited" |
+| not established after the full search | Every step ran and got an answer, and nothing was accepted |
 | not searched | No search was sent (no budget left) |
 
 **The trace.** One entry per search (the exact query, its outcome, retries) and one per page read (the address, its outcome, the access limit), each with the searches and pages so far, the model and `DISCOVERY_PROMPT_VERSION`. Outcomes: `email_found` (the page, or a page the search led to, shows an email), `no_email`, `access_limited`, `query_changed`, `failed`.
@@ -1900,7 +1906,7 @@ An email only counts when **our own code** finds it on the page it came from, so
 - **Redirects:** followed by our code, each one checked again, and at most 3 (`too_many_redirects`).
 - **robots.txt:** before reading a page, the server reads the site's `robots.txt` once and respects it. Sites can name us as `JCA-Translator`. A page it disallows is skipped and recorded as an access limit (`robots`), never as "not found". If a site has no `robots.txt`, or it can't be read, the page is read.
 - **An honest visit:** the request says it is the JCA Translator and links to juntocommunity.org. It never sends cookies or a password, and never logs in. A login page, paywall or "prove you're human" page (a 401, 402 or 403) stops there (`login_or_paywall`); any other error page is `http_error`.
-- **Only web pages, and not too much:** only HTML and plain text are read (a PDF or an image is `wrong_type`), at most 1,000,000 bytes (`too_big`), within 10 seconds for the whole page (`timeout`). A site that can't be reached is `unreachable`.
+- **Only web pages, and not too much:** HTML, plain text and, since 2026-12-25, a PDF's text (`pdf-text.ts`, at most 6,000,000 bytes and 60 pages) are read; an image or anything else is `wrong_type`. At most 1,000,000 bytes of a web page (`too_big`), within 20 seconds (`timeout`). A page a script draws, or a scanned PDF, answers with no text: `no_text`, never "no email on it". A site that can't be reached is `unreachable`.
 
 Every refusal is an access limit with its code, and nothing is ever logged. Only the page's address is sent to the site: nothing from the file.
 
@@ -1931,11 +1937,11 @@ flowchart TD
 | Decision | When |
 |---|---|
 | **Accepted** | Every one of these holds: the address is shown to visitors (plain text, an email link, or decoded from Cloudflare's protection); the page is on the business's own domain or an approved alias, or it is another site's page about the business (it names the company, or its address holds the business's domain, as an archived copy does) and the address is on the business's own email domain; for the person's own address, their name or role is within 150 characters of it; and the mailbox is for the business, not a board, a project or another organization |
-| **Lead only** | The AI or a search snippet reported it, but the page doesn't show it (T08); the page only writes it out in words (`jane [at] acme [dot] example`), and we never rebuild an address; the page shows more than 50 addresses, so it isn't checked; the page shows the person's address but not their name or role nearby; another site shows it but nothing ties it to the business |
+| **Lead only** | The AI or a search snippet reported it, but the page doesn't show it (T08); the page only writes it out in words (`jane [at] acme [dot] example`), and we never rebuild an address; the page shows more than 50 addresses, so it isn't checked; the page shows the person's address but not their name or role nearby; another site shows it but nothing ties it to the business; or a page about the business shows it on another domain that spells the company's name, not proven to be the company's |
 | **Access limited** | Our code couldn't read the page, for any of the reasons in [How pages are read](#how-pages-are-read). Never called "not found" |
-| **Rejected** | The address is only in hidden text (a trap for bots); it is a free-mail address on a page the business doesn't own (`private`, T09); it is for something else, such as a board, a project or another organization's mailbox (T10); or the page holds text aimed at an AI |
+| **Rejected** | The address is only in hidden text (a trap for bots); it is a free-mail address on a page the business doesn't own (`private`, T09); it is for something else, such as a board, a project or another organization's mailbox (T10); it is on another site's page that lists guessed address formats (`first.last@`, `johndoe@`); it is the listing site's own address; or the page holds text aimed at an AI |
 
-**The business's own domain.** It comes from the row's website. An **approved alias** is another domain linked from the business's own site, such as an alternate mail domain (T04) or a parent company (T06); the research loop (TR-63) decides which, never the AI. It approves an alternate mail domain when the business's own website shows an address on it ([The research loop](#the-research-loop)); parent domains aren't approved yet. Domains are compared as the part a business registers, so `www.` and subdomains count as the same site, while two customers of a hosting platform (`acme.wixsite.com` and `other.wixsite.com`) don't. Without a website or alias, nothing ties an address to the business, so it is a lead at most.
+**The business's own domain.** It comes from the row's website. An **approved alias** is another domain linked from the business's own site, such as an alternate mail domain (T04) or a parent company (T06); the research loop (TR-63) decides which, never the AI. It approves an alternate mail domain when the business's own website shows an address on it, unless the page lists dealers, or when that domain's website leads to the business's own ([The research loop](#the-research-loop)); parent domains aren't approved yet. Domains are compared as the part a business registers, so `www.` and subdomains count as the same site, while two customers of a hosting platform (`acme.wixsite.com` and `other.wixsite.com`) don't. Without a website or alias, nothing ties an address to the business, so it is a lead at most.
 
 **Free mail (T09).** Gmail, Outlook, Yahoo, iCloud, AOL, Proton and similar (`FREE_MAIL_DOMAINS`), and internet providers' mail such as Cox or Comcast. Such an address is accepted only when the business publishes it on its own site. Found anywhere else it is treated as private and rejected. A business's official profile on another site can't yet be told apart from any other page by fixed rules, so a free-mail address there is rejected too: the safe side.
 
@@ -1944,12 +1950,13 @@ flowchart TD
 | Kind | Rule (checked in this order) |
 |---|---|
 | Unrelated | On a domain that isn't the business's or free mail (another organization's mailbox), or the part before the `@` is `board`, `project`, `projects`, `volunteer` or `volunteers` |
-| Named person | The part before the `@` is the person's first or last name, both, or their initials (`dana`, `ruiz`, `dana.ruiz`, `druiz`, `dr`), and their name or role is within 150 characters. The address's own letters never count as the name |
-| Corporate | On the parent company's domain, or the text around it says "head office", "headquarters", "corporate office" or "corporate headquarters" and doesn't name the row's city (T06) |
-| Department | `sales`, `support`, `orders`, `purchasing`, `billing`, `careers`, `hr`, `service` |
+| Named person | The part before the `@` is the person's first or last name, both, or their initials (`dana`, `ruiz`, `dana.ruiz`, `d.ruiz`, `druiz`, `dr`), with no other name in it (`omar.ruiz` is someone else), and their name or role is within 150 characters. The address's own letters never count as the name |
+| Corporate | On the parent company's domain, or the text around it says "head office", "headquarters", "corporate office" or "corporate headquarters" and doesn't name the row's city (T06). With no city in the row, only the parent company's domain counts |
+| Department | `sales`, `support`, `orders`, `purchasing`, `billing`, `careers`, `hr`, `service`, `parts`, `marketing`, `wholesale`, `accounting`, `payables`, `shipping`, `jobs` |
 | General | `info`, `contact`, `hello`, `office`, `admin`, `inquiries`, `enquiries`, `mail` |
 | Other named person | Someone else the page names within 150 characters, such as a colleague (T04): the part before the `@` is their name or initials (`j.ortiz` next to "Jorge Ortiz"). A name here is two or three capitalized words in a row, never one with a word of the company, city or state, a job word or an inbox word ("Phoenix Office", "Customer Service"). Accepted as that person's address: an alternative contact, never the person in the row |
-| General | Any other address |
+| General | An address named after the company (`acmebakery@`) or the row's city |
+| Unnamed | Any other address: the page doesn't say who reads it, so it is never called a general inbox. In the person's name, it is a lead for them |
 | Private | A free-mail address on a page the business doesn't own (always rejected) |
 
 **Evidence labels.** Set from all the accepted sources of one address, by fixed rules in this order. The words are the roadmap's (section 5); no High/Medium/Low and no percentages.
@@ -1979,7 +1986,7 @@ flowchart TD
 
 Each email keeps its **context**: up to 500 characters of the visible text around it, so TR-61 can check that the person's name or role is nearby. Only plain text, email links and Cloudflare-decoded addresses count as "found on the page"; a written-out address is a lead only ([Evidence rules](#evidence-rules)). The page's text is capped at 50,000 characters and 50 emails, and is treated as data, never as instructions. Text hidden by a stylesheet, or added later by a script, isn't seen.
 
-**Forms, phones and contact links** (TR-64). `extractContactChannels(html, pageUrl)`, also in `page-text.ts`, finds the other ways in a visitor sees on the same page: a **contact form** (a visible `<form>` with a message box, a `<textarea>`, that isn't a site search: `role="search"` or an action whose path names search; since TR-68's real-web check, a form with only text, email or phone fields doesn't count, because on real sites those were site searches, newsletter signups and page-wide wrapper forms. A form a script loads later, such as HubSpot's or Pardot's, can't be seen), **phone numbers** (in `tel:` links, and US numbers written with separators such as `(602) 555-0142`, each once, at most 10 per page), and **links to contact pages** on the page (their text or address says contact, about, team, staff, people, location, store or office; at most 10 per page). Hidden elements are skipped, as for emails. Research keeps a form or phone only from a page of the business itself, and a contact link only on the business's own website.
+**Forms, phones and contact links** (TR-64). `extractContactChannels(html, pageUrl)`, also in `page-text.ts`, finds the other ways in a visitor sees on the same page: a **contact form** (a visible `<form>` with a message box, a `<textarea>`, that isn't a site search: `role="search"` or an action whose path names search; since TR-68's real-web check, a form with only text, email or phone fields doesn't count, because on real sites those were site searches, newsletter signups and page-wide wrapper forms. A form a script loads later, such as HubSpot's or Pardot's, can't be seen), **phone numbers** (in `tel:` links, and US numbers written with separators such as `(602) 555-0142`, each once, at most 10 per page), and **links to contact pages** on the page (their text or address says contact, about, team, staff, people, location, store or office; at most 10 per page). Hidden elements are skipped, as for emails. Research keeps a form only from a page of the business itself. A phone on another site is kept only right after the company's name with no other number between them, as a lead, and only when the business's own pages show none. A dealer page gives no phones, and only addresses on the business's own domains. Research keeps a contact link only on the business's own website.
 
 ### Next Best Option and the result
 
@@ -1990,7 +1997,7 @@ Set in TR-64: `discovery/next-best-option.ts` (the other routes in) and `discove
 `findNextBestOption(input, named, deps)` runs after named research, only when the person's address wasn't accepted:
 
 1. **What named research found comes first.** If it already found an accepted email route (another named person, a branch, department, general or corporate inbox), nothing more is searched (T02, T05, T06). After named research stopped at the cost or time limit, only what it found is used.
-2. **Otherwise it reads** the contact pages the business's own site links to (no search needed), then sends these queries, one at a time, until an accepted email route turns up. None names the person; a query missing a value is skipped, as for the steps:
+2. **Otherwise it reads** the contact pages the business's own site links to (no search needed), then sends these queries, one at a time, until an accepted email route turns up. None names the person; a missing city or state is left out, as for the steps:
 
 | Step | Query |
 |---|---|
@@ -2000,11 +2007,11 @@ Set in TR-64: `discovery/next-best-option.ts` (the other routes in) and `discove
 | business profiles | `"{company}" {city} {state} phone` |
 | business profiles | `"{company}" {city} {state} email` |
 
-3. **Its own budget:** 5 searches and 15 pages, on top of named research's. The limit of 5 requests to one site is shared with named research (TR-68), and the **cost cap is shared**: it gets what named research left of the $0.30. So is the **time limit**: the route gives it what named research left of the business's 120 s (TR-65). A query or page named research already used is never sent or read again. Its trace entries follow named research's, with the counts carrying on.
+3. **Its own budget:** 5 searches and 15 pages, on top of named research's. The limit of 5 requests to one site is shared with named research (TR-68), and the **cost cap is shared**: it gets what named research left of the $0.30. So is the **time limit**: the route gives it what named research left of the business's 180 s (TR-65). A query or page named research already used is never sent or read again. Its trace entries follow named research's, with the counts carrying on.
 
 It reads, checks, counts and traces exactly as named research does (the shared session), and it never changes the target status.
 
-**The order of routes** (`rankRoutes`), the plan's fallback order: another named person, a branch inbox, a department inbox, a general inbox, a corporate inbox, a contact form, a phone. Stronger evidence moves a route up: routes are ranked by their label first (officially published, then independently corroborated, then the rest), then by that order.
+**The order of routes** (`rankRoutes`), the plan's fallback order: another named person, a branch inbox, a department inbox that deals with enquiries (sales, marketing, wholesale, purchasing), a general inbox, the other departments, a corporate inbox, another company address, a contact form, a phone. Stronger evidence moves a route up: routes are ranked by their label first (officially published, then independently corroborated, then the rest), then by that order.
 
 | Route | When |
 |---|---|
@@ -2013,6 +2020,7 @@ It reads, checks, counts and traces exactly as named research does (the shared s
 | Department (`department`) | `sales@`, `orders@`, `support@` and the other department inboxes (T03) |
 | General (`general`) | `info@`, `hello@`, `office@` and other shared inboxes (T02, T08) |
 | Corporate (`corporate`, scope corporate) | A head office or parent company's inbox (T06): shown as not the local branch |
+| Another company address (`other_address`) | An address on the company's domain whose page doesn't say who reads it (2026-12-25) |
 | Contact form (`form`) | A form on the business's own current page, with an `https` address (T08) |
 | Phone (`phone`) | A number on the business's own current page (T11) |
 
@@ -2034,7 +2042,7 @@ It reads, checks, counts and traces exactly as named research does (the shared s
 | Other routes | The other routes, in order |
 | Leads | The leads, kept apart |
 | Routes | At most 10. Each: its type, the email, page or phone, the person's name and role (the row's for the person's own address, the page's for another person), its scope (local, firm, corporate), its evidence label, its evidence, a date note and the next action |
-| Evidence | At most 30: one item per route and page, each with the page's title and address, its date, when we read it, what it proves and the text around the value. Every route keeps at least its first page |
+| Evidence | At most 55: one item per route and page, each with the page's title and address, its date, when we read it, what it proves and the text around the value. Every route keeps at least its first page |
 | Trace | Named research's entries, then the Next Best Option's |
 | Stop reason, limits hit | Named research's stop reason; the limits either part hit |
 | Explanation | One to five short sentences (below) |
@@ -2052,9 +2060,10 @@ It reads, checks, counts and traces exactly as named research does (the shared s
 **The explanation is written by code, never by the AI** (`RESULT_TEXT` in `result.ts`). The only values in it are the row's own contact name and fixed words: never a page's text. In order:
 
 1. **The person:** "Found Dana Ruiz's email on the company's own website." (alone when found, T01), "Couldn't find an email for Marcus Webb." (T02), "Found an email for Ellen Park, but the pages disagree about their role, so it isn't confirmed." (T13), or, with no name in the row, "Your list has no contact name for this business, so we looked for a way to reach the business itself." (T03). A business never searched: "This business wasn't searched: the budget had run out."
-2. **An unconfirmed address,** when there is one: "An address was reported but no page we could read showed it, so it isn't offered." (T08, T12)
+   With an unverified address in their name: "Couldn't verify an email for Dana Ruiz. A possible address is shown as a lead: check it before using it." (T07)
+2. **An unconfirmed address,** when there is one and no lead in the person's name: "An address was reported but no page we could read showed it, so it isn't offered." (T08, T12)
 3. **The next best option:** one sentence per route type, for example "The local branch publishes its own inbox, shown as the next best option." (T06, T13); "Only unconfirmed leads were found: check them before using them."; or "No other way to reach the business was established." (T12)
-4. **What limits the answer:** "Stopped at the search limit before every step ran, so this isn't proof that no email exists." (or pages, time, cost), "Some pages couldn't be read (blocked), so the search is incomplete. You can visit the company's website yourself to check them." (T11, T12; the second sentence, what the user can do, since TR-68), or "The search for another way in stopped at its limit."
+4. **What limits the answer:** "Stopped at the search limit before every step ran, so this isn't proof that no email exists." (or pages, time, cost), "The company's own website refuses automated reading, so its pages weren't checked. You can visit it yourself." (or it is drawn by scripts, or didn't answer), "Some of the company's own pages couldn't be read, so check its website yourself too." (T11), "The web search didn't answer for one step (email trail), even when tried again. Search again later." (T12), "2 other websites couldn't be read, so an address shown only there would be missed.", or "The search for another way in stopped at its limit."
 
 **Next actions** are fixed text per route type, for example "The local branch's own inbox. Ask them to pass your message to the right person.", "Another person at the business, not your contact. Write only if their role fits your request, and say who you hoped to reach." and, for a lead, "Not confirmed: check this before using it."
 
@@ -2095,7 +2104,7 @@ sequenceDiagram
 
 **The stream.** Then `200`, as NDJSON (one JSON object per line): a progress line as each research step starts ("step 2 of 6"), then one result line with the result envelope, checked before it is sent. A failure after the stream started ends it with one error line instead. A business stopped at a limit is not a failure: its result says so.
 
-**What runs.** Named research, then the Next Best Option when the person's email wasn't accepted, then the result envelope ([Next Best Option and the result](#next-best-option-and-the-result)). **One time limit covers the business:** 120 seconds for both parts together; the Next Best Option gets only what named research left. The route's Vercel limit (`maxDuration`) is 150 seconds, so a business stopped at its limit still gets its result.
+**What runs.** Named research, then the Next Best Option when the person's email wasn't accepted, then the result envelope ([Next Best Option and the result](#next-best-option-and-the-result)). **One time limit covers the business:** 180 seconds for both parts together; the Next Best Option gets only what named research left. The route's Vercel limit (`maxDuration`) is 210 seconds, so a business stopped at its limit still gets its result.
 
 **Limits per request:** one business; the business's own searches, pages, cost ($0.30) and time ([Limits and cost](#limits-and-cost)); the burst limit of 20 requests per admin per 10 minutes, in memory and per server instance. **The run's limits** (10 businesses and $3.00) are kept by the browser (TR-66): it sends one request per business, at most 3 at once, and starts no new one when the costs so far, plus the cap of each business still searching and of the new one, would pass $3.00. There is no daily limit yet: it needs storage, and it comes when the Translator goes public.
 
@@ -2123,7 +2132,7 @@ stateDiagram-v2
 2. **Find contacts (N).** Above the table. Disabled, with the reason as text under it, at 0 ("Tick the businesses you want contacts for, then click Find contacts.") and while a run is going (then the reason is for screen readers only). **Clear ticks** unticks everything.
 3. **The confirm box,** a native `<dialog>`: "Find contacts for 3 businesses?", with **Cancel** (or Esc) and **Find contacts**, and nothing else. Focus starts on its heading and goes back to the Find contacts button when it closes. (The six fields sent, the cost, the list of businesses and the notes were removed from it on 2026-12-23. Their words are still in `DISCOVERY_TEXT.confirm`, unused on screen. What is sent hasn't changed: the [six fields](#the-six-fields).)
 4. **Running.** One request per business to `/api/translator/discover` ([The discovery route](#the-discovery-route)), at most 3 at once (`DISCOVERY_LIMITS.run.businessesAtOnce`), in rank order. The request is `buildDiscoverRequest(row)`: exactly `{ business }`, the [six fields](#the-six-fields), built when the row was ticked. Each row shows its status as the progress lines arrive. **Stop** aborts every request, and the route then stops researching that business at once (as at its time limit: nothing more is sent or read), so a stopped business stops costing. A business that was searching shows "Couldn't search: You stopped the run before this business finished. Searches it had already made may still be charged.", one still queued "...before this business was searched."
-5. **Finished.** Each row shows its result and View result. What it cost isn't shown on screen (the run's total was removed on 2026-12-22, the card's cost on 2026-12-23); it is `costUsd` in the route's reply. Ticking more starts the next run; a business with a result runs again only when it is ticked again (its new result replaces the old one). A failed row has **Try again** beside its status, and a "Search incomplete" or "Not searched" row **Search again**: either ticks that row and opens the confirm box, so nothing runs without a confirm. Neither shows while a run is going.
+5. **Finished.** Each row shows its result and View result. What it cost isn't shown on screen (the run's total was removed on 2026-12-22, the card's cost on 2026-12-23); it is `costUsd` in the route's reply. Ticking more starts the next run; a business with a result runs again only when it is ticked again (its new result replaces the old one). A failed row has **Try again** beside its status, and a row whose search has a gap, or "Not searched", **Search again**: either ticks that row and opens the confirm box, so nothing runs without a confirm. Neither shows while a run is going.
 
 **The result card** (`result-card.tsx`, from `resultCardView()`), one per business, opened from its row:
 
@@ -2132,11 +2141,11 @@ stateDiagram-v2
 | Contact found | The person's email was accepted (`targetStatus` accepted) | The person and role, the email, the source page and what to do |
 | Next best option | Not accepted, but a route was established (`primaryRouteId`) | "Your contact, Dana Ruiz: not found" (or that the list has no contact name), then the route: its type ("General inbox"), value, source and what it is for (the next action) |
 | Not searched | No established route, and the budget ran out before any web search (`targetStatus` not searched) | "Your contact, Dana Ruiz: not searched" and the explanation |
-| Search incomplete | No established route, and the search didn't run to the end: a limit, a blocked key page or a failed web search (`targetStatus` unresolved at the limit or incomplete/access-limited, or any limit hit) | "Your contact, Dana Ruiz: search incomplete" and the explanation, for example "Stopped at the search limit before every step ran, so this isn't proof that no email exists." Never called "Not found" |
-| Leads only | No established route after the full search, but unverified leads | The person as not found, the explanation, and the leads, each "Lead, not verified" |
-| Not found | No established route and no lead, after the full search (`targetStatus` not established, no limit hit) | The person as not found and the explanation |
+| The gap, by name: "Web search didn't answer", "Company website couldn't be read", "Stopped at the time limit" (or cost, search, page limit) | No established route and no lead, and the person's search has a real gap (`searchGap()`: `targetStatus` unresolved at the limit or `access_limited`). The row also says what it means and what to do. Replaced "Search incomplete" on 2026-12-25, which named no reason | "Your contact, Dana Ruiz: not found before the search stopped" (or "not found in the pages we could read") and the explanation, for example "Stopped at the search limit before every step ran, so this isn't proof that no email exists." Never called "Not found" |
+| Leads only | No established route, but unverified leads | The person as "possible email found, not verified" when a lead is in their name, else as not found; the explanation, and the leads, each "Lead, not verified" |
+| Not found | No established route and no lead, after the full search (`targetStatus` not established) | The person as not found and the explanation |
 
-The person line follows the person's own search: with a route to use first but the search cut short, the card says "Next best option" and "Your contact, Dana Ruiz: search incomplete". The row's status, the live region and the Excel file's "Find contacts result" column use the same words (`resultStatusText()`).
+The person line follows the person's own search: with a route or a lead but the search cut short, the card also names the gap ("Stopped at the time limit."). The row's status, the live region and the Excel file's "Find contacts result" column use the same words (`resultStatusText()`).
 
 **Order (2026-12-23):** **Leads** first, each marked "Lead, not verified", then **Next best option**, then **Other ways in** (the other established routes, with their count; more than 4 start closed). A contact that was found stays above the leads, because it is confirmed and they aren't. **Kept short:** the evidence label shows only when it isn't "Officially published" or "Independently corroborated" (on a lead, only "Historical" or "Conflicting/unresolved"), the next action only on the route to use first and on a lead with one of those labels, the source only when it isn't the value itself, and the explanation only when there is no route to use first. The scope, the read date, the cost and the second status chip aren't on the card; the scope, label, date and explanation are on the Excel file's Contacts sheet. Each route has **Copy email** (an email) or **Copy** (a page or a phone number); without clipboard access the value is selected for Ctrl+C. With the AI on, each named person's route that isn't a lead also has **Use for intro draft** (TR-67), which opens the [intro panel](#the-intro-panel) addressed to that person.
 
@@ -2152,7 +2161,7 @@ The person line follows the person's own search: with a route to use first but t
 
 **Demo files.** The synthetic businesses are made up, so the web search won't find them. The run still works. (The confirm box's note about this was removed on 2026-12-23; `usesTestDomains()` and `withoutWebsite()` are kept but unused on screen.)
 
-**Accessibility.** One polite live region says when a business finishes ("Desert Fab Co: contact found", "Desert Fab Co: search incomplete", "Desert Fab Co: couldn't search"), when the run is stopped, and when an 11th tick is refused. Everything works by keyboard (native tick boxes and buttons, a native dialog). Statuses have a mark and words, never colour alone. At 375 px nothing scrolls sideways (checked in Chrome).
+**Accessibility.** One polite live region says when a business finishes ("Desert Fab Co: contact found", "Desert Fab Co: web search didn't answer", "Desert Fab Co: couldn't search"), when the run is stopped, and when an 11th tick is refused. Everything works by keyboard (native tick boxes and buttons, a native dialog). Statuses have a mark and words, never colour alone. At 375 px nothing scrolls sideways (checked in Chrome).
 
 **Nothing is stored.** Ticks, runs and results live in the wizard's React state only, keyed by record ID: no localStorage, sessionStorage, cookies or URL parameters. The server never sees the record ID; the browser matches each result to its row. Start over and a new file clear everything and abort any request.
 
@@ -2177,19 +2186,21 @@ Set in TR-58. Every limit and price lives in `DISCOVERY_LIMITS` (`discovery/limi
 
 | Limit | Value | Why |
 |---|---|---|
-| Searches, named research | 12 | The plan said 10, but a business with every field has exactly 10 base queries, so one observed mail domain (T04) or one format retry would leave the last step unsent (TR-63); about 36 s on gpt-5.4-mini |
-| Pages, named research | 15 | The plan's figure: about one and a half per search |
-| Extra searches, Next Best Option | 5 | TR-57's figure was 15 per business; 12 + 5 = 17 since TR-63 |
+| Searches, named research | 14 | A business with every field has 10 base queries; 14 leaves room for an observed mail domain (T04) and a few retries. Five real businesses used 8 to 12 (2026-12-25) |
+| Pages, named research | 40 | The plan's 15 ran out after 8 searches on a real business, so the last steps never ran (2026-12-25). At most 3 a search, and pages cost nothing |
+| Extra searches, Next Best Option | 5 | TR-57's figure was 15 per business; 14 + 5 = 19 since 2026-12-25 |
 | Extra pages, Next Best Option | 15 | The plan's figure: a general inbox may need its site's contact pages read |
 | Searches per research step | 1 | One call runs exactly one search with `max_tool_calls: 1` (TR-57 question 2) |
 | Pages per research step | 3 | Most useful search results named 1 to 5 pages (TR-57) |
 | Businesses per run | 10 | Keeps a run's cost and the data sent small (roadmap section 11) |
 | Businesses researched at once | 3 | Faster than one by one, without bursts of searches |
 | Timeout per search call | 20 s | Slowest call seen: 5.4 s on gpt-5.4-mini, 12.1 s on gpt-6.3-astra (TR-57 question 10) |
-| Timeout per business | 120 s | Named research and the Next Best Option together (TR-65). 15 calls at the median take about 45 s; leaves room for pages, inside the route's 150 s `maxDuration` (TR-57 question 11) |
-| Timeout per page fetch | 10 s | **Unverified** first guess: TR-57 timed AI calls only. A page that takes longer is an access limit |
+| Pause before a failed search is tried again | 1.5 s | Long enough for a brief rate limit to pass |
+| Timeout per business | 180 s | Named research and the Next Best Option together (TR-65), inside the route's 210 s `maxDuration`. It was 120 s; two of five real businesses used 112 s and all 120 s (2026-12-25) |
+| Timeout per page fetch | 20 s | It was 10 s; a public PDF that names the person took 6 to over 10 s (2026-12-25). A page that takes longer is an access limit |
 | Redirects per page | 3 | A fourth is an access limit ([PHASE3-CODE-GUIDE.md](PHASE3-CODE-GUIDE.md#7-safe-page-fetching)) |
 | Bytes read per page | 1,000,000 | **Unverified** first guess: well above a normal contact page, far below a download |
+| Bytes read per PDF, and its pages read | 6,000,000 and 60 | A directory can be a few MB (2026-12-25) |
 | Visible text kept per page | 50,000 characters | **Unverified** first guess (TR-60): a long contact page is under 20,000 |
 | Emails kept per page | 50 | **Unverified** first guess (TR-60): more is a directory, not a contact page |
 | Person's name or role near an email | Within 150 characters | **Unverified** first guess (TR-61): about one line or table row |
@@ -2198,7 +2209,10 @@ Set in TR-58. Every limit and price lives in `DISCOVERY_LIMITS` (`discovery/limi
 | A source counts as historical after | 730 days | **Unverified** first guess (TR-61): two years |
 | Delay between requests to one site | 1 s | **Unverified** first guess: polite to small business sites |
 | Requests to one site, per business | 5 | **Unverified** first guess: "a few per site" |
-| Cost cap per business | $0.30 | 15 searches at the dearest call seen ($0.018) is $0.27 (TR-57 question 9); 17 at the median call ($0.014) is $0.24, and the cap stops the dearest |
+| Requests to the business's own site | 12 | Its contact, team and about pages are where a person's address is published |
+| Contact pages read right after the homepage | 5 | People pages first |
+| Mail domains checked by reading their website | 3 | One look each |
+| Cost cap per business | $0.30 | 15 searches at the dearest call seen ($0.018) is $0.27 (TR-57 question 9); 19 at the median call ($0.014) is $0.27, and the cap stops the dearest |
 | Cost cap per run | $3.00 | 10 businesses at the business cap |
 
 **Prices** (Standard tier), used to work out the cost:
@@ -2210,7 +2224,7 @@ Set in TR-58. Every limit and price lives in `DISCOVERY_LIMITS` (`discovery/limi
 | gpt-6.2-sol, per 1M tokens | $2.00 input, $0.10 cached input, $10.00 output | 2026-12-14 (TR-57) | https://developers.openai.com/api/docs/pricing |
 
 - **Both candidate models are priced.** TR-62 made gpt-5.4-mini the default (decision 1 in [PHASE3-WEB-SEARCH-CHECK.md](PHASE3-WEB-SEARCH-CHECK.md#decisions-needed-from-jeel)); `OPENAI_DISCOVERY_MODEL` can switch to gpt-6.2-sol. On gpt-6.2-sol a call costs about twice as much, so the $0.30 cap stops a business at about 9 to 11 searches, not 15.
-- **Size caps** (characters, or items in a list): each of the five text fields 120, the website 261 (`https://` plus the longest host name, 253), a URL 2,048, a source page title 200, a page excerpt 500, a query 400, a source page in the AI's reply 20 per search, an email as the AI reports it 254, names and roles the AI reports for one page 20 each, a note 300, the explanation 1,000; phone numbers and contact-page links kept per page 10 each (**Unverified** first guesses, TR-64); per business at most 30 pieces of evidence (one per page read), 10 contact routes and 47 trace entries (one per search and one per page).
+- **Size caps** (characters, or items in a list): each of the five text fields 120, the website 261 (`https://` plus the longest host name, 253), a URL 2,048, a source page title 200, a page excerpt 500, a query 400, a source page in the AI's reply 20 per search, an email as the AI reports it 254, names and roles the AI reports for one page 20 each, a note 300, the explanation 1,000; phone numbers and contact-page links kept per page 10 each (**Unverified** first guesses, TR-64); per business at most 55 pieces of evidence (one per page read), 10 contact routes and 74 trace entries (one per search and one per page).
 - **The monthly spending limit is not in code.** The OpenAI project has none for now, by Jeel's decision (2026-12-14); the cost caps above are the guard.
 
 #### Cost per business
@@ -2355,7 +2369,7 @@ The schema's other messages (unknown keys, wrong operator for a field, bad `prio
 | Couldn't search: The search's reply couldn't be read. Try again. | A line that isn't JSON or fails `discoverLineSchema` (the result included) | `DISCOVERY_TEXT.failure.badReply` |
 | Couldn't search: Couldn't reach our server. Check your connection and try again. | No response, or the stream ended without a result | `DISCOVERY_TEXT.failure.network` |
 | Couldn't search: You stopped the run before this business finished. Searches it had already made may still be charged. (or "You stopped the run before this business was searched.") | Stop | `DISCOVERY_TEXT.failure.stopped`, `.notStarted` |
-| Try again / Search again | Beside a "Couldn't search" status, or a "Search incomplete" or "Not searched" one | `DISCOVERY_TEXT.tryAgain`, `.searchAgain` |
+| Try again / Search again | Beside a "Couldn't search" status, a named gap ("Web search didn't answer") or "Not searched" | `DISCOVERY_TEXT.tryAgain`, `.searchAgain` |
 | Couldn't search: Not searched: the run's cost limit ($3.00) was reached. | The next business could pass the run's cap | `DISCOVERY_TEXT.failure.budget` |
 
 ### Export step messages

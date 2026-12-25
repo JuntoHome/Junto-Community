@@ -6,7 +6,7 @@ import { isStepAvailable, STEPS, type StepId } from "./steps";
 type StepLook = "done" | "current" | "upcoming" | "locked";
 
 const CIRCLE: Record<StepLook, string> = {
-  done: "border-green-600 bg-green-600 text-white",
+  done: "border-green bg-green text-white",
   current: "border-navy bg-navy text-white ring-4 ring-navy/15",
   upcoming: "border-field bg-white text-muted",
   locked: "border-sand bg-ivory text-subtle",
@@ -82,7 +82,7 @@ export function StepIndicator({
                 <span aria-hidden="true" className="mx-1 h-0.5 min-w-3 flex-1 overflow-hidden rounded-full bg-sand sm:mx-2">
                   <span
                     className={cn(
-                      "block h-full rounded-full bg-green-600 transition-[width] duration-500 ease-out motion-reduce:transition-none",
+                      "block h-full rounded-full bg-green transition-[width] duration-500 ease-out motion-reduce:transition-none",
                       isDone ? "w-full" : "w-0",
                     )}
                   />

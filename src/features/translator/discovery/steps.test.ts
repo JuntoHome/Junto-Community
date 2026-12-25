@@ -104,7 +104,8 @@ describe("missing values", () => {
   it("skips every domain query when there is no website", () => {
     const noSite = { ...SAGUARO, website: null };
     expect(businessDomain(noSite)).toBeNull();
-    expect(queries("website", noSite)).toEqual([]);
+    // One query to find the site; it is never guessed.
+    expect(queries("website", noSite)).toEqual(['"Saguaro Metal Works" Phoenix AZ official website']);
     expect(stepFor("website").allowedDomains(noSite)).toBeUndefined();
     expect(queries("email_trail", noSite)).toEqual(['"Saguaro Metal Works" email']);
   });
@@ -116,10 +117,10 @@ describe("missing values", () => {
     expect(queries("historical", noName)).toEqual([]);
   });
 
-  it("skips a query whose city or state is missing", () => {
-    expect(queries("business_profiles", { ...SAGUARO, city: null })).toEqual([]);
-    expect(queries("business_profiles", { ...SAGUARO, state: null })).toEqual([]);
-    expect(queries("public_records", { ...SAGUARO, state: null })).toEqual([]);
+  it("leaves out a missing city or state", () => {
+    expect(queries("business_profiles", { ...SAGUARO, city: null })).toEqual(['"Saguaro Metal Works" AZ contact']);
+    expect(queries("business_profiles", { ...SAGUARO, state: null })).toEqual(['"Saguaro Metal Works" Phoenix contact']);
+    expect(queries("public_records", { ...SAGUARO, state: null })).toEqual(['"Saguaro Metal Works" business']);
     expect(queries("professional_ecosystem", { ...SAGUARO, city: null, state: null })).toEqual([
       '"Saguaro Metal Works" chamber OR directory OR member',
     ]);
@@ -258,9 +259,9 @@ describe("nextBestQueries (TR-64)", () => {
     ]);
   });
 
-  it("skips a query missing any of its values, as the steps do: no city, no local phone or email query", () => {
-    expect(nextBestQueries({ ...SAGUARO, city: null }).map((entry) => entry.stage)).toEqual(["website", "website", "email_trail"]);
-    expect(nextBestQueries({ ...SAGUARO, website: null, city: null })).toEqual([]);
+  it("leaves out a missing city, as the steps do", () => {
+    expect(nextBestQueries({ ...SAGUARO, city: null }).map((entry) => entry.stage)).toEqual(["website", "website", "email_trail", "business_profiles", "business_profiles"]);
+    expect(nextBestQueries({ ...SAGUARO, website: null, city: null }).map((entry) => entry.query)).toEqual(['"Saguaro Metal Works" AZ phone', '"Saguaro Metal Works" AZ email']);
   });
 
   it("is the same for the same input", () => {

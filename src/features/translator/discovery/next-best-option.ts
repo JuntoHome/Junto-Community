@@ -27,12 +27,16 @@
  *   neither: it has no evidence to show (`unconfirmed` counts them).
  * - Inboxes: a `branch` route (scope `local`) when its local part or its page's path is the row's
  *   city (T06's `mesa@`, T13's `sedona@`); `corporate` (scope `corporate`) for a head office or
- *   parent mailbox (T06); otherwise `department` or `general` (scope `firm`).
+ *   parent mailbox (T06); otherwise `department` or `general` (scope `firm`), or `other_address` when
+ *   nothing on the page says who reads it ("omar@"): never called a general inbox.
+ * - One form, the contact page's own when there is one, and each phone number once however it is written.
  * Deterministic, never logs. This module is pure (every call goes through `deps`).
  */
 import { cutText, sanitizeSummaryValue } from "../ai/guardrails";
 import { DEPARTMENT_LOCAL_PARTS, labelFor } from "./evidence-check";
 import { DISCOVERY_LIMITS } from "./limits";
+import { companyNames, companyWords } from "./names";
+import { contactLinkRank, phoneKey } from "./page-text";
 import { ACCEPTING_LABELS, type NamedResearch } from "./research";
 import {
   budgetFrom,
@@ -96,7 +100,7 @@ export type RouteCandidate = {
   recipientRole: string | null;
   /** A department inbox's local part, one of `DEPARTMENT_LOCAL_PARTS` (sales, orders...), or null. */
   department: string | null;
-  /** At least one, in the order found. */
+  /** At least one: the business's own pages first, then in the order found. */
   sources: CandidateSource[];
 };
 
@@ -115,6 +119,7 @@ const TYPE_ORDER: readonly RouteType[] = Object.freeze([
   "department",
   "general",
   "corporate",
+  "other_address",
   "form",
   "phone",
   "named_link",
@@ -123,7 +128,7 @@ const TYPE_ORDER: readonly RouteType[] = Object.freeze([
 /** Stronger evidence first: this is how a route moves up the order. */
 const labelTier = (label: EvidenceLabel) => (label === "officially_published" ? 0 : label === "independently_corroborated" ? 1 : 2);
 
-const EMAIL_TYPES: readonly RouteType[] = Object.freeze(["intended_named", "alternative_named", "branch", "department", "general", "corporate"]);
+const EMAIL_TYPES: readonly RouteType[] = Object.freeze(["intended_named", "alternative_named", "branch", "department", "general", "corporate", "other_address"]);
 
 /** True when `candidates` hold an accepted email route: the target, or a recommended inbox or person. */
 export const hasEmailRoute = (candidates: readonly RouteCandidate[]) =>
@@ -186,9 +191,10 @@ function nearestShown(context: string, email: string, seen: readonly string[], s
   return best?.text ?? null;
 }
 
-/** The pages that may stand as evidence: read, with the address shown and what it proves. */
+/** The pages that may stand as evidence: read, with the address shown and what it proves. The business's own first: the source shown is the one its label rests on. */
 function evidenceSources(sources: readonly FoundSource[], acceptedOnly: boolean): CandidateSource[] {
-  return sources.flatMap((source): CandidateSource[] => {
+  const ownFirst = [...sources].sort((a, b) => Number(b.check.party === "first") - Number(a.check.party === "first"));
+  return ownFirst.flatMap((source): CandidateSource[] => {
     const { check } = source;
     const usable = check.verdict === "accepted" || (!acceptedOnly && check.verdict === "lead");
     if (!usable || check.context === null || check.proves.length === 0 || source.finalUrl === null || source.accessedAt === null) return [];
@@ -207,6 +213,9 @@ function evidenceSources(sources: readonly FoundSource[], acceptedOnly: boolean)
     ];
   });
 }
+
+const isCompanyName = (text: string, company: string) =>
+  companyNames(company).some((name) => ` ${companyWords(text).join(" ")} `.includes(` ${companyWords(name).join(" ")} `));
 
 /** One address as a candidate, or null when it is rejected, unrelated, private or has no page to show. */
 function addressCandidate(input: DiscoveryInput, address: FoundAddress, targetEmail: string | null): RouteCandidate | null {
@@ -228,7 +237,9 @@ function addressCandidate(input: DiscoveryInput, address: FoundAddress, targetEm
     let role: string | null = null;
     for (const source of address.sources) {
       if (source.check.verdict !== "accepted" || source.check.context === null) continue;
-      name ??= nearestShown(source.check.context, address.email, source.namesSeen, input.contactName);
+      // The AI sometimes reports the company's own name as a person's.
+      const people = source.namesSeen.filter((seen) => !isCompanyName(seen, input.company));
+      name ??= nearestShown(source.check.context, address.email, people, input.contactName);
       role ??= nearestShown(source.check.context, address.email, source.rolesSeen, null);
     }
     if (standing === "recommended" && (name === null || role === null)) {
@@ -240,17 +251,16 @@ function addressCandidate(input: DiscoveryInput, address: FoundAddress, targetEm
   if (kind === "corporate") return { ...base, routeType: "corporate", scope: "corporate", standing, sources };
   if (namesCity(address.email, address.sources, input.city)) return { ...base, routeType: "branch", scope: "local", standing, sources };
   if (kind === "department") return { ...base, routeType: "department", scope: "firm", standing, department: departmentOf(address.email), sources };
-  return { ...base, routeType: "general", scope: "firm", standing, sources };
+  return { ...base, routeType: kind === "unnamed" ? "other_address" : "general", scope: "firm", standing, sources };
 }
 
-/** A form or phone on the business's own page as a candidate. A form needs an https page. */
-function channelCandidate(channel: FoundChannel, now: string): RouteCandidate | null {
-  if (channel.kind === "form" && !/^https:\/\//i.test(channel.value)) return null;
-  const label = labelFor({
-    email: channel.value,
-    sources: [{ url: channel.finalUrl, party: "first", publishedDate: channel.publishedDate, context: channel.context, roleSeen: "not_shown" }],
-    now,
-  });
+/** One form or phone, with every page that shows it, as a candidate. */
+function channelCandidate(found: readonly [FoundChannel, ...FoundChannel[]], now: string): RouteCandidate {
+  // The business's own page first: it is the source shown.
+  const pages = [...found].sort((a, b) => Number(b.party === "first") - Number(a.party === "first"));
+  const [channel] = pages;
+  const labelSource = (page: FoundChannel) => ({ url: page.finalUrl, party: page.party, publishedDate: page.publishedDate, context: page.context, roleSeen: "not_shown" as const });
+  const label = labelFor({ email: channel.value, sources: [labelSource(channel), ...pages.slice(1).map(labelSource)], now });
   return {
     routeType: channel.kind,
     value: channel.value,
@@ -260,21 +270,44 @@ function channelCandidate(channel: FoundChannel, now: string): RouteCandidate | 
     recipientName: null,
     recipientRole: null,
     department: null,
-    sources: [
-      {
-        url: channel.finalUrl,
-        title: channel.title,
-        publishedDate: channel.publishedDate,
-        accessedAt: channel.accessedAt,
-        proves: ["purpose"],
-        context: cutText(channel.context, sizes.contextChars),
-        party: "first",
-        roleDiffers: false,
-        conflictNote: null,
-      },
-    ],
+    sources: pages.map((page) => ({
+      url: page.finalUrl,
+      title: page.title,
+      publishedDate: page.publishedDate,
+      accessedAt: page.accessedAt,
+      proves: ["purpose"],
+      context: cutText(page.context, sizes.contextChars),
+      party: page.party,
+      roleDiffers: false,
+      conflictNote: null,
+    })),
   };
 }
+
+/** The channels to offer, each with its pages: the best form (an https page, a contact page first), then each phone number once. */
+function groupChannels(channels: readonly FoundChannel[]): [FoundChannel, ...FoundChannel[]][] {
+  const forms = channels.filter((channel) => channel.kind === "form" && /^https:\/\//i.test(channel.value));
+  const form = forms.find((channel) => contactLinkRank(channel.value) === 1) ?? forms[0];
+  const phones = new Map<string, [FoundChannel, ...FoundChannel[]]>();
+  for (const channel of channels) {
+    if (channel.kind !== "phone") continue;
+    const known = phones.get(phoneKey(channel.value));
+    if (known === undefined) phones.set(phoneKey(channel.value), [channel]);
+    else known.push(channel);
+  }
+  // With a number of its own, the business's number on another site adds nothing but the risk of a wrong one.
+  const groups = [...phones.values()];
+  const own = groups.filter((group) => group.some((channel) => channel.party === "first"));
+  return [...(form === undefined ? [] : [[form] as [FoundChannel]]), ...(own.length > 0 ? own : groups)];
+}
+
+/**
+ * Departments that can pass a message to a decision-maker, or handle business enquiries. The rest
+ * (invoices, parts, jobs, shipping...) come after a general inbox: they are the wrong door.
+ */
+const FRONT_DEPARTMENTS: readonly string[] = Object.freeze(["sales", "marketing", "wholesale", "purchasing"]);
+const typeOrder = (candidate: RouteCandidate) =>
+  candidate.routeType === "department" && !FRONT_DEPARTMENTS.includes(candidate.department ?? "") ? TYPE_ORDER.indexOf("general") + 0.5 : TYPE_ORDER.indexOf(candidate.routeType);
 
 const STANDING_ORDER: Readonly<Record<RouteStanding, number>> = Object.freeze({ target: 0, recommended: 1, lead: 2 });
 
@@ -293,14 +326,11 @@ export function rankRoutes(
     if (candidate !== null) found.push(candidate);
     else if (address.verdict === "lead" || address.verdict === "access_limited") unconfirmed += 1;
   }
-  for (const channel of channels) {
-    const candidate = channelCandidate(channel, now);
-    if (candidate !== null) found.push(candidate);
-  }
+  for (const group of groupChannels(channels)) found.push(channelCandidate(group, now));
   const order = (candidate: RouteCandidate) => [
     STANDING_ORDER[candidate.standing],
     candidate.standing === "recommended" ? labelTier(candidate.label) : 0,
-    TYPE_ORDER.indexOf(candidate.routeType),
+    typeOrder(candidate),
   ];
   const candidates = found
     .map((candidate, index) => ({ candidate, index, key: order(candidate) }))
@@ -319,6 +349,7 @@ export const NEXT_BEST_BUDGET: Readonly<ResearchBudget> = Object.freeze({
   pages: research.nextBestPages,
   pagesPerStep: research.pagesPerStep,
   requestsPerDomain: fetching.requestsPerDomain,
+  ownSiteRequests: fetching.ownSiteRequests,
   sameDomainDelayMs: fetching.sameDomainDelayMs,
   timeMs: time.businessTimeoutMs,
   costUsd: cost.businessCapUsd,

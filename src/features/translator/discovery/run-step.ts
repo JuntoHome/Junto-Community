@@ -10,13 +10,15 @@
  * 1. Build the instructions (`buildResearchInstructions()`) and call `webSearch` inside
  *    `withTimeout()` with `time.callTimeoutMs`.
  * 2. A failed call gives its code (`timeout`, `upstream`, `empty`). It still counts as one search:
- *    it may have been billed. No retry.
+ *    it may have been billed.
  * 3. A query the search changed (`queriesRun` isn't exactly our query) gives `query_changed`: its
- *    evidence isn't from our query, so it is never used (TR-57 question 1). The searches count. No retry.
- * 4. A reply that isn't valid JSON in `researchReplySchema` gets one retry with a format reminder,
- *    as `interview.ts` does. The retry searches again, so it counts as another search. A second bad
- *    reply gives `unusable`. With `canRetry: false` there is no retry: a bad reply gives `unusable`
- *    at once. The research loop (TR-63) sets it when fewer than 2 searches are left, so the retry
+ *    evidence isn't from our query, so it is never used (TR-57 question 1). The searches count.
+ * 4. A reply that isn't valid JSON in `researchReplySchema` is `unusable`. One bad source in a good
+ *    reply is only left out (`readResearchReply()`).
+ * 5. Any of these gets one retry, after a short pause for a failed call (a rate limit or an outage
+ *    often lasts a moment); a badly formatted reply's retry carries a format reminder, as
+ *    `interview.ts` does. The retry searches again, so it counts as another search. A second
+ *    failure is final. With `canRetry: false` there is no retry: the first failure is final. The research loop (TR-63) sets it when fewer than 2 searches are left, so the retry
  *    never passes the search limit.
  * Every result, failures included, carries the searches and the usage so far, for the limits and
  * the cost (TR-63). It never throws: even a `webSearch` that throws becomes `upstream`.
@@ -25,7 +27,7 @@
 import { withTimeout } from "../ai/guardrails";
 import { buildResearchInstructions } from "./instructions";
 import { DISCOVERY_LIMITS } from "./limits";
-import { fromResearchTransport, researchReplySchema, type ResearchSource } from "./reply-schema";
+import { readResearchReply, type ResearchSource } from "./reply-schema";
 import { stepFor } from "./steps";
 import type { DiscoveryInput, ResearchStage, WebSearchCall, WebSearchErrorCode, WebSearchResult, WebSearchUsage } from "./types";
 
@@ -42,7 +44,9 @@ export type ResearchStepInput = {
   input: DiscoveryInput;
   stage: ResearchStage;
   query: string;
-  /** False when the format retry mustn't run (TR-63: fewer than 2 searches left). True unless given. */
+  /** Waits before retrying a failed call. The real timer unless given. */
+  wait?: (ms: number) => Promise<void>;
+  /** False when the retry mustn't run (TR-63: fewer than 2 searches left). True unless given. */
   canRetry?: boolean;
 };
 
@@ -52,7 +56,7 @@ type StepCounts = {
   searchesUsed: number;
   /** Tokens of every call that answered. */
   usage: WebSearchUsage;
-  /** 1 when the format retry ran, else 0. */
+  /** 1 when the retry ran, else 0. */
   retries: number;
 };
 
@@ -67,6 +71,8 @@ export type ResearchStepResult =
       sourceUrls: string[];
     } & StepCounts)
   | ({ ok: false; code: ResearchStepErrorCode } & StepCounts);
+
+const realWait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const TIMED_OUT: WebSearchResult = { ok: false, code: "timeout" };
 const UPSTREAM: WebSearchResult = { ok: false, code: "upstream" };
@@ -91,12 +97,11 @@ function parseReply(raw: string) {
   } catch {
     return null;
   }
-  const parsed = researchReplySchema.safeParse(fromResearchTransport(json));
-  return parsed.success ? parsed.data : null;
+  return readResearchReply(json);
 }
 
 export async function runResearchStep(
-  { input, stage, query, canRetry = true }: ResearchStepInput,
+  { input, stage, query, canRetry = true, wait = realWait }: ResearchStepInput,
   webSearch: WebSearchCall, // real client in the route, the fake web in tests
 ): Promise<ResearchStepResult> {
   const instructions = buildResearchInstructions(stage, input);
@@ -120,19 +125,18 @@ export async function runResearchStep(
     return result;
   };
 
-  /** The step's result for one answered call, or "format" when the reply isn't in the format. */
-  const settle = (result: WebSearchResult): ResearchStepResult | "format" => {
+  /** The step's result for one call. */
+  const settle = (result: WebSearchResult): ResearchStepResult => {
     if (!result.ok) return { ok: false, code: result.code, ...counts };
     if (!keptQuery(result.queriesRun, query)) return { ok: false, code: "query_changed", ...counts };
     const reply = parseReply(result.raw);
-    if (reply === null) return "format";
+    if (reply === null) return { ok: false, code: "unusable", ...counts };
     return { ok: true, sources: reply.sources, nothingFound: reply.nothingFound, sourceUrls: result.sources, ...counts };
   };
 
   const first = settle(await attempt());
-  if (first !== "format") return first;
-  if (!canRetry) return { ok: false, code: "unusable", ...counts };
+  if (first.ok || !canRetry) return first;
   counts.retries = 1;
-  const second = settle(await attempt(RUN_STEP_TEXT.formatReminder));
-  return second === "format" ? { ok: false, code: "unusable", ...counts } : second;
+  if (first.code === "timeout" || first.code === "upstream") await wait(DISCOVERY_LIMITS.time.retryDelayMs);
+  return settle(await attempt(first.code === "unusable" ? RUN_STEP_TEXT.formatReminder : undefined));
 }
