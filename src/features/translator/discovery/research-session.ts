@@ -48,7 +48,7 @@ import {
 import { DISCOVERY_PROMPT_VERSION } from "./instructions";
 import { DISCOVERY_LIMITS } from "./limits";
 import { companyNames, companyWords, domainFitsCompany, domainStartsLikeCompany, wordsOf } from "./names";
-import { contactLinkRank, extractContactChannels, extractPageText, pageTitle, PHONE_IN_TEXT, phoneKey } from "./page-text";
+import { contactLinkRank, extractContactChannels, extractPageText, pageDate, pageTitle, PHONE_IN_TEXT, phoneKey, unscrambled } from "./page-text";
 import type { ResearchSource } from "./reply-schema";
 import { runResearchStep } from "./run-step";
 import { parsePublicUrl } from "./schema";
@@ -589,8 +589,11 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
   };
 
   /** Records the emails to check on a page (the reported ones, then every one the business's own page shows) and its channels. */
-  const recordPage = (stage: ResearchStage, key: string, page: ReadPage, reported: readonly string[], report: SourceInfo) => {
-    const info: SourceInfo = { ...report, title: report.title ?? (page.result.ok ? pageTitle(page.result.html) : null) };
+  const recordPage = (stage: ResearchStage, key: string, page: ReadPage, emailsSeen: readonly string[], report: SourceInfo) => {
+    const reported = emailsSeen.map(unscrambled);
+    const info: SourceInfo = page.result.ok
+      ? { ...report, title: report.title ?? pageTitle(page.result.html), publishedDate: pageDate(page.result.html, report.publishedDate, now) }
+      : report;
     const record = (email: string) =>
       addRecord({ email, key, stage, title: info.title, publishedDate: info.publishedDate, namesSeen: [...info.namesSeen], rolesSeen: [...info.rolesSeen] });
     // A list of dealers holds their addresses, not the business's: only ones on its own domains count there.

@@ -30,13 +30,19 @@ const holdsRole = (text: string) => wordsOf(text).some((word) => ROLE_WORDS.incl
 /** What sets a title apart from a name in one cell: a comma, a dash with spaces, a bar, or a bracket. */
 const TITLE_SEPARATOR = /\s*(?:,|\s[-\u2013\u2014]\s|\||\()\s*/;
 
+/** A bracket right after the first name, with more of the name after it. */
+const NAME_IN_BRACKETS = /^\s*([^\s,()]+)\s+\(([^()]*)\)\s+(?=\p{L})/u;
+
 /**
  * A row's contact name and title, apart. The name column's text after its first separator is the
  * title when it holds a job word; the title column wins when it has a value. Anything else
  * ("Ruiz, Dana", "Dana Ruiz, Jr.") is left as written.
  */
-export function splitContact(name: string | null, title: string | null): { name: string | null; title: string | null } {
-  if (name === null) return { name, title };
+export function splitContact(written: string | null, title: string | null): { name: string | null; title: string | null } {
+  if (written === null) return { name: null, title };
+  // "Dana (Day) Ruiz": the bracket is another first or family name, not the start of a title.
+  const inner = NAME_IN_BRACKETS.exec(written);
+  const name = inner === null || holdsRole(inner[2]) ? written : `${inner[1]} ${written.slice(inner[0].length)}`;
   const at = TITLE_SEPARATOR.exec(name);
   if (at === null || at.index === 0) return { name, title };
   const first = tidy(name.slice(0, at.index));

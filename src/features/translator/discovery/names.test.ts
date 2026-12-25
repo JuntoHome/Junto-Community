@@ -10,6 +10,12 @@ describe("splitContact", () => {
     expect(splitContact("Dana Ruiz (President)", null)).toEqual({ name: "Dana Ruiz", title: "President" });
   });
 
+  it("reads past a nickname or family name in brackets", () => {
+    expect(splitContact("Dana (Day) Ruiz, President", null)).toEqual({ name: "Dana Ruiz", title: "President" });
+    expect(splitContact("Dana (Ortiz) Ruiz", null)).toEqual({ name: "Dana Ruiz", title: null });
+    expect(splitContact("Ruiz (Owner) Dana", null)).toEqual({ name: "Ruiz (Owner) Dana", title: null });
+  });
+
   it("keeps the title column when it has a value", () => {
     expect(splitContact("Dana Ruiz, Owner", "CEO")).toEqual({ name: "Dana Ruiz", title: "CEO" });
   });

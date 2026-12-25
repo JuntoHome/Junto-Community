@@ -14,6 +14,8 @@
  *   com`, `name (at) domain`, `name at domain dot com`). Each has `context`: the visible text
  *   around it, at most `sizes.contextChars`, so TR-61 can check the person's name or role is near.
  *   Which forms count as "found on the page" is TR-61's decision (code guide section 17).
+ *   An address scrambled with ROT13, which the page's script turns back for a visitor, is read as
+ *   the visitor sees it (`unscrambled()`).
  * - **Text:** whitespace collapsed, invisible characters removed, capped at `sizes.pageTextChars`.
  *   Emails are found in the whole text before the cap; at most `sizes.emailsPerPage`, in page order.
  * What it can't see: text hidden by a stylesheet or a script, and text a script adds later. A
@@ -124,6 +126,22 @@ export function decodeCloudflareEmail(hex: string): string | null {
   }
 }
 
+/** `com`, `net`, `edu`, `gov`, `biz` and `info` in ROT13. None is a real ending. (`org` gives `bet`, which is one, so it isn't read.) */
+const ROT13_EMAIL = /(?<![a-z0-9._%+-])[a-z0-9._%+-]{1,64}@(?:[a-z0-9-]{1,63}\.){1,10}(?:pbz|arg|rqh|tbi|ovm|vasb)(?![a-z0-9-]|\.[a-z0-9])/gi;
+
+/**
+ * `text` with its ROT13 addresses turned back: "vasb@rknzcyr.pbz" is "info@example.com". Some sites
+ * swap each letter for the one 13 places on, and a script undoes it when a visitor looks.
+ */
+export function unscrambled(text: string): string {
+  return text.replace(ROT13_EMAIL, (email) =>
+    email.replace(/[a-z]/gi, (letter) => {
+      const base = letter <= "Z" ? 65 : 97;
+      return String.fromCharCode(((letter.charCodeAt(0) - base + 13) % 26) + base);
+    }),
+  );
+}
+
 /** The path of Cloudflare's protected email links: `/cdn-cgi/l/email-protection#<code>`. */
 const CLOUDFLARE_LINK_PATH = "/cdn-cgi/l/email-protection";
 
@@ -147,7 +165,7 @@ function mailtoEmails(href: string): string[] {
     } catch {
       // Not valid percent-encoding: kept as written, then checked as an email.
     }
-    value = value.trim();
+    value = unscrambled(value.trim());
     return isEmail(value) ? [value] : [];
   });
 }
@@ -196,7 +214,7 @@ class TextBuilder {
   private afterSpace = true;
 
   add(raw: string) {
-    let text = raw.replace(INVISIBLE, "").replace(/\s+/g, " ");
+    let text = unscrambled(raw.replace(INVISIBLE, "")).replace(/\s+/g, " ");
     if (this.afterSpace && text.startsWith(" ")) text = text.slice(1);
     if (text === "") return;
     this.parts.push(text);
@@ -325,7 +343,7 @@ export type PagePhone = { value: string; context: string };
 export type ContactChannels = {
   /** The page's first contact form, with the text around it, or null. */
   form: { context: string } | null;
-  /** Phone numbers, once each (by their digits), in page order, at most `sizes.phonesPerPage`. */
+  /** Phone numbers, never a fax, once each (by their digits), in page order, at most `sizes.phonesPerPage`. */
   phones: PagePhone[];
   /** Absolute http(s) addresses of links to contact pages, without a fragment, once each, at most `sizes.contactLinksPerPage`. */
   links: string[];
@@ -347,6 +365,25 @@ function isOtherForm(form: Element): boolean {
  */
 export const PHONE_IN_TEXT = /(?<![\d+])(?:\+1[\s.-]?|1[\s.-])?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}(?!\d)/g;
 
+/**
+ * The label just before a fax number: "Fax: ", "Fax | ", "Fax No. ", "F: ". Only marks and spaces may
+ * stand between them, and none that ends the label before ("0199 (fax) 0142", "0199 fax, 0142").
+ */
+const FAX_BEFORE = /(?:\b(?:fax|facsimile)(?:\s*(?:no|number|line)\b)?|(?<![\w.&/])f(?=\s*[:.|]))[^\w),;\]]*$/i;
+/** "Phone/Fax: ", "Tel & Fax: ": one number for both is a phone too. */
+const PHONE_AND_FAX_BEFORE = /\b(?:phone|tel|telephone|call|voice|ph|p|t)\b\.?\s*(?:[/&+,|]|and|or)\s*(?:fax|facsimile|f)\b[^\d]*$/i;
+/** "(602) 555-0142 (fax)": the label after the number, when it isn't the next number's own label. */
+const FAX_AFTER = /^\s*(?:[(\[]\s*(?:fax|f)\s*[)\]]|[-\u2013\u2014]?\s*fax\b(?!(?:\s*(?:no|number|line)\b)?[^\w),;\]]*\d))/i;
+/** Characters read either side of a number for its label. */
+const FAX_LABEL_CHARS = 30;
+
+/** True when the text beside a number says it is a fax: nobody answers it, so it is never offered as a phone. */
+function isFax(text: string, start: number, end: number): boolean {
+  const before = text.slice(Math.max(0, start - FAX_LABEL_CHARS), start);
+  if (PHONE_AND_FAX_BEFORE.test(before)) return false;
+  return FAX_BEFORE.test(before) || FAX_AFTER.test(text.slice(end, end + FAX_LABEL_CHARS));
+}
+
 /** The page's own `<title>`, or null: the name of a page we read ourselves, with no AI report. */
 export function pageTitle(html: string): string | null {
   const root = parse(html).childNodes.find((node) => node.nodeName === "html") as Element | undefined;
@@ -354,6 +391,32 @@ export function pageTitle(html: string): string | null {
   const title = head?.childNodes.find((node) => node.nodeName === "title") as Element | undefined;
   const text = title?.childNodes.map((node) => ("value" in node ? node.value : "")).join("").replace(/\s+/g, " ").trim() ?? "";
   return text === "" ? null : cutText(text, sizes.sourceTitleChars);
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** True when `html` writes the date `iso` (YYYY-MM-DD) in a usual American or ISO form. */
+function showsDate(html: string, iso: string): boolean {
+  const [year, month, day] = iso.split("-").map(Number);
+  const name = MONTHS[month - 1];
+  const words = `(?:${name}|${name.slice(0, 3)}\\.?)`;
+  const written = [`${words}\\s+0?${day}(?:st|nd|rd|th)?,?\\s+${year}`, `0?${day}\\s+${words},?\\s+${year}`, `0?${month}[/.-]0?${day}[/.-](?:${year}|${String(year).slice(2)})`];
+  return html.includes(iso) || new RegExp(`(?<!\\d)(?:${written.join("|")})(?!\\d)`, "i").test(html);
+}
+
+/** A page's own dates in its code: `<time datetime>`, the article tags and structured data. */
+const CODED_DATE = /(?:\bdatetime=["']|(?:published_time|modified_time)["']\s+content=["']|"date(?:Published|Modified)"\s*:\s*")(\d{4}-\d{2}-\d{2})/gi;
+
+/**
+ * The date of a page. The AI's `reported` date is often a guess: the same page was given three dates
+ * in three searches (2026-12-25). It stands when the page writes it; otherwise the newest date in the
+ * page's code, up to `now`, takes its place. With neither, `reported` is all there is.
+ */
+export function pageDate(html: string, reported: string, now: string): string {
+  if (reported === "unknown" || showsDate(html, reported)) return reported;
+  const today = now.slice(0, 10);
+  const coded = [...html.matchAll(CODED_DATE)].map((match) => match[1]).filter((date) => z.iso.date().safeParse(date).success && date <= today);
+  return coded.sort().at(-1) ?? reported;
 }
 
 /** What a `tel:` link may hold: digits, `+`, spaces, dots, dashes and round brackets. */
@@ -469,7 +532,7 @@ export function extractContactChannels(html: string, pageUrl: string): ContactCh
   const seenPhones = new Set<string>();
   for (const phone of found.sort((a, b) => a.start - b.start)) {
     const key = phoneKey(phone.value);
-    if (seenPhones.has(key)) continue;
+    if (seenPhones.has(key) || isFax(fullText, phone.start, phone.end)) continue;
     const context = around(phone.start, phone.end);
     if (context === "") continue;
     seenPhones.add(key);

@@ -78,6 +78,8 @@ export const RESULT_TEXT = Object.freeze({
     named_link: "A contact page on the company's website is shown as the next best option.",
   } satisfies Record<RouteType, string>,
   leadsOnly: "Only unconfirmed leads were found: check them before using them.",
+  /** After `leadFound`, which already says to check the person's lead. */
+  otherLeadsToo: "The other contacts shown aren't confirmed either.",
   noRoute: "No other way to reach the business was established.",
   limit: {
     searches: "Stopped at the search limit before every step ran, so this isn't proof that no email exists.",
@@ -117,7 +119,8 @@ export const RESULT_TEXT = Object.freeze({
     leadHistorical: "Only old sources show this, so it may be out of date. Check it before using it.",
     lead: "Not confirmed: check this before using it.",
   },
-  dated: (date: string) => `The page is dated ${date}.`,
+  /** By month: a page's date is often only the web search's reading of it. */
+  dated: (date: string) => `This page seems to be from ${new Date(date).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}.`,
   historical: "Only old sources show it, so it may be out of date.",
   roleDiffers: "This page gives the person another role than your list does.",
   /** Thrown when the envelope fails its own schema: a bug. Names no value. */
@@ -152,9 +155,11 @@ function nextActionFor(candidate: RouteCandidate): string {
 }
 
 function dateNoteFor(candidate: RouteCandidate): string | null {
-  if (candidate.label === "historical") return RESULT_TEXT.historical;
-  const dated = candidate.sources.find((source) => source.publishedDate !== "unknown");
-  return dated === undefined ? null : RESULT_TEXT.dated(dated.publishedDate);
+  // Of the source shown with the route, never of another page.
+  const [shown] = candidate.sources;
+  if (shown.publishedDate !== "unknown") return RESULT_TEXT.dated(shown.publishedDate);
+  // Old with no date: a web archive's copy.
+  return candidate.label === "historical" ? RESULT_TEXT.historical : null;
 }
 
 /** One route's evidence item. */
@@ -214,7 +219,7 @@ function explain(named: NamedResearch, nextBest: NextBestOption | null, candidat
 
   const primary = candidates.find((candidate) => candidate.standing === "recommended");
   if (primary !== undefined) sentences.push(RESULT_TEXT.nextBest[primary.routeType]);
-  else if (candidates.some((candidate) => candidate.standing === "lead" && candidate.routeType !== "intended_named")) sentences.push(RESULT_TEXT.leadsOnly);
+  else if (candidates.some((candidate) => candidate.standing === "lead" && candidate.routeType !== "intended_named")) sentences.push(personLead ? RESULT_TEXT.otherLeadsToo : RESULT_TEXT.leadsOnly);
   else sentences.push(RESULT_TEXT.noRoute);
 
   if (named.limitsHit.length > 0) sentences.push(RESULT_TEXT.limit[named.limitsHit[0]]);

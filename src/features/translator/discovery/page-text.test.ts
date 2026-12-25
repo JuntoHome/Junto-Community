@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DISCOVERY_LIMITS } from "./limits";
-import { decodeCloudflareEmail, extractContactChannels, extractPageText, type PageEmail } from "./page-text";
+import { decodeCloudflareEmail, extractContactChannels, extractPageText, pageDate, type PageEmail, unscrambled } from "./page-text";
 
 const { sizes } = DISCOVERY_LIMITS;
 const PAGE = "https://acme.example/contact";
@@ -22,6 +22,16 @@ describe("visible emails", () => {
     const { text, emails } = extractPageText("<main><h2>Jane Doe</h2><p>Owner. Write to jane@acme.example any time.</p></main>", PAGE);
     expect(text).toBe("Jane Doe Owner. Write to jane@acme.example any time.");
     expect(emails).toEqual<PageEmail[]>([{ value: "jane@acme.example", foundAs: "text", context: "Jane Doe Owner. Write to jane@acme.example any time." }]);
+  });
+
+  it("reads a ROT13 address as the page's script shows it", () => {
+    const scrambled = `<p>Email <a href="javascript:obfuscateEmail('Vasb@rknzcyr.pbz')">Vasb@rknzcyr.pbz</a> or <a href="mailto:fnyrf@rknzcyr.arg">us</a></p>`;
+    expect(emailsOf(scrambled)).toEqual([["Info@example.com", "text"], ["sales@example.net", "mailto"]]);
+    expect(textOf(scrambled)).toBe("Email Info@example.com or us");
+  });
+
+  it("changes no real address, and no other word", () => {
+    for (const text of ["jane@acme.example", "info@example.com", "bets@lucky.bet", "Vasb rknzcyr.pbz"]) expect(unscrambled(text)).toBe(text);
   });
 
   it("keeps the email as written, and the end of a sentence out of it", () => {
@@ -333,6 +343,24 @@ describe("extractContactChannels (TR-64)", () => {
     expect(phones[0].context).toContain("Call");
   });
 
+  it.each([
+    ["a fax on its own line", '<p>Phone: <a href="tel:6025550142">(602) 555-0142</a><br>Fax: (602) 555-0199</p>', ["(602) 555-0142"]],
+    ["a fax on the same line", "<p>Phone: (602)555-0142 \u2022 Fax: (602)555-0199 Mailing address</p>", ["(602)555-0142"]],
+    ["a linked fax", '<p>Fax <a href="tel:6025550199">602-555-0199</a></p>', []],
+    ["short labels", "<p>P: 602-555-0142 F: 602-555-0199</p>", ["602-555-0142"]],
+    ["Fax No.", "<p>Fax No. 602-555-0199</p>", []],
+    ["the label after the number", "<p>602-555-0142 (office), 602-555-0199 (fax)</p>", ["602-555-0142"]],
+    ["a phone before a fax", "<p>602-555-0142 Fax 602-555-0199</p>", ["602-555-0142"]],
+    ["bars between label and number", "<p>Phone | (602) 555-0142 Fax | (602) 555-0199 CONTACT US</p>", ["(602) 555-0142"]],
+    ["the fax first, each with its label after", "<p>602-555-0199 (fax) 602-555-0142 (office)</p>", ["602-555-0142"]],
+    ["the fax first, a comma between", "<p>602-555-0199 fax, 602-555-0142 office</p>", ["602-555-0142"]],
+    ["one number for both", "<p>Phone/Fax: 602-555-0142</p><p>Tel & Fax: 602-555-0143</p>", ["602-555-0142", "602-555-0143"]],
+    ["a fax listed first, then as the phone", "<p>Fax: 602-555-0142</p><p>Phone: 602-555-0142</p>", ["602-555-0142"]],
+    ["a word that ends in fax", "<p>Halifax: 602-555-0142</p>", ["602-555-0142"]],
+  ])("never offers a fax as a phone: %s", (_, html, expected) => {
+    expect(channels(html).phones.map((phone) => phone.value)).toEqual(expected);
+  });
+
   it("doesn't take a long number or a date for a phone", () => {
     expect(channels("<p>Order 1234567890123 on 2026-12-17.</p>").phones).toEqual([]);
   });
@@ -361,5 +389,29 @@ describe("extractContactChannels (TR-64)", () => {
   it("never throws on broken HTML", () => {
     expect(() => channels("<form><textarea><a href='tel:")).not.toThrow();
     expect(channels("")).toEqual({ form: null, phones: [], links: [] });
+  });
+});
+
+describe("pageDate", () => {
+  const NOW = "2026-12-25T12:00:00Z";
+  const notice = '<meta property="article:modified_time" content="Thu, 02/08/2018"><time datetime="2017-01-22T11:39:00Z">January 22, 2017</time><time datetime="2018-02-08T10:22:00Z">February 8, 2018</time>';
+
+  it.each(["2017-01-22", "2018-02-08"])("keeps the reported date the page writes (%s)", (date) => {
+    expect(pageDate(notice, date, NOW)).toBe(date);
+  });
+
+  it.each(["<p>Jan. 5, 2020</p>", "<p>5 January 2020</p>", "<p>1/5/2020</p>", "<p>01/05/20</p>", "<p>2020-01-05</p>", "<p>January 5th, 2020</p>"])("knows a date in %s", (html) => {
+    expect(pageDate(`${html}<time datetime="2024-01-01">New Year</time>`, "2020-01-05", NOW)).toBe("2020-01-05");
+  });
+
+  it("takes the page's newest date, never a future one, over a reported date it doesn't write", () => {
+    expect(pageDate(notice, "2018-03-15", NOW)).toBe("2018-02-08");
+    expect(pageDate(`${notice}<time datetime="2027-05-01">An event</time>`, "2018-03-15", NOW)).toBe("2018-02-08");
+    expect(pageDate('<script type="application/ld+json">{"datePublished": "2021-06-01"}</script>', "2018-03-15", NOW)).toBe("2021-06-01");
+  });
+
+  it("keeps the reported date when the page gives none, and never dates an undated report", () => {
+    expect(pageDate("<p>Hello</p>", "2018-03-15", NOW)).toBe("2018-03-15");
+    expect(pageDate(notice, "unknown", NOW)).toBe("unknown");
   });
 });

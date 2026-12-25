@@ -15,10 +15,10 @@ import type { ResultEnvelope } from "./types";
 const BUSINESS = { company: "Agave Mixers Manufacturing", city: null, state: "AZ", website: "https://agave-mixers.example", contactName: "Dana Ruiz", contactTitle: "Owner" };
 
 type Page = { url: string; html?: string; status?: number; redirectTo?: string };
-type Source = { url: string; emailsSeen?: string[]; namesSeen?: string[] };
+type Source = { url: string; emailsSeen?: string[]; namesSeen?: string[]; publishedDate?: string };
 
-/** The whole research of `BUSINESS` on these pages; every search in `searches` reports its sources, the rest find nothing. */
-async function discover(pages: Page[], searches: Record<string, Source[]> = {}, business: Partial<typeof BUSINESS> | { website: null } = {}): Promise<ResultEnvelope> {
+/** The whole research of `BUSINESS` on these pages; every search in `searches` reports its sources, the rest find nothing. `asServed` changes what the web gives. */
+async function discover(pages: Page[], searches: Record<string, Source[]> = {}, business: Partial<typeof BUSINESS> | { website: null } = {}, asServed: (text: string) => string = (text) => text): Promise<ResultEnvelope> {
   const world = parseWebWorld({
     description: "T00: a defect seen in real searches.",
     business: { ...BUSINESS, ...business },
@@ -27,7 +27,7 @@ async function discover(pages: Page[], searches: Record<string, Source[]> = {}, 
       result: {
         reply: {
           sources: sources.map((source) => ({
-            url: source.url, title: null, publishedDate: "unknown", emailsSeen: source.emailsSeen ?? [], namesSeen: source.namesSeen ?? [],
+            url: source.url, title: null, publishedDate: source.publishedDate ?? "unknown", emailsSeen: source.emailsSeen ?? [], namesSeen: source.namesSeen ?? [],
             rolesSeen: [], proves: [], quote: "A page about the business.", firstParty: false, injectionNote: null,
           })),
           nothingFound: false,
@@ -40,7 +40,8 @@ async function discover(pages: Page[], searches: Record<string, Source[]> = {}, 
     otherSearches: "empty",
   });
   const web = createFakeWeb(world);
-  const deps: ResearchDeps = { webSearch: web.webSearch, fetchPage: web.fetchPage, now: () => FAKE_WEB_NOW, model: "gpt-5.4-mini", wait: async () => {} };
+  const served = <T,>(value: T): T => JSON.parse(asServed(JSON.stringify(value)));
+  const deps: ResearchDeps = { webSearch: async (request) => served(await web.webSearch(request)), fetchPage: async (url) => served(await web.fetchPage(url)), now: () => FAKE_WEB_NOW, model: "gpt-5.4-mini", wait: async () => {} };
   const named = await researchBusiness(world.business, deps);
   return buildResultEnvelope(named, await findNextBestOption(world.business, named, deps), { input: world.business, now: FAKE_WEB_NOW });
 }
@@ -99,6 +100,34 @@ describe("whose address it is", () => {
     const page: Page = { url: "https://formats.example/agave", html: "<h1>Agave Mixers Manufacturing email format</h1><p>JohnDoe@agave-mixers.example, dana@agave-mixers.example</p>" };
     const result = await discover([HOME, page], { [EMAIL_SEARCH]: [{ url: page.url, emailsSeen: ["dana@agave-mixers.example"] }] });
     expect(result.routes).toEqual([]);
+  });
+});
+
+describe("a scrambled address", () => {
+  it("is offered as the page's script shows it, also when the AI reports the scrambled form", async () => {
+    const page: Page = { ...HOME, html: `${HOME.html}<a href="javascript:obfuscateEmail('office@example.com')">office@example.com</a>` };
+    const scramble = (text: string) => text.replaceAll("office@example.com", "bssvpr@rknzcyr.pbz");
+    const result = await discover([page], { [EMAIL_SEARCH]: [{ url: HOME.url, emailsSeen: ["office@example.com"] }] }, {}, scramble);
+    expect(result.routes.map((route) => route.value)).toEqual(["office@example.com"]);
+    expect(result.trace.some((entry) => entry.query?.includes("pbz"))).toBe(false);
+  });
+});
+
+describe("an old page", () => {
+  const notice: Page = { url: "https://notices.example/agave", html: "<h1>Agave Mixers Manufacturing</h1><p>Media: Dana Ruiz, Owner: dana@agavemixers.example</p>" };
+  const on = (publishedDate: string) => discover([HOME, notice], { [EMAIL_SEARCH]: [{ url: notice.url, emailsSeen: ["dana@agavemixers.example"], publishedDate }] });
+
+  it("makes the person's lead historical, with its date and a warning", async () => {
+    const result = await on("2017-03-16");
+    expect(routeOf(result, "dana@agavemixers.example")).toMatchObject({
+      evidenceLabel: "historical",
+      dateNote: "This page seems to be from March 2017.",
+      nextAction: "Only old sources show this, so it may be out of date. Check it before using it.",
+    });
+  });
+
+  it.each(["2026-06-01", "unknown"])("a page dated %s doesn't", async (date) => {
+    expect(routeOf(await on(date), "dana@agavemixers.example")).toMatchObject({ evidenceLabel: "published_not_fully_corroborated" });
   });
 });
 

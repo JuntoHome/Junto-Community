@@ -217,8 +217,17 @@ function evidenceSources(sources: readonly FoundSource[], acceptedOnly: boolean)
 const isCompanyName = (text: string, company: string) =>
   companyNames(company).some((name) => ` ${companyWords(text).join(" ")} `.includes(` ${companyWords(name).join(" ")} `));
 
+/**
+ * A lead's label. No page accepted it, so it is never better than "not fully corroborated"; when
+ * every page that shows it is old, it is historical, as a phone from the same page is.
+ */
+function leadLabel(email: string, sources: readonly CandidateSource[], now: string): EvidenceLabel {
+  const [first, ...rest] = sources.map(({ url, party, publishedDate, context }) => ({ url, party, publishedDate, context, roleSeen: "not_shown" as const }));
+  return labelFor({ email, sources: [first, ...rest], now }) === "historical" ? "historical" : "published_not_fully_corroborated";
+}
+
 /** One address as a candidate, or null when it is rejected, unrelated, private or has no page to show. */
-function addressCandidate(input: DiscoveryInput, address: FoundAddress, targetEmail: string | null): RouteCandidate | null {
+function addressCandidate(input: DiscoveryInput, address: FoundAddress, targetEmail: string | null, now: string): RouteCandidate | null {
   const kind = address.mailboxKind;
   if (address.verdict === "rejected" || kind === "unrelated" || kind === "private") return null;
   const isTarget = targetEmail !== null && address.email.toLowerCase() === targetEmail.toLowerCase();
@@ -226,7 +235,7 @@ function addressCandidate(input: DiscoveryInput, address: FoundAddress, targetEm
   let standing: RouteStanding = isTarget ? "target" : accepting ? "recommended" : "lead";
   let sources = evidenceSources(address.sources, standing !== "lead");
   if (sources.length === 0) return null;
-  const label = address.label ?? "published_not_fully_corroborated";
+  const label = address.label ?? leadLabel(address.email, sources, now);
   const base = { value: address.email, label, recipientName: null, recipientRole: null, department: null };
 
   if (kind === "named_person") {
@@ -322,7 +331,7 @@ export function rankRoutes(
   let unconfirmed = 0;
   const found: RouteCandidate[] = [];
   for (const address of addresses) {
-    const candidate = addressCandidate(input, address, targetEmail);
+    const candidate = addressCandidate(input, address, targetEmail, now);
     if (candidate !== null) found.push(candidate);
     else if (address.verdict === "lead" || address.verdict === "access_limited") unconfirmed += 1;
   }

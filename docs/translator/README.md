@@ -1964,7 +1964,7 @@ flowchart TD
 | Label | When |
 |---|---|
 | conflicting/unresolved | A source gives the person another job than the row's: a job word (director, manager, owner, president and so on) within the 6 words after their name that isn't the row's title (T13) |
-| historical | Every source was published more than 730 days ago, or comes from a web archive (another site whose name contains "archive"). The date stays with the evidence |
+| historical | Every source was published more than 730 days ago, or comes from a web archive (another site whose name contains "archive"). The date stays with the evidence. A lead no page accepted is checked for age too |
 | officially published | A current source on the business's own domain or an approved alias |
 | independently corroborated | Two or more current, independent sources on other sites |
 | published, not fully corroborated | One current source on another site, however many copies of it there are |
