@@ -7,10 +7,15 @@
  * Query rules (every template lives in this file):
  * - Double quotes and backslashes are removed from values before they go in, so a value can't
  *   open or close a quoted phrase. Spaces are collapsed.
+ * - The company is searched without its legal ending ("Acme Baking Company", not "..., Inc."), and
+ *   a row with two names ("A / B") is searched by each: a page rarely shows the row's whole text.
+ *   The person is searched without middle initials (`names.ts`).
+ * - The city and state are added when the row has them, and left out when it doesn't.
  * - A query is skipped when a value it needs is missing, or when it would be longer than
  *   `sizes.queryChars` (skipped, not cut, so a quote is never left open).
  * - The domain is the registrable domain of the website (`registrableDomain()`, TR-61), so
- *   `www.` is dropped. With no website, every domain query is skipped.
+ *   `www.` is dropped. With no website, every domain query is skipped and step 1 looks for the
+ *   company's own site instead (`research-session.ts` proves it before using it).
  * - `"@{domain}" email` keeps the quotes, the `@` and the full domain, and is never filtered by
  *   the person's name (TR-57 question 1: the exact query is kept, `@` included).
  * - Step 1 uses `site:{domain}`, which TR-57 found is always kept exactly, with the domain as an
@@ -27,6 +32,7 @@
  */
 import { registrableDomain } from "./evidence-check";
 import { DISCOVERY_LIMITS } from "./limits";
+import { companyNames, searchName } from "./names";
 import { RESEARCH_STAGES, RESEARCH_STAGE_WORDS, type ResearchStage } from "./schema";
 import type { DiscoveryInput } from "./types";
 
@@ -92,6 +98,10 @@ const quoted = (value: string | null) => (value === null ? null : `"${value}"`);
 /** The parts joined with spaces, or null when any part is missing. */
 const join = (...parts: (string | null)[]): Template => (parts.some((part) => part === null) ? null : parts.join(" "));
 
+/** The parts that are known, joined with spaces, or null when the first (the one the query is about) is missing. */
+const joinKnown = (first: string | null, ...rest: (string | null)[]): Template =>
+  first === null ? null : [first, ...rest.filter((part) => part !== null)].join(" ");
+
 /** The templates that could be built and fit the cap, in order, each once. */
 function finish(templates: Template[]): string[] {
   const queries = templates.filter((query): query is string => query !== null && query.length <= sizes.queryChars);
@@ -100,11 +110,16 @@ function finish(templates: Template[]): string[] {
 
 /** The cleaned values every template may use. */
 function valuesOf(input: DiscoveryInput) {
+  const written = clean(input.company);
+  const companies = written === null ? [] : companyNames(written);
+  const person = clean(input.contactName);
   return {
-    company: clean(input.company),
+    /** The company's main name, and every name the row gives it. */
+    company: companies[0] ?? null,
+    companies,
     city: clean(input.city),
     state: clean(input.state),
-    name: clean(input.contactName),
+    name: person === null ? null : searchName(person),
     domain: businessDomain(input),
   };
 }
@@ -123,8 +138,9 @@ const STEPS: Record<ResearchStage, Omit<ResearchStep, "stage" | "label">> = {
     purpose:
       "Look at the company's own website: its contact, staff, location and leadership pages, and relevant articles. If the site has many similar articles, look at no more than 3 of them, then move on.",
     buildQueries: (input) => {
-      const { domain, name } = valuesOf(input);
-      const site = domain === null ? null : `site:${domain}`;
+      const { domain, name, company, city, state } = valuesOf(input);
+      if (domain === null) return finish([joinKnown(quoted(company), city, state, "official website")]);
+      const site = `site:${domain}`;
       return finish([join(site, "contact"), join(site, "team"), join(site, quoted(name))]);
     },
     allowedDomains: (input) => {
@@ -135,10 +151,10 @@ const STEPS: Record<ResearchStage, Omit<ResearchStep, "stage" | "label">> = {
   email_trail: {
     purpose: "Look for email addresses published on the company's domain, and pages that name the company or the person with an email.",
     buildQueries: (input, context) => {
-      const { company, name, domain } = valuesOf(input);
+      const { companies, name, domain } = valuesOf(input);
       return finish([
         join(quoted(domain === null ? null : `@${domain}`), "email"),
-        join(quoted(company), "email"),
+        ...companies.map((company) => join(quoted(company), "email")),
         join(quoted(name), quoted(domain)),
         ...observedDomains(input, context).map((observed) => join(quoted(`@${observed}`), "email")),
       ]);
@@ -149,7 +165,7 @@ const STEPS: Record<ResearchStage, Omit<ResearchStep, "stage" | "label">> = {
     purpose: "Look at public professional and business profile pages for the company. Never use a page that needs a login.",
     buildQueries: (input) => {
       const { company, city, state } = valuesOf(input);
-      return finish([join(quoted(company), city, state, "contact")]);
+      return finish([joinKnown(quoted(company), city, state, "contact")]);
     },
     allowedDomains: noFilter,
   },
@@ -166,7 +182,7 @@ const STEPS: Record<ResearchStage, Omit<ResearchStep, "stage" | "label">> = {
     purpose: "Look at public business records, only for the company's identity or its business contact details.",
     buildQueries: (input) => {
       const { company, state } = valuesOf(input);
-      return finish([join(quoted(company), state, "business")]);
+      return finish([joinKnown(quoted(company), state, "business")]);
     },
     allowedDomains: noFilter,
   },
@@ -203,8 +219,8 @@ export function nextBestQueries(input: DiscoveryInput): NextBestQuery[] {
     ["website", join(site, quoted("contact us"))],
     ["website", join(site, "staff OR team OR leadership OR about")],
     ["email_trail", join(quoted(domain === null ? null : `@${domain}`), "contact OR info OR office OR sales")],
-    ["business_profiles", join(quoted(company), city, state, "phone")],
-    ["business_profiles", join(quoted(company), city, state, "email")],
+    ["business_profiles", joinKnown(quoted(company), city, state, "phone")],
+    ["business_profiles", joinKnown(quoted(company), city, state, "email")],
   ];
   const queries: NextBestQuery[] = [];
   for (const [stage, query] of templates) {

@@ -1,3 +1,4 @@
+import type { PdfReader } from "../discovery/pdf-text";
 import { vi } from "vitest";
 import { createPageFetcher, type DnsLookup, type PinnedRequest, type RawResponse, type ResolvedAddress } from "../discovery/fetch-page";
 
@@ -72,9 +73,9 @@ export const redirect = (location: string, status = 301): FakeResponse => ({ sta
 export const robots = (text: string): FakeResponse => ({ status: 200, headers: { "content-type": "text/plain" }, chunks: [text] });
 
 /** The real `createPageFetcher()` over a fake DNS and a fake site, with the fixed clock. */
-export function fakePageFetcher(pages: Record<string, FakeResponse>, dns: Record<string, string[]> = { "acme.example": [PUBLIC_V4] }) {
-  const { lookup, asked } = fakeDns(dns);
+export function fakePageFetcher(pages: Record<string, FakeResponse>, dns: Record<string, string[]> = {}, deps: { readPdf?: PdfReader } = {}) {
+  const { lookup, asked } = fakeDns({ "acme.example": [PUBLIC_V4], ...dns });
   const site = fakeSite(pages);
-  const fetchPage = createPageFetcher({ lookup, request: site.request, now: () => FAKE_SITE_NOW });
+  const fetchPage = createPageFetcher({ lookup, request: site.request, now: () => FAKE_SITE_NOW, ...deps });
   return { fetchPage, lookup, asked, ...site };
 }

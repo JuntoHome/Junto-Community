@@ -112,11 +112,12 @@
   --color-parchment: #f1f5f9;
   --color-parchment-text: #475569;
   --color-mist: #e9eef6;
-  --color-green: #15803d;
-  --color-green-dark: #166534;
-  --color-sage: #dcfce7;
-  --color-sage-border: #86efac;
-  --color-sage-text: #15803d;
+  /* Success and "found": a deep pine that sits beside the navy. White on it, and it on sage, pass WCAG AA. */
+  --color-green: #1f6f5c;
+  --color-green-dark: #18574a;
+  --color-sage: #e6f2ee;
+  --color-sage-border: #b5d6cb;
+  --color-sage-text: #1f6f5c;
   --color-gold: #142b4f;
   --color-gold-glow: #4a6694;
   --color-gold-light: #dfe6f1;

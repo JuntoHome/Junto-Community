@@ -53,12 +53,12 @@ export const TARGET_STATUSES = [
   "not_searched",
 ] as const;
 export type TargetStatus = (typeof TARGET_STATUSES)[number];
-/** The roadmap's words (section 5), exactly. */
+/** The roadmap's words (section 5), except `access_limited`: "incomplete/access-limited" didn't say what was missing (2026-12-25). */
 export const TARGET_STATUS_WORDS = Object.freeze({
   accepted: "accepted",
   not_established: "not established after the full search",
   unresolved_at_limit: "unresolved at the limit",
-  access_limited: "incomplete/access-limited",
+  access_limited: "not every step got an answer",
   not_searched: "not searched",
 } satisfies Record<TargetStatus, string>);
 
@@ -81,6 +81,7 @@ export const ROUTE_TYPES = [
   "department",
   "branch",
   "corporate",
+  "other_address",
   "form",
   "phone",
   "named_link",
@@ -93,6 +94,7 @@ export const ROUTE_TYPE_WORDS = Object.freeze({
   department: "department inbox",
   branch: "branch inbox",
   corporate: "corporate inbox",
+  other_address: "company address, reader not named",
   form: "contact form",
   phone: "phone",
   named_link: "named contact page",
@@ -106,6 +108,7 @@ export const ROUTE_VALUE_KINDS = Object.freeze({
   department: "email",
   branch: "email",
   corporate: "email",
+  other_address: "email",
   form: "https_url",
   phone: "phone",
   named_link: "https_url",
@@ -165,6 +168,8 @@ export const PAGE_FETCH_CODES = [
   "login_or_paywall",
   "http_error",
   "unreachable",
+  /** The page answered, but holds no text: it is drawn by a script, a bot check, or a scanned PDF. */
+  "no_text",
 ] as const;
 export type PageFetchCode = (typeof PAGE_FETCH_CODES)[number];
 

@@ -138,7 +138,7 @@ describe("checkEvidence: leads", () => {
     expect(check).toEqual<EvidenceCheck>({
       verdict: "lead",
       reason: EVIDENCE_TEXT.notOnPage,
-      mailboxKind: "general",
+      mailboxKind: "unnamed",
       party: "first",
       proves: [],
       context: null,
@@ -333,12 +333,12 @@ describe("classifyMailbox", () => {
     for (const email of [DANA, "ruiz@saguaro-metal.example", "dana.ruiz@saguaro-metal.example", "druiz@saguaro-metal.example", "dr@saguaro-metal.example"]) {
       expect(classifyMailbox(email, `Dana Ruiz, Owner: ${email}`, SAGUARO, ON_SITE), email).toBe("named_person");
     }
-    expect(classifyMailbox(DANA, `Write to ${DANA}`, SAGUARO, ON_SITE)).toBe("general");
+    expect(classifyMailbox(DANA, `Write to ${DANA}`, SAGUARO, ON_SITE)).toBe("unnamed");
   });
 
   it("never reads the person's name out of the address itself", () => {
     const email = "dana.ruiz@saguaro-metal.example";
-    expect(classifyMailbox(email, `Write to ${email}`, SAGUARO, ON_SITE)).toBe("general");
+    expect(classifyMailbox(email, `Write to ${email}`, SAGUARO, ON_SITE)).toBe("unnamed");
   });
 
   it("sorts general and department local parts by the fixed lists", () => {
@@ -356,10 +356,10 @@ describe("classifyMailbox", () => {
     expect(classifyMailbox(email, `Email Jorge Ortiz at ${email}`, SAGUARO, ON_SITE)).toBe("other_named_person");
   });
 
-  it("an address that matches no name written nearby stays general", () => {
+  it("an address that matches no name written nearby is unnamed: never called a general inbox", () => {
     const email = "j.ortiz@saguaro-metal.example";
-    expect(classifyMailbox(email, `Write to ${email}`, SAGUARO, ON_SITE)).toBe("general");
-    expect(classifyMailbox(email, `jorge ortiz: ${email}`, SAGUARO, ON_SITE)).toBe("general");
+    expect(classifyMailbox(email, `Write to ${email}`, SAGUARO, ON_SITE)).toBe("unnamed");
+    expect(classifyMailbox(email, `jorge ortiz: ${email}`, SAGUARO, ON_SITE)).toBe("unnamed");
   });
 
   it("headings, places, the company and job titles are never read as a person's name", () => {

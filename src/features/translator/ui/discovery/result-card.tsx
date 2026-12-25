@@ -116,7 +116,7 @@ function Route({ route, use, intro }: { route: RouteView; use: "first" | "lead" 
           {route.dateNote && <p className="text-[15px] text-muted">{route.dateNote}</p>}
           {showAction && (
             <p className="flex items-start gap-2 text-[15px] text-ink">
-              <Icon name="arrowRight" size={16} className="mt-0.5 shrink-0 text-gold-text" />
+              <Icon name="arrowRight" size={16} className="mt-0.5 shrink-0 text-navy" />
               <span className="min-w-0">{route.nextAction}</span>
             </p>
           )}
@@ -162,7 +162,7 @@ const OTHERS_SHOWN = 4;
 /** Each result's accent and the box its first route sits in. */
 const TONE: Record<ResultCardView["kind"], { accent: string; primary: string }> = {
   found: { accent: "bg-green", primary: "border-sage-border bg-sage/50" },
-  "next-best": { accent: "bg-gold", primary: "border-peach-border bg-peach-soft/60" },
+  "next-best": { accent: "bg-navy", primary: "border-navy-soft/25 bg-mist/60" },
   "leads-only": { accent: "bg-peach-border", primary: "border-sand bg-ivory" },
   incomplete: { accent: "bg-fog", primary: "border-sand bg-ivory" },
   "not-searched": { accent: "bg-sand", primary: "border-sand bg-ivory" },
@@ -172,7 +172,8 @@ const TONE: Record<ResultCardView["kind"], { accent: string; primary: string }> 
 /**
  * One business's result (TR-66), opened from its row, in this order (2026-12-23): the contact, when
  * it was found; leads, each marked "Lead, not verified"; the next best option; other ways in. With
- * no route to use first, the reason is shown too. Unless the contact was found, a line under the
+ * no route to use first, the reason is shown too, and what kept a search from covering every step
+ * (`view.gap`) shows on any card. Unless the contact was found, a line under the
  * company says so. The result's status is on the row, so it isn't repeated here. Every value is plain text, never a link (README, "No
  * links in results"). Render only: everything comes from `resultCardView()`.
  *
@@ -194,7 +195,7 @@ export function ResultCard({ company, view, intro }: { company: string; view: Re
             {view.heading}
           </h5>
         ) : (
-          <h5 className={eyebrow}>{TEXT.nextBestRoute}</h5>
+          <h5 className={cn(eyebrow, "text-navy!")}>{TEXT.nextBestRoute}</h5>
         )}
         <Route route={primary} use="first" intro={intro} />
       </div>
@@ -223,6 +224,13 @@ export function ResultCard({ company, view, intro }: { company: string; view: Re
 
       <div className="flex flex-col gap-4 p-4 sm:p-5">
         {view.kind === "found" && primaryBox}
+
+        {view.gap && (
+          <p className="flex items-start gap-2 text-[15px] text-ink">
+            <Icon name="info" size={16} className="mt-0.5 shrink-0 text-muted" />
+            <span className="min-w-0">{view.gap}</span>
+          </p>
+        )}
 
         {view.leads.length > 0 && (
           <div className="flex flex-col gap-2">

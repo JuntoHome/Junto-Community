@@ -51,8 +51,8 @@ export const researchSourceSchema = z.strictObject({
     .array(z.enum(EVIDENCE_PROVES))
     .max(EVIDENCE_PROVES.length)
     .refine((list) => new Set(list).size === list.length, "Each kind of proof once."),
-  /** A short quote from the page. */
-  quote: z.string().trim().min(1).max(sizes.contextChars),
+  /** A short quote from the page. May be empty: our code reads the page itself and never uses the quote. */
+  quote: z.string().trim().max(sizes.contextChars),
   /** The AI's claim that the page is on the business's own site. Our code checks the address itself (TR-61). */
   firstParty: z.boolean(),
   /** Set when the page tried to give instructions ("possible injection"). Left out otherwise. */
@@ -111,8 +111,8 @@ const NULLABLE_KEYS = ["title", "injectionNote"] as const;
 
 /**
  * One transport source made ready for `researchSourceSchema`: a nullable key whose value is null
- * is removed, and a quote over `sizes.contextChars` is cut (a long quote is no reason to lose the
- * rest of the reply). Anything else is passed on unchanged, so the zod check sees it as it came.
+ * is removed, a quote over `sizes.contextChars` is cut, a date that isn't a full real date becomes
+ * "unknown", and blank or repeated list items go (none is a reason to lose the rest of the reply). Anything else is passed on unchanged, so the zod check sees it as it came.
  */
 function sourceFromTransport(source: unknown): unknown {
   if (!isPlainObject(source)) return source;
@@ -120,6 +120,12 @@ function sourceFromTransport(source: unknown): unknown {
     Object.entries(source).filter(([key, value]) => !(value === null && (NULLABLE_KEYS as readonly string[]).includes(key))),
   );
   if (typeof ready.quote === "string") ready.quote = cutText(ready.quote.trim(), sizes.contextChars);
+  // "2016-00-00": the model knew only the year. That is an unknown date, as the prompt says.
+  if (typeof ready.publishedDate === "string" && !z.iso.date().safeParse(ready.publishedDate).success) ready.publishedDate = "unknown";
+  if (Array.isArray(ready.proves)) ready.proves = [...new Set(ready.proves)];
+  for (const key of ["emailsSeen", "namesSeen", "rolesSeen"] as const) {
+    if (Array.isArray(ready[key])) ready[key] = ready[key].filter((text) => typeof text !== "string" || text.trim() !== "");
+  }
   return ready;
 }
 
@@ -127,4 +133,23 @@ function sourceFromTransport(source: unknown): unknown {
 export function fromResearchTransport(raw: unknown): unknown {
   if (!isPlainObject(raw) || !Array.isArray(raw.sources)) return raw;
   return { ...raw, sources: raw.sources.map(sourceFromTransport) };
+}
+
+/**
+ * The reply, checked, or null when it isn't a reply at all. One source that fails its check is left
+ * out and the rest are kept: a missing quote on one page is no reason to lose the search's other
+ * pages, pay for it again and maybe count the step as failed (seen live, 2026-12-25).
+ */
+export function readResearchReply(raw: unknown): ResearchReply | null {
+  const ready = fromResearchTransport(raw);
+  const whole = researchReplySchema.safeParse(ready);
+  if (whole.success) return whole.data;
+  if (!isPlainObject(ready) || !Array.isArray(ready.sources) || ready.sources.length === 0) return null;
+  const sources = ready.sources.flatMap((source) => {
+    const checked = researchSourceSchema.safeParse(source);
+    return checked.success ? [checked.data] : [];
+  });
+  if (sources.length === 0) return null;
+  const kept = researchReplySchema.safeParse({ ...ready, sources: sources.slice(0, sizes.sourcesPerReply) });
+  return kept.success ? kept.data : null;
 }

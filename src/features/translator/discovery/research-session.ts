@@ -9,7 +9,12 @@
  * - reads one page directly (the homepage, a contact page linked from the business's own site);
  * - checks every reported email, and every email the business's own pages show, with
  *   `checkEvidence()`, and labels each address with `labelFor()` over all its accepted sources;
- * - approves a mail domain the business's own website shows as an `alternate` (T04);
+ * - approves a mail domain the business's own website shows as an `alternate` (T04), and one whose
+ *   website leads to the business's own site (`verifyDomains()`): "acmebread.example" that redirects to
+ *   the company's site is the company's. With no website in the row, a domain seen in the research
+ *   that spells the company's name becomes its site only when its homepage names the company and its
+ *   city or state. A domain is never guessed: only ones a page or the search showed are looked at;
+ * - reads the contact, team and about pages the business's own site links to (`readContactPages()`);
  * - keeps the contact forms and phone numbers of the business's own pages, and the links to its
  *   contact pages (`extractContactChannels()`, TR-64);
  * - takes nothing from a page with text aimed at an AI (`findInjection()`): no approved domain, no
@@ -35,13 +40,15 @@ import {
   sameBusinessDomain,
   type EvidenceCheck,
   type EvidenceVerdict,
+  looksLikePersonsAddress,
   type KnownDomain,
   type LabelSource,
   type MailboxKind,
 } from "./evidence-check";
 import { DISCOVERY_PROMPT_VERSION } from "./instructions";
 import { DISCOVERY_LIMITS } from "./limits";
-import { extractContactChannels, extractPageText } from "./page-text";
+import { companyNames, companyWords, domainFitsCompany, domainStartsLikeCompany, wordsOf } from "./names";
+import { contactLinkRank, extractContactChannels, extractPageText, pageTitle, PHONE_IN_TEXT, phoneKey } from "./page-text";
 import type { ResearchSource } from "./reply-schema";
 import { runResearchStep } from "./run-step";
 import { parsePublicUrl } from "./schema";
@@ -61,7 +68,7 @@ import type {
   WebSearchUsage,
 } from "./types";
 
-const { sizes } = DISCOVERY_LIMITS;
+const { sizes, fetching } = DISCOVERY_LIMITS;
 
 // ---------------------------------------------------------------------------------------------
 // Types
@@ -77,6 +84,8 @@ export type ResearchBudget = {
   pagesPerStep: number;
   /** Requests to one site (registrable domain). Not a stop: further pages on that site are skipped. */
   requestsPerDomain: number;
+  /** Requests to the business's own site. Not a stop. */
+  ownSiteRequests: number;
   /** The wait before a repeat request to one site, in ms. */
   sameDomainDelayMs: number;
   /** The whole part, in ms. */
@@ -145,7 +154,7 @@ export type FoundAddress = {
   sources: FoundSource[];
 };
 
-/** A contact form or phone number on one of the business's own pages (TR-64). */
+/** A contact form or phone number on one of the business's own pages (TR-64), or a phone another site shows next to the company's name. */
 export type FoundChannel = {
   kind: "form" | "phone";
   /** The phone number as written; for a form, the address of its page after redirects. */
@@ -157,6 +166,8 @@ export type FoundChannel = {
   title: string | null;
   publishedDate: string;
   accessedAt: string;
+  /** Who published the page. A form is only ever the business's own. */
+  party: "first" | "third";
   /** The page's visible text around the form or number. */
   context: string;
 };
@@ -167,9 +178,9 @@ export type AccessLimitedPage = {
   stage: ResearchStage;
   code: PageFetchCode;
   /**
-   * A key page: the homepage, a page on the business's own site, or a page the AI reported with
-   * an email or the person's name. A key page that couldn't be read makes the target
-   * `access_limited` when no limit was hit.
+   * A page of the business's own site. When none of them could be read, the search has a real gap
+   * (`ownSiteUnread`). Any other site is one source among many: it is counted and said, but it
+   * never makes the search incomplete.
    */
   keyPage: boolean;
 };
@@ -182,6 +193,8 @@ export type PriorResearch = {
   trace: readonly SearchTraceEntry[];
   searchesUsed: number;
   pagesRead: number;
+  /** The business's site, from the row or proven during the research, or null. */
+  siteDomain: string | null;
 };
 
 /** Fixed text the loop writes. Never content from a page or the AI. */
@@ -190,6 +203,7 @@ export const RESEARCH_TEXT = Object.freeze({
   badInput: "researchBusiness: the input doesn't match discoveryInputSchema.",
   overStepLimit: (count: number, limit: number) => `${pagesWord(count)} not read: a search reads at most ${limit} new pages.`,
   overSiteLimit: (count: number, limit: number) => `${pagesWord(count)} not read: at most ${limit} requests to one site.`,
+  siteRefused: (count: number) => `${pagesWord(count)} not read: the site had already refused or not answered.`,
   notPublic: (count: number) => `${pagesWord(count)} not read: not a public web address.`,
 });
 
@@ -252,6 +266,13 @@ const mailDomain = (email: string) => email.slice(email.lastIndexOf("@") + 1).to
 
 const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+/** A page about the companies that sell a business's products: its addresses and phones are theirs. */
+const OTHER_COMPANIES_PATH = /dealer|distributor|retailer|reseller|stockist|where-to-buy|store-locator/i;
+const listsOtherCompanies = (url: string) => OTHER_COMPANIES_PATH.test(new URL(url).pathname);
+
+/** Failures that mean the whole site won't answer us, so its other pages aren't asked for. */
+const SITE_REFUSED: readonly PageFetchCode[] = Object.freeze(["login_or_paywall", "timeout", "unreachable", "blocked_site"]);
+
 /** Thrown inside the work when the time limit has passed, so no further call is made. */
 const TIME_UP = Symbol("time up");
 
@@ -260,6 +281,8 @@ type ReadPage = {
   /** The address our fetcher was asked for. */
   url: string;
   result: PageFetchResult;
+  /** The address after redirects, also when the page then had no text; null when nothing answered. */
+  landedOn: string | null;
   /** The emails the page shows to visitors (text, email links, Cloudflare), once each. */
   shownEmails: string[];
   /** True when the page holds text aimed at an AI: nothing on it is followed or kept (TR-68). */
@@ -293,7 +316,14 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
   const wait = deps.wait ?? realWait;
   const freeMailDomains = deps.freeMailDomains ?? FREE_MAIL_DOMAINS;
   const prices = pricesFor(deps.model);
-  const ownDomain = businessDomain(input);
+  /** The business's own site: the row's, or one proven during the research (`verifyDomains()`). */
+  let siteDomain = businessDomain(input) ?? prior?.siteDomain ?? null;
+  let ownPagesRead = 0;
+  let ownPagesFailed = 0;
+  let contactPagesRead = 0;
+  /** Domains to look at, in the order seen, and those already looked at. */
+  const candidateDomains = new Set<string>();
+  const checkedDomains = new Set<string>();
 
   let over = false;
   let searchesUsed = 0;
@@ -311,6 +341,8 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
   }
   const pages = new Map<string, ReadPage>();
   const siteRequests = new Map<string, number>();
+  /** Other sites that refused us or didn't answer: asked once, not again. */
+  const refusedSites = new Set<string>();
   const records: CheckRecord[] = [];
   const recordKeys = new Set<string>();
   const checks = new Map<number, EvidenceCheck>();
@@ -376,18 +408,23 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
   /** True when `url` is on the business's own website domain (not an alias). */
   const onOwnWebsite = (url: string) => {
     const host = parsePublicUrl(url)?.host;
-    return ownDomain !== null && host !== undefined && registrableDomain(host) === ownDomain;
+    return siteDomain !== null && host !== undefined && registrableDomain(host) === siteDomain;
   };
 
   /**
    * A mail domain shown on the business's own website (not an alias), other than its own and not
-   * free mail, is approved as an alternate (T04). Earlier checks are redone with it.
+   * free mail, is approved as an alternate (T04). One that doesn't start like the company's name is
+   * approved only when it is the page's only other domain, no other is known, and the page isn't a
+   * list of dealers: a dealer's address on the company's site is still the dealer's (seen live,
+   * 2026-12-25). Earlier checks are redone with it.
    */
   const approveDomains = (page: ReadPage) => {
-    if (!page.result.ok || page.injection || ownDomain === null || !onOwnWebsite(page.result.finalUrl)) return;
-    for (const email of page.shownEmails) {
-      const domain = registrableDomain(mailDomain(email));
-      if (domain === ownDomain || isFreeMail(domain) || knownDomains.some((known) => known.domain === domain)) continue;
+    if (!page.result.ok || page.injection || siteDomain === null || !onOwnWebsite(page.result.finalUrl)) return;
+    const outside = new Set(page.shownEmails.map((email) => registrableDomain(mailDomain(email))).filter((domain) => domain !== siteDomain && !isFreeMail(domain)));
+    const alone = outside.size === 1 && knownDomains.length === 0 && !listsOtherCompanies(page.result.finalUrl);
+    for (const domain of outside) {
+      if (knownDomains.some((known) => known.domain === domain)) continue;
+      if (!alone && !domainStartsLikeCompany(domain, input.company)) continue;
       knownDomains.push({ domain, relation: "alternate" });
       checks.clear();
     }
@@ -434,28 +471,56 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
   // --- Pages -----------------------------------------------------------------------------------
 
   const siteOf = (key: string) => registrableDomain(parsePublicUrl(key)?.host ?? key);
+  /** True when no more requests may go to this page's site. */
+  const siteFull = (key: string, planned = 0) => {
+    const site = siteOf(key);
+    return (siteRequests.get(site) ?? 0) + planned >= (site === siteDomain ? budget.ownSiteRequests : budget.requestsPerDomain);
+  };
+  /**
+   * True when the company's name comes before `value` in `context`, within `evidence.nearbyChars`,
+   * with no other number between them: in a directory, a number after another company's belongs to that one.
+   */
+  const isNextToCompany = (context: string, value: string) => {
+    const at = context.indexOf(value);
+    if (at < 0) return false;
+    const { nearbyChars } = DISCOVERY_LIMITS.evidence;
+    const before = context.slice(Math.max(0, at - nearbyChars), at).split(PHONE_IN_TEXT).at(-1) as string;
+    const near = ` ${wordsOf(before).filter((word) => word !== "and").join(" ")} `;
+    return companyNames(input.company).some((name) => near.includes(` ${companyWords(name).join(" ")} `));
+  };
   // The per-site limit is per business, across its research (code guide section 7): the requests
   // an earlier session made count here too. Before TR-68 the Next Best Option started from zero,
   // so a business could make twice `requestsPerDomain` requests to one site.
   for (const entry of prior?.trace ?? []) {
     const key = entry.query === null && entry.url !== null ? pageKey(entry.url) : null;
-    if (key !== null) siteRequests.set(siteOf(key), (siteRequests.get(siteOf(key)) ?? 0) + 1);
+    if (key === null) continue;
+    siteRequests.set(siteOf(key), (siteRequests.get(siteOf(key)) ?? 0) + 1);
+    if (entry.accessLimit !== null && siteOf(key) !== siteDomain && SITE_REFUSED.includes(entry.accessLimit)) refusedSites.add(siteOf(key));
   }
 
   /** Keeps the forms and phones of one of the business's own pages, and its links to contact pages on the same site. */
   const noteChannels = (stage: ResearchStage, page: ReadPage, info: SourceInfo) => {
-    if (!page.result.ok || page.injection || !sameBusinessDomain(page.result.finalUrl, input, knownDomains)) return;
+    if (!page.result.ok || page.injection) return;
     const { finalUrl, fetchedAt, html } = page.result;
+    const own = sameBusinessDomain(finalUrl, input, knownDomains);
     const found = extractContactChannels(html, finalUrl);
-    const base = { url: page.url, finalUrl, stage, title: info.title, publishedDate: info.publishedDate, accessedAt: fetchedAt };
+    const base = { url: page.url, finalUrl, stage, title: info.title, publishedDate: info.publishedDate, accessedAt: fetchedAt, party: own ? ("first" as const) : ("third" as const) };
     const keep = (channel: FoundChannel) => {
-      const id = `${channel.kind}|${channel.kind === "phone" ? channel.value.replace(/\D/g, "") : pageKey(channel.value)}`;
-      if (channelKeys.has(id) || (prior?.channels ?? []).some((known) => known.kind === channel.kind && known.value === channel.value)) return;
+      // One number per site: a second site showing it is a second source (`rankRoutes()` joins them).
+      const idOf = ({ kind, value, finalUrl: page }: FoundChannel) =>
+        kind === "phone" ? `phone|${phoneKey(value)}|${registrableDomain(new URL(page).hostname)}` : `form|${pageKey(value)}`;
+      const id = idOf(channel);
+      if (channelKeys.has(id) || (prior?.channels ?? []).some((known) => idOf(known) === id)) return;
       channelKeys.add(id);
       channels.push(channel);
     };
+    if (!own) {
+      // A directory lists many numbers: only one right beside the company's name is the company's.
+      for (const phone of found.phones) if (isNextToCompany(phone.context, phone.value)) keep({ kind: "phone", value: phone.value, context: phone.context, ...base });
+      return;
+    }
     if (found.form !== null) keep({ kind: "form", value: finalUrl, context: found.form.context, ...base });
-    for (const phone of found.phones) keep({ kind: "phone", value: phone.value, context: phone.context, ...base });
+    for (const phone of listsOtherCompanies(finalUrl) ? [] : found.phones) keep({ kind: "phone", value: phone.value, context: phone.context, ...base });
     if (!onOwnWebsite(finalUrl)) return;
     for (const link of found.links) {
       const key = pageKey(link);
@@ -465,26 +530,37 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
     }
   };
 
-  /** Reads one new page: the wait for its site, the fetch, the count and the trace entry. */
-  const readPage = async (stage: ResearchStage, url: string, key: string): Promise<ReadPage> => {
+  /** Asks for one page: the count for its site, the wait and the fetch. Nothing is kept yet. */
+  const fetchOne = async (url: string, key: string): Promise<PageFetchResult> => {
     const site = siteOf(key);
     const requests = siteRequests.get(site) ?? 0;
-    if (requests > 0) await settled(wait(budget.sameDomainDelayMs));
     siteRequests.set(site, requests + 1);
-    let result: PageFetchResult;
+    if (requests > 0) await settled(wait(budget.sameDomainDelayMs));
     try {
-      result = await settled(deps.fetchPage(url));
+      return await settled(deps.fetchPage(url));
     } catch (error) {
       if (error === TIME_UP) throw error;
-      result = { ok: false, code: "unreachable" };
+      return { ok: false, code: "unreachable" };
     }
+  };
+
+  /** Reads one new page: the fetch, then `keepPage()`. */
+  const readPage = async (stage: ResearchStage, url: string, key: string): Promise<ReadPage> => keepPage(stage, url, key, await fetchOne(url, key));
+
+  /** Keeps one fetched page: the count, its emails and the trace entry. */
+  const keepPage = (stage: ResearchStage, url: string, key: string, fetched: PageFetchResult): ReadPage => {
+    let result = fetched;
     pagesRead += 1;
     const pageText = result.ok ? extractPageText(result.html, result.finalUrl) : null;
+    /** Where the address led, whether or not the page had text: a redirect to the business's site is proof on its own. */
+    const landedOn = result.ok ? result.finalUrl : null;
+    // A page a script draws, or a bot check, answers with no text at all. That isn't "no email on it".
+    if (pageText !== null && pageText.text === "" && pageText.emails.length === 0) result = { ok: false, code: "no_text" };
     const shown = pageText === null ? [] : pageText.emails.filter((email) => COUNTED_FORMS.includes(email.foundAs));
     const shownEmails = [...new Map(shown.map((email) => [email.value.toLowerCase(), email.value])).values()];
     // The same test `checkEvidence()` uses, so a page it rejects is never followed either (TR-68).
     const injection = result.ok && pageText !== null && (findInjection(pageText.text) || findInjection(result.html));
-    const page: ReadPage = { url, result, shownEmails, injection };
+    const page: ReadPage = { url, result, landedOn, shownEmails, injection };
     pages.set(key, page);
     const entry = traceEntry({
       stage,
@@ -495,6 +571,11 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
     });
     if (injection && result.ok) entry.reason = EVIDENCE_TEXT.possibleInjection(result.finalUrl);
     trace.push(entry);
+    if (!result.ok && !onOwnWebsite(url) && SITE_REFUSED.includes(result.code)) refusedSites.add(siteOf(key));
+    if (onOwnWebsite(url)) {
+      if (result.ok) ownPagesRead += 1;
+      else ownPagesFailed += 1;
+    }
     approveDomains(page);
     return page;
   };
@@ -508,13 +589,28 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
   };
 
   /** Records the emails to check on a page (the reported ones, then every one the business's own page shows) and its channels. */
-  const recordPage = (stage: ResearchStage, key: string, page: ReadPage, reported: readonly string[], info: SourceInfo) => {
+  const recordPage = (stage: ResearchStage, key: string, page: ReadPage, reported: readonly string[], report: SourceInfo) => {
+    const info: SourceInfo = { ...report, title: report.title ?? (page.result.ok ? pageTitle(page.result.html) : null) };
     const record = (email: string) =>
       addRecord({ email, key, stage, title: info.title, publishedDate: info.publishedDate, namesSeen: [...info.namesSeen], rolesSeen: [...info.rolesSeen] });
-    for (const email of reported) record(email.trim());
-    if (page.result.ok && sameBusinessDomain(page.result.finalUrl, input, knownDomains)) {
-      for (const email of page.shownEmails) record(email);
+    // A list of dealers holds their addresses, not the business's: only ones on its own domains count there.
+    const dealers = page.result.ok && listsOtherCompanies(page.result.finalUrl);
+    const isOurs = (email: string) => {
+      const domain = registrableDomain(mailDomain(email));
+      return domain === siteDomain || knownDomains.some((known) => known.domain === domain);
+    };
+    for (const email of reported) if (!dealers || isOurs(email.trim())) record(email.trim());
+    if (page.result.ok && !page.injection) {
+      const own = sameBusinessDomain(page.result.finalUrl, input, knownDomains);
+      for (const email of page.shownEmails) {
+        // On another site, only what may be this business's: the AI often misses a protected address.
+        const domain = registrableDomain(mailDomain(email));
+        const mayBeOurs = isOurs(email) || (own && !dealers) || domainFitsCompany(domain, input.company);
+        if (mayBeOurs) record(email);
+      }
     }
+    for (const email of [...reported, ...page.shownEmails]) noteDomain(mailDomain(email), looksLikePersonsAddress(email, input));
+    if (siteDomain === null) noteDomain(parsePublicUrl(page.url)?.host ?? "", false);
     noteChannels(stage, page, info);
   };
 
@@ -526,20 +622,94 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
     const key = pageKey(url);
     if (key === null || pages.has(key) || priorPages.has(key)) return null;
     if (pagesRead >= budget.pages) return "page_limit";
-    if ((siteRequests.get(siteOf(key)) ?? 0) >= budget.requestsPerDomain) return null;
+    if (siteFull(key)) return null;
     const page = await readPage(stage, url, key);
     noteAccessLimit(stage, key, page, true);
     recordPage(stage, key, page, [], DIRECT);
     return null;
   };
 
+  /** Remembers a domain worth one look: it starts like the company's name, or the person's address is on it. */
+  const noteDomain = (host: string, personsAddress: boolean) => {
+    const domain = registrableDomain(host);
+    if (parsePublicUrl(domain) === null || domain === siteDomain || isFreeMail(domain)) return;
+    if (personsAddress || domainStartsLikeCompany(domain, input.company)) candidateDomains.add(domain);
+  };
+
+  /** True when a homepage is this business's: it names the company, and its city or state. */
+  const isBusinessHomepage = (page: ReadPage) => {
+    if (!page.result.ok || page.injection) return false;
+    const { text } = extractPageText(page.result.html, page.result.finalUrl);
+    const words = ` ${wordsOf(text).filter((word) => word !== "and").join(" ")} `;
+    const shows = (list: readonly string[]) => list.length > 0 && words.includes(` ${list.join(" ")} `);
+    if (!companyNames(input.company).some((name) => shows(companyWords(name)))) return false;
+    const { city, state } = input;
+    // A two-letter state counts only as an address writes it (", CA"): "OR" and "IN" are also words.
+    const inState = state !== null && (/^[a-z]{2}$/i.test(state) ? new RegExp(`,\\s*${state.toUpperCase()}\\b`).test(text) : shows(wordsOf(state)));
+    return (city === null && state === null) || (city !== null && shows(wordsOf(city))) || inState;
+  };
+
+  /**
+   * Looks at the website behind each domain noted so far, at most `fetching.domainChecks` for the
+   * business. It becomes the business's when it leads to the business's own site, or, with no site
+   * known, when its homepage is the business's. Its addresses are then checked again.
+   */
+  const verifyDomains = async (stage: ResearchStage) => {
+    for (const domain of candidateDomains) {
+      if (checkedDomains.has(domain) || domain === siteDomain || knownDomains.some((known) => known.domain === domain)) continue;
+      if (checkedDomains.size >= fetching.domainChecks || pagesRead >= budget.pages) return;
+      checkedDomains.add(domain);
+      const url = `https://${domain}`;
+      const key = pageKey(url) as string;
+      if (priorPages.has(key) || (!pages.has(key) && siteFull(key))) continue;
+      const page = pages.get(key) ?? (await readPage(stage, url, key));
+      const landed = page.landedOn === null ? null : registrableDomain(new URL(page.landedOn).hostname);
+      if (siteDomain === null && landed !== null && isBusinessHomepage(page)) {
+        siteDomain = landed;
+        ownPagesRead += 1;
+        for (const found of new Set([domain, landed])) knownDomains.push({ domain: found, relation: "alternate" });
+        checks.clear();
+        approveDomains(page);
+        recordPage(stage, key, page, [], DIRECT);
+      } else if (siteDomain !== null && landed === siteDomain) {
+        knownDomains.push({ domain, relation: "alternate" });
+        checks.clear();
+      }
+    }
+  };
+
+  /** Reads the contact, team and about pages the business's own site links to, people first, at most `fetching.ownContactPages`. */
+  const readContactPages = async (stage: ResearchStage): Promise<StopReason | null> => {
+    while (contactPagesRead < fetching.ownContactPages) {
+      const [link] = unreadContactLinks();
+      if (link === undefined || siteFull(pageKey(link) as string)) return null;
+      contactPagesRead += 1;
+      const stop = await readDirect(stage, link);
+      if (stop !== null) return stop;
+    }
+    return null;
+  };
+
+  const unreadContactLinks = () =>
+    contactLinks
+      .filter((link) => !pages.has(pageKey(link) as string))
+      .map((link, index) => ({ link, index, rank: contactLinkRank(link) }))
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
+      .map(({ link }) => link);
+
   /** Reads and checks the pages of one search's reply. Gives "page_limit" when the page budget ran out. */
   const readSources = async (stage: ResearchStage, sources: readonly ResearchSource[], entry: SearchTraceEntry): Promise<StopReason | null> => {
-    let newPages = 0;
     let overStep = 0;
     let overSite = 0;
+    let siteLimit = budget.requestsPerDomain;
+    let refused = 0;
     let notPublic = 0;
     let stop: StopReason | null = null;
+
+    // First choose the pages, in the order reported, within every limit.
+    const chosen = new Map<string, string>();
+    const perSite = new Map<string, number>();
+    const usable: { source: ResearchSource; key: string }[] = [];
     for (const source of sources) {
       const key = pageKey(source.url);
       if (key === null) {
@@ -548,27 +718,45 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
       }
       // Read by an earlier session: what it showed then was checked then.
       if (priorPages.has(key)) continue;
-      let page = pages.get(key);
-      if (page === undefined) {
-        if (newPages >= budget.pagesPerStep) {
+      if (!pages.has(key) && !chosen.has(key)) {
+        const site = siteOf(key);
+        if (refusedSites.has(site)) {
+          refused += 1;
+          continue;
+        }
+        if (chosen.size >= budget.pagesPerStep) {
           overStep += 1;
           continue;
         }
-        if (pagesRead >= budget.pages) {
+        if (pagesRead + chosen.size >= budget.pages) {
           stop = "page_limit";
           break;
         }
-        if ((siteRequests.get(siteOf(key)) ?? 0) >= budget.requestsPerDomain) {
+        if (siteFull(key, perSite.get(site) ?? 0)) {
           overSite += 1;
+          siteLimit = site === siteDomain ? budget.ownSiteRequests : budget.requestsPerDomain;
           continue;
         }
-        page = await readPage(stage, source.url, key);
-        newPages += 1;
+        perSite.set(site, (perSite.get(site) ?? 0) + 1);
+        chosen.set(key, source.url);
       }
+      usable.push({ source, key });
+    }
+
+    // Then read them: different sites at once, one site's pages one after the other with the wait.
+    const fetched = new Map<string, PageFetchResult>();
+    await Promise.all(
+      [...perSite.keys()].map(async (site) => {
+        for (const [key, url] of chosen) if (siteOf(key) === site) fetched.set(key, await fetchOne(url, key));
+      }),
+    );
+    // Kept in the order reported, so the same web gives the same result whichever site answers first.
+    for (const [key, url] of chosen) keepPage(stage, url, key, fetched.get(key) as PageFetchResult);
+
+    for (const { source, key } of usable) {
+      const page = pages.get(key) as ReadPage;
       if (page.shownEmails.length > 0) entry.outcome = "email_found";
-      const namesPerson = input.contactName !== null && source.namesSeen.some((name) => sameText(name, input.contactName as string));
-      const keyPage = sameBusinessDomain(source.url, input, knownDomains) || source.emailsSeen.length > 0 || namesPerson;
-      noteAccessLimit(stage, key, page, keyPage);
+      noteAccessLimit(stage, key, page, onOwnWebsite(source.url));
       recordPage(stage, key, page, source.emailsSeen, {
         title: source.title ?? null,
         publishedDate: source.publishedDate,
@@ -578,7 +766,8 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
     }
     const notes = [
       overStep > 0 ? RESEARCH_TEXT.overStepLimit(overStep, budget.pagesPerStep) : null,
-      overSite > 0 ? RESEARCH_TEXT.overSiteLimit(overSite, budget.requestsPerDomain) : null,
+      refused > 0 ? RESEARCH_TEXT.siteRefused(refused) : null,
+      overSite > 0 ? RESEARCH_TEXT.overSiteLimit(overSite, siteLimit) : null,
       notPublic > 0 ? RESEARCH_TEXT.notPublic(notPublic) : null,
     ].filter((note): note is string => note !== null);
     if (notes.length > 0) entry.reason = notes.join(" ").slice(0, sizes.noteChars);
@@ -610,14 +799,18 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
     searchesUsed += 1;
     const entry = traceEntry({ stage, query, url: null, outcome: "failed" });
     trace.push(entry);
-    const result = await settled(runResearchStep({ input, stage, query, canRetry }, deps.webSearch));
+    const result = await settled(runResearchStep({ input, stage, query, canRetry, wait }, deps.webSearch));
     searchesUsed += result.searchesUsed - 1;
     usage = addUsage(usage, result.usage);
     dearestSearchUsd = Math.max(dearestSearchUsd, costOf({ ...result.usage, searches: result.searchesUsed }, prices));
     entry.outcome = result.ok ? "no_email" : result.code === "query_changed" ? "query_changed" : "failed";
     entry.retries = result.retries;
     entry.searchesSoFar = (prior?.searchesUsed ?? 0) + searchesUsed;
-    return result.ok ? readSources(stage, result.sources, entry) : null;
+    if (!result.ok) return null;
+    const stop = await readSources(stage, result.sources, entry);
+    if (stop !== null) return stop;
+    await verifyDomains(stage);
+    return readContactPages(stage);
   };
 
   /**
@@ -655,19 +848,24 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
   return {
     run,
     readDirect,
+    readContactPages,
+    verifyDomains,
     runQuery,
     searchLimit,
     wasSent,
     addresses,
     /** Links to contact pages on the business's own website, seen but not read yet. */
-    contactLinks: () => contactLinks.filter((link) => !pages.has(pageKey(link) as string)),
+    contactLinks: unreadContactLinks,
     /** The approved alternate domains, as mail domains for `buildQueries()`. */
     observedMailDomains: () => knownDomains.map((known) => known.domain),
     /** What this session found and spent, copied, so a result never changes after it is returned. */
     snapshot: () => ({
       addresses: addresses(),
       channels: [...(prior?.channels ?? []), ...channels].map((channel) => ({ ...channel })),
-      contactLinks: contactLinks.filter((link) => !pages.has(pageKey(link) as string)),
+      contactLinks: unreadContactLinks(),
+      siteDomain,
+      /** Pages of the business's own site were tried and none could be read: a real gap in the search. */
+      ownSiteUnread: ownPagesFailed > 0 && ownPagesRead === 0,
       accessLimits: [...accessLimits.values()].map((page) => ({ ...page })),
       knownDomains: knownDomains.map((known) => ({ ...known })),
       trace: trace.map((entry) => ({ ...entry })),

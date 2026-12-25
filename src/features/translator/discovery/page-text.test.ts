@@ -327,9 +327,9 @@ describe("extractContactChannels (TR-64)", () => {
     expect(channels('<form hidden><input type="email"></form>').form).toBeNull();
   });
 
-  it("finds phones in tel: links (as the link has them) and in the text, each once", () => {
+  it("finds phones in tel: links (as the page writes them) and in the text, each once", () => {
     const { phones } = channels('<p>Call <a href="tel:+16025550142">(602) 555-0142</a> or 480.555.0199.</p><footer>Office: 602-555-0142</footer>');
-    expect(phones.map((phone) => phone.value)).toEqual(["+16025550142", "480.555.0199"]);
+    expect(phones.map((phone) => phone.value)).toEqual(["(602) 555-0142", "480.555.0199"]);
     expect(phones[0].context).toContain("Call");
   });
 

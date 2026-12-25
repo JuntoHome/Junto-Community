@@ -497,8 +497,8 @@ describe("export with Find contacts results (TR-67)", () => {
       "Found email": "dana@saguaro-metal.example",
     });
     expect(shortlistRow(workbook, "SYN-0001")).toMatchObject({
-      "Find contacts result": "Search incomplete",
-      "Contact status": "Incomplete/access-limited",
+      "Find contacts result": "Web search didn't answer",
+      "Contact status": "Not every step got an answer",
       "Found contact": null,
       "Found email": null,
     });

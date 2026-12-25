@@ -342,12 +342,29 @@ describe("what the screen shows", () => {
     ]);
     expect([leadsOnly, incomplete, notSearched, none].map(resultStatusText)).toEqual([
       "Leads only",
-      "Search incomplete",
+      "Web search didn't answer",
       "Not searched",
       "Not found",
     ]);
-    // Only the Next Best Option stopped at a limit: the person's search is still incomplete, not "not found".
-    expect(resultKind({ ...none, limitsHit: ["searches"] })).toBe("incomplete");
+    // Only the Next Best Option stopped at a limit: the person's search itself was complete.
+    expect(resultKind({ ...none, limitsHit: ["searches"] })).toBe("not-found");
+    // Every gap is named, never "incomplete" alone.
+    const answered = none.trace.map((entry) => (entry.query === null ? entry : { ...entry, outcome: "no_email" as const }));
+    expect(
+      (["time_limit", "cost_limit", "search_limit", "page_limit"] as const).map((reasonForStop) => resultStatusText({ ...atLimit, reasonForStop, trace: answered })),
+    ).toEqual(["Stopped at the time limit", "Stopped at the cost limit", "Stopped at the search limit", "Stopped at the page limit"]);
+    const [home, ...others] = answered;
+    const siteUnread = [{ ...home, outcome: "access_limited" as const, accessLimit: "robots" as const }, ...others];
+    expect(resultStatusText({ ...incomplete, trace: siteUnread })).toBe("Company website couldn't be read");
+    // No search was ever answered: that is the reason, wherever the retries ran out.
+    const unanswered = none.trace.map((entry) => (entry.query === null ? entry : { ...entry, outcome: "failed" as const }));
+    expect(resultStatusText({ ...atLimit, reasonForStop: "search_limit", trace: unanswered })).toBe("Web search didn't answer");
+    // A route stays the result, with the gap said on its card.
+    expect(resultCardView({ ...nextBest, targetStatus: "unresolved_at_limit", reasonForStop: "time_limit" }, "Marcus Webb")).toMatchObject({
+      kind: "next-best",
+      gap: "Stopped at the time limit.",
+      person: "Your contact, Marcus Webb: not found before the search stopped",
+    });
 
     const foundCard = resultCardView(found, "Dana Ruiz");
     expect(foundCard).toMatchObject({ kind: "found", heading: "Contact found", person: null, explanation: found.explanation });
@@ -363,12 +380,17 @@ describe("what the screen shows", () => {
     expect(noneCard).toMatchObject({ kind: "not-found", heading: "Not found", primary: null, person: "Your contact, Ann Lee: not found" });
     expect(resultCardView(incomplete, "Ann Lee")).toMatchObject({
       kind: "incomplete",
-      heading: "Search incomplete",
-      person: "Your contact, Ann Lee: search incomplete",
+      heading: "Web search didn't answer",
+      person: "Your contact, Ann Lee: not found in the pages we could read",
       explanation: incomplete.explanation,
     });
     expect(resultCardView(notSearched, "Ann Lee")).toMatchObject({ heading: "Not searched", person: "Your contact, Ann Lee: not searched" });
-    expect(resultCardView(leadsOnly, "Ann Lee")).toMatchObject({ kind: "leads-only", heading: "Leads only", primary: null });
+    expect(resultCardView(leadsOnly, "Ann Lee")).toMatchObject({
+      kind: "leads-only",
+      heading: "Leads only",
+      primary: null,
+      person: "Your contact, Ann Lee: possible email found, not verified",
+    });
   });
 
   it("Try again on a failed row and Search again on an incomplete or unsearched result; none on the others", async () => {
