@@ -30,8 +30,8 @@ Do this the day before, and again 15 minutes before the call.
 4. **Make the refused file for part 8:** copy `JCA_Synthetic_Contacts.xlsx` (from `docs/translator/`) to your desktop as `Sample_resaved.xlsx`, open the copy in Excel, change nothing, save and close. Keep it on the desktop. It is still fictional data, just a different file now.
 5. **Prepare the fallback material:** download the business owner and role change exports, and take screenshots of the Preview step, the top of the Results step, the shortlist with its page controls, the Export step and both sheets of the download. Fictional data only: make sure nothing else is visible in the screenshots.
 6. **Tidy the screen you will share:** close email, chat and other tabs, and turn off notifications. Staging is logged in to the live admin area.
-7. **Width:** at a 1280 px window or wider the results table fits the admin page, so the Why and Actions columns are visible without scrolling (TR-36). Contact and Missing are no longer on screen (the Details button was removed on 2026-12-22); they are in the Excel download. On a narrower window the table scrolls inside its own box.
-8. **Pages:** the shortlist shows 10 rows per page. Rows per page (10, 25, 50) is under the table; set it to **50** in part 2 so all 40 rows are on one page for the rest of the demo.
+7. **Width:** at a 1280 px window or wider the results table fits the admin page, so the Why and Actions columns are visible without scrolling (TR-36). Missing isn't on screen; it is in the Excel download. On a narrower window the table scrolls inside its own box.
+8. **Pages:** the shortlist shows 10 rows per page. Rows per page (10, 25, 50, 100) is under the table; set it to **50** in part 2 so all 40 rows are on one page for the rest of the demo.
 
 > **Staging uses the live database.** The Translator itself saves nothing, but the rest of the admin area on staging is live. Don't open profile editing, and don't use the subscribe form, during the demo.
 

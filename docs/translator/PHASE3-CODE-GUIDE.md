@@ -103,8 +103,11 @@ src/
       allowlist.ts            (existing) The file gate's hashes. TR-69 adds the hash of the real
                               test contacts file, never the file
     ui/discovery/             (TR-66) React only: use-discovery.ts (the thin hook),
-                              find-contacts-bar.tsx, confirm-dialog.tsx, discovery-status.tsx,
-                              result-card.tsx. The tick boxes are in ui/results-table.tsx
+                              discovery-status.tsx, result-card.tsx, source-link.tsx. The confirm
+                              box is ui/confirm-dialog.tsx, shared with Remove
+    ui/results/               (2026-12-25) The Results table's search, filters, columns, details
+                              and bulk bar, which has Find contacts. The rules are pure:
+                              table-rows.ts, table-view.ts, contact-methods.ts
     export/                   (existing) TR-67 added the contact columns (shortlist-rows.ts) and
                               contacts-rows.ts, the Contacts sheet; workbook.ts lays out Contacts
                               and Intro drafts with one addTableSheet()
@@ -415,13 +418,13 @@ Built in TR-66, the same split as Phase 2's chat and intro panel ([PHASE2-CODE-G
 
 | Piece | File | Holds |
 |---|---|---|
-| Rules | `discovery/discovery-session.ts` (pure) | `DiscoveryState` (`ticked` by record ID with its request, `confirming`, `runs` by record ID, `runOrder`, `notice`, `announcement`), `discoveryReducer` (`toggle`, `retry`, `clear-selection`, `open-confirm`, `cancel-confirm`, `confirm`, `start`, `progress`, `done`, `failed`, `stop`, `reset`), `buildDiscoverRequest()`, `nextToStart()`, `discoverOutcome()`, `isRunning()`, `shouldWarnOnLeave()`, the views (`findContactsBar()`, `rowDiscovery()`, `statusView()`, `confirmItems()`, `resultCardView()`, `resultKind()`, `resultStatusText()`, `runSummary()`, `usesTestDomains()`, `withoutWebsite()`), for the Excel file and the Export step `searchedBusinesses()`, `failedBusinesses()` and `stillSearching()`, and `DISCOVERY_TEXT` |
+| Rules | `discovery/discovery-session.ts` (pure) | `DiscoveryState` (`ticked` by record ID with its request, `confirming`, `runs` by record ID, `runOrder`, `notice`, `announcement`), `discoveryReducer` (`request-run`, the one the table uses: opens the confirm box for exactly the rows given; `toggle`, `retry`, `clear-selection`, `open-confirm`, `cancel-confirm`, `confirm`, `start`, `progress`, `done`, `failed`, `stop`, `reset`), `buildDiscoverRequest()`, `nextToStart()`, `discoverOutcome()`, `isRunning()`, `shouldWarnOnLeave()`, the views (`findContactsBar()`, `rowDiscovery()`, `statusView()`, `confirmItems()`, `resultCardView()`, `resultKind()`, `resultStatusText()`, `runSummary()`, `usesTestDomains()`, `withoutWebsite()`), for the Excel file and the Export step `searchedBusinesses()`, `failedBusinesses()` and `stillSearching()`, and `DISCOVERY_TEXT` |
 | Request | `discovery/post-discover.ts` | `postDiscover(fetchFn, request, signal, onProgress)`: the NDJSON read line by line (lines split across chunks included), each line checked with `discoverLineSchema` (the result with `resultEnvelopeSchema` inside it), every outcome classified |
 | Wiring | `ui/discovery/use-discovery.ts` | `useReducer(discoveryReducer)`; an effect that starts `nextToStart()`'s business on every state change; one `AbortController` per request; abort on Stop and on unmount; the `beforeunload` listener while `shouldWarnOnLeave()` |
-| View | `ui/discovery/find-contacts-bar.tsx`, `confirm-dialog.tsx`, `discovery-status.tsx`, `result-card.tsx`, and the tick boxes in `ui/results-table.tsx` | Markup, focus, copy to clipboard. Every decision comes from the rules |
+| View | `ui/results/bulk-bar.tsx`, `ui/confirm-dialog.tsx`, `ui/discovery/discovery-status.tsx`, `result-card.tsx`, `source-link.tsx`, and the tick boxes in `ui/results-table.tsx` | Markup, focus, copy to clipboard. Every decision comes from the rules |
 
 - **The hook lives in `TranslatorWizard`,** like `useIntroDrafts()`, so Start over and a new file clear everything and abort every request through the remount. `ResultsStep` gets it only when `discoveryEnabled` (the admin page's boolean, from `discoveryEnabled()` in `ai/client.ts`) is true; otherwise it gets `null` and renders exactly as before.
-- **The rows as shown.** Every action that reads the ticks (`toggle`, `open-confirm`, `confirm`) carries the shortlist as shown (`ShownRow`: record ID and rank). The reducer drops ticks on rows no longer shown, so an omitted row is never sent, and queues in rank order.
+- **The rows as shown.** Every action that reads the ticks (`request-run`, `toggle`, `open-confirm`, `confirm`) carries the shortlist as shown (`ShownRow`: record ID and rank). The reducer drops ticks on rows no longer shown, so an omitted row is never sent, and queues in rank order.
 - **The request is built at tick time** by `buildDiscoverRequest(row)` (exactly `{ business: pickDiscoveryFields(row).fields }`) and kept in the state; `confirm` queues exactly those. No other code builds a discovery request in the browser.
 - **Stale lines.** The hook gives each request a new `requestId` (`start`). `progress`, `done` and `failed` carry it and are ignored unless that business is searching with that number, so a line after Stop, or for an older run of the same business, changes nothing. The hook also dispatches nothing after an abort.
 - **Parallel, within the run's budget.** `nextToStart()` returns the first queued business in rank order while fewer than `businessesAtOnce` are searching and the run's spending plus the cap of each business in flight and the new one stays within `cost.runCapUsd`. When a business finishes and nothing can start for the budget, the reducer marks the rest "not searched".

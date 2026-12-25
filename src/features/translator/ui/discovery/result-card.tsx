@@ -4,7 +4,8 @@ import { useId, useState } from "react";
 import { buttonClasses } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
-import { DISCOVERY_TEXT, type IntroContact, RESULT_WORDS, type ResultCardView, type RouteView } from "../../discovery";
+import { DISCOVERY_TEXT, type IntroContact, RESULT_WORDS, type ResultCardView, type RouteView, VERIFICATION_WORDS } from "../../discovery";
+import { SourceLink } from "./source-link";
 
 const TEXT = DISCOVERY_TEXT.card;
 
@@ -72,8 +73,9 @@ const PLAIN_LABELS: readonly string[] = [
 const PLAIN_LEAD_LABELS: readonly string[] = [...PLAIN_LABELS, RESULT_WORDS.evidenceLabel("published_not_fully_corroborated")];
 
 /**
- * One route: its value (plain text, never a link), who or what it reaches, and its source page
- * (plain text too, so it can be selected and copied) unless that is the value itself. Kept short
+ * One route: its value (plain text for an email or a phone number, a link for a contact form or
+ * page), who or what it reaches, and a link to its source page unless that is the value itself. A
+ * verified route says so (`routeVerification()`). Kept short
  * (2026-12-23): the evidence label shows only when it is a caution (historical, conflicting), and
  * what to do only on the route to use first and on a lead with a caution. The Excel file's
  * Contacts sheet has the label, scope and date of every route. A named person's route also has
@@ -95,13 +97,19 @@ function Route({ route, use, intro }: { route: RouteView; use: "first" | "lead" 
                 {TEXT.lead}
               </span>
             )}
+            {route.verification === "verified" && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-sage-border bg-sage px-2 py-0.5 text-green">
+                <Icon name="check" size={12} strokeWidth={2.75} className="shrink-0" />
+                {VERIFICATION_WORDS.verified}
+              </span>
+            )}
             <span className="rounded-full bg-mist px-2 py-0.5 text-ink">{route.type}</span>
             {caution && <span className="rounded-md border border-sand bg-ivory px-2 py-0.5 text-ink">{route.label}</span>}
           </p>
           {route.recipient && <p className="text-[15px] font-semibold wrap-anywhere text-ink">{route.recipient}</p>}
           <p className="text-lg leading-snug wrap-anywhere">
             <span id={valueId} className="font-semibold tracking-tight text-ink">
-              {route.value}
+              {route.isPage ? <SourceLink url={route.value} /> : route.value}
             </span>
           </p>
           {route.source && route.source.url !== route.value && (
@@ -109,7 +117,7 @@ function Route({ route, use, intro }: { route: RouteView; use: "first" | "lead" 
               <Icon name="globe" size={14} className="mt-1 shrink-0 text-muted" />
               <span className="min-w-0 wrap-anywhere">
                 <span className="sr-only">{TEXT.source}: </span>
-                <span className="select-all">{route.source.url}</span>
+                <SourceLink url={route.source.url} />
               </span>
             </p>
           )}
@@ -174,8 +182,8 @@ const TONE: Record<ResultCardView["kind"], { accent: string; primary: string }> 
  * it was found; leads, each marked "Lead, not verified"; the next best option; other ways in. With
  * no route to use first, the reason is shown too, and what kept a search from covering every step
  * (`view.gap`) shows on any card. Unless the contact was found, a line under the
- * company says so. The result's status is on the row, so it isn't repeated here. Every value is plain text, never a link (README, "No
- * links in results"). Render only: everything comes from `resultCardView()`.
+ * company says so. The result's status is on the row, so it isn't repeated here. Only source pages and
+ * contact pages are links (README, "Links in results"). Render only: everything comes from `resultCardView()`.
  *
  * With `intro` (the AI is on, TR-67), each named person's route that isn't a lead has "Use for
  * intro draft" (`introContactOf()`): never an inbox, a form, a phone or a lead.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { canUseAi, FALLBACK_TEXT } from "../ai";
 import type { ExportSource } from "../export/criteria-rows";
 import { type CriteriaForm, EMPTY_CRITERIA_FORM } from "../criteria/from-form";
@@ -26,11 +26,13 @@ import { logTranslatorError } from "./log-error";
 import { PreviewStep } from "./preview-step";
 import { useIntroDrafts } from "./chat/use-intro-drafts";
 import { useDiscovery } from "./discovery/use-discovery";
+import { INITIAL_TABLE_VIEW, tableViewReducer } from "./results/table-view";
 import { ResultsStep } from "./results-step";
 import { StartOver } from "./start-over";
 import { StepIndicator } from "./step-indicator";
 import { isStepAvailable, STEPS, type StepId, UPLOAD_HERO } from "./steps";
 import { UploadStep } from "./upload-step";
+import type { ExcelInput } from "./use-excel-download";
 
 /** No business searched: Find contacts is off or wasn't used. */
 const NOTHING_SEARCHED: Readonly<Record<string, SearchedBusiness>> = Object.freeze({});
@@ -132,9 +134,12 @@ export function TranslatorWizard({
   // file clear them through the remount; the export has them on its Intro drafts sheet (TR-52).
   // Never stored or logged.
   const introDrafts = useIntroDrafts({ onUnavailable: turnAiOff, onSent: aiBudget.onSent, limitReached: !canUseAi(aiRequestCount) });
-  // Find contacts (TR-66): the ticked businesses and each one's result, by Record ID. Here, so Start
+  // Find contacts (TR-66): each business's search and result, by Record ID. Here, so Start
   // over and a new file clear them, and abort any request, through the remount. Never stored or logged.
   const discovery = useDiscovery();
+  // How the user looks at the shortlist: search, filters, sorting, columns, page and selection. Here,
+  // so going to Export and back keeps it, and Start over and a new file clear it. Never stored.
+  const [tableView, dispatchTableView] = useReducer(tableViewReducer, INITIAL_TABLE_VIEW);
   // What Find contacts found (TR-67), for the Excel file's contact columns and Contacts sheet.
   const discoveryState = discovery.state;
   const searched = useMemo(
@@ -288,6 +293,22 @@ export function TranslatorWizard({
     onAnnounce(MODE_ANNOUNCEMENT.form);
   }
 
+  // What the Excel file is made from, for the Results table's exports and the Export step.
+  const excelInput: ExcelInput | null =
+    results && importSummary && source
+      ? {
+          results,
+          mapping,
+          counts: buildCounts(importSummary, results),
+          source,
+          briefOrigin,
+          introDrafts: introDrafts.drafts,
+          searched,
+          failed,
+          onDownloaded: discovery.downloaded,
+        }
+      : null;
+
   const step = STEPS.find((s) => s.id === current) ?? STEPS[0];
 
   return (
@@ -396,6 +417,9 @@ export function TranslatorWizard({
               onAiUnavailable={turnAiOff}
               introDrafts={aiAvailable ? introDrafts : null}
               discovery={discoveryEnabled ? discovery : null}
+              tableView={tableView}
+              onTableView={dispatchTableView}
+              excelInput={excelInput}
               layout={workbook.parsed.layout.id}
               onConfirmRevision={confirmAiBrief}
               onEditRevision={openCriteriaForm}
@@ -422,19 +446,8 @@ export function TranslatorWizard({
                 setCurrent("export");
               }}
             />
-          ) : step.id === "export" && results && importSummary && source ? (
-            <ExportStep
-              results={results}
-              mapping={mapping}
-              counts={buildCounts(importSummary, results)}
-              source={source}
-              briefOrigin={briefOrigin}
-              introDrafts={introDrafts.drafts}
-              searched={searched}
-              failed={failed}
-              stillSearching={discoveryEnabled ? stillSearching(discoveryState) : 0}
-              onDownloaded={discovery.downloaded}
-            />
+          ) : step.id === "export" && excelInput ? (
+            <ExportStep input={excelInput} stillSearching={discoveryEnabled ? stillSearching(discoveryState) : 0} />
           ) : (
             <p className="text-base text-muted">This step isn’t built yet.</p>
           )}

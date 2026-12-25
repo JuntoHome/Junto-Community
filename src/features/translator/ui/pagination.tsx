@@ -25,26 +25,29 @@ const current = "border-navy bg-navy text-white";
 const blocked = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:border-sand aria-disabled:hover:bg-white";
 
 /**
- * Under the shortlist: "Showing 1 to 10 of 25", Rows per page (10, 25 or 50), then Previous, the
- * page numbers and Next. Not shown when the list fits on the smallest page. The page buttons are
- * hidden while there is only one page, and on a phone "Page 2 of 3" stands in for the numbers.
+ * Under the shortlist: "Showing 1 to 10 of 25", Rows per page (10, 25, 50 or 100), then Previous, the
+ * page numbers and Next. Rows per page is hidden when the whole list fits on the smallest page, the
+ * page buttons while there is only one page, and on a phone "Page 2 of 3" stands in for the numbers.
  * Render only: the Results step holds the page and the size.
  */
 export function Pagination({
   total,
+  outOf,
   page,
   size,
   onPage,
   onSize,
 }: {
+  /** The rows that pass the filters. */
   total: number;
+  /** Every row, filters or not. */
+  outOf: number;
   page: number;
   size: PageSize;
   onPage: (page: number) => void;
   onSize: (size: PageSize) => void;
 }) {
   const sizeId = useId();
-  if (!needsPaging(total)) return null;
   const count = pageCount(total, size);
   const go = (to: number) => {
     if (to >= 1 && to <= count && to !== page) onPage(to);
@@ -54,8 +57,8 @@ export function Pagination({
     <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[15px] text-muted">
         {/* Announced when the page or the size changes. */}
-        <p aria-live="polite">{showingText(page, total, size)}</p>
-        <div className="flex items-center gap-2">
+        <p aria-live="polite">{showingText(page, total, size, outOf)}</p>
+        {needsPaging(outOf) && <div className="flex items-center gap-2">
           <label htmlFor={sizeId}>{TEXT.rowsPerPage}</label>
           <select
             id={sizeId}
@@ -69,7 +72,7 @@ export function Pagination({
               </option>
             ))}
           </select>
-        </div>
+        </div>}
       </div>
 
       {count > 1 && (

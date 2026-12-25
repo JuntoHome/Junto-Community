@@ -63,6 +63,14 @@ const paths = {
   arrowRight: <path d="M5 12h14M12.5 5.5L19 12l-6.5 6.5" />,
   filter: <path d="M3 5h18l-7 8.5V20l-4-2v-4.5z" />,
   download: <path d="M12 4v11M7 10.5l5 5 5-5M4 20h16" />,
+  columns: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16M15 4v16" />
+    </>
+  ),
+  external: <path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />,
+  trash: <path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10.5 11v5.5M13.5 11v5.5" />,
   upload: <path d="M12 16V5M7 9.5L12 4.5l5 5M4 20h16" />,
   chevronDown: <path d="M6 9.5l6 6 6-6" />,
   chevronLeft: <path d="M14.5 6l-6 6 6 6" />,

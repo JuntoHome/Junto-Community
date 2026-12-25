@@ -18,13 +18,6 @@ import {
 } from "../ai";
 import type { CriteriaForm } from "../criteria/from-form";
 import type { SearchBrief } from "../criteria/schema";
-import {
-  confirmItems,
-  findContactsBar,
-  isRunning,
-  rowDiscovery,
-  type ShownRow,
-} from "../discovery";
 import type { GroupedRecord } from "../normalize/duplicates";
 import type { RankedRow, RankResult } from "../ranking";
 import { diagnoseEmpty } from "../ranking/diagnose";
@@ -33,27 +26,28 @@ import { type AiBudget, ChatPanel, type ChatPanelHandle } from "./chat/chat-pane
 import { ChipLine } from "./chat/chip-groups";
 import { IntroPanel } from "./chat/intro-panel";
 import type { IntroDrafts } from "./chat/use-intro-drafts";
-import { ConfirmDialog } from "./discovery/confirm-dialog";
-import { FindContactsBar } from "./discovery/find-contacts-bar";
 import type { Discovery } from "./discovery/use-discovery";
 import { CRITERIA_SUMMARY_HEADING_ID, CriteriaSummary, type CriteriaSummaryHandle } from "./criteria-summary";
 import { NoResults } from "./no-results";
-import { Pagination } from "./pagination";
-import { clampPage, DEFAULT_PAGE_SIZE, type PageSize, pageOf, pageRange } from "./paging";
+import { pageOf } from "./paging";
+import type { IntroControls, ResultsView, RowControls } from "./results/row-actions";
+import { ShortlistSection } from "./results/shortlist-section";
+import { tableRows } from "./results/table-rows";
+import { tablePage, type TableView, type TableViewAction } from "./results/table-view";
 import { stepCard } from "./step-card";
-import { type DiscoveryRowControls, type IntroControls, ResultsTable, type ResultsView, type RowControls } from "./results-table";
+import type { ExcelInput } from "./use-excel-download";
 
 const TEXT = {
   searchHeading: "Your search",
   editCriteria: "Edit criteria",
   askAssistant: "Ask for a change",
-  shortlistHeading: (count: number) => `Your shortlist (${count})`,
   continueToExport: "Continue to export",
   restore: "Restore",
   omittedHeading: (count: number) => `Omitted by you (${count})`,
   /** "SYN-0001 (100)" */
   omittedRow: (row: RankedRow) => `${row.record.normalized.recordId} (${row.displayScore})`,
   omitted: (id: string) => `${id} is omitted. It is listed under Omitted by you.`,
+  removed: (count: number) => `${count} ${count === 1 ? "business is" : "businesses are"} removed. ${count === 1 ? "It is" : "They are"} listed under Omitted by you.`,
   restored: (id: string) => `${id} is back in the results.`,
 } as const;
 
@@ -109,14 +103,13 @@ const buttonKey = (list: OverrideList, action: OverrideAction, recordId: string)
  * sent with each request. Closing the panel cancels a request in flight and puts focus back on
  * the button that opened it.
  *
- * With discovery on (`discovery` given, TR-66), each shortlist row has a tick box, and the
- * Find contacts bar sits above the table: Find contacts (N), Clear ticks, Stop while a run is
- * going, and the run's cost when it has finished. Find contacts opens the confirm box; its Find
- * contacts starts the run, and Cancel or Esc closes it. Focus comes back to the Find contacts
- * button either way. Each row then shows its status and, once there is a result, View result. A
- * live region says when a business finishes. The state and the requests live in the wizard
- * (`useDiscovery()`); every rule is in `discovery/discovery-session.ts`. Without `discovery` the
- * step is exactly as before.
+ * The shortlist itself, with its search, filters, sorting, columns, pages and bulk actions, is
+ * `ShortlistSection`. Its view (`tableView`) lives in the wizard, so going to Export and back keeps
+ * it. This step works out the rows it shows, because Omit's focus follows them.
+ *
+ * With discovery on (`discovery` given, TR-66), each row shows its contact search's status, and the
+ * selected rows can be searched. A live region says when a business finishes. The state and the
+ * requests live in the wizard (`useDiscovery()`); every rule is in `discovery/discovery-session.ts`.
  */
 export function ResultsStep({
   aiEnabled,
@@ -138,8 +131,16 @@ export function ResultsStep({
   onAiUnavailable,
   aiBudget,
   discovery,
+  tableView,
+  onTableView,
+  excelInput,
 }: {
-  /** Find contacts (TR-66), held by the wizard. Null when discovery is off: no tick boxes, no bar. */
+  /** The Results table's search, filters, sorting, columns, page and selection, held by the wizard. */
+  tableView: TableView;
+  onTableView: (action: TableViewAction) => void;
+  /** What the Excel file is made from, once there are results. */
+  excelInput: ExcelInput | null;
+  /** Find contacts (TR-66), held by the wizard. Null when discovery is off: no statuses, no Find contacts. */
   discovery: Discovery | null;
   /** The session's AI request count (TR-51): at the limit the chat and Draft intro are disabled. */
   aiBudget: AiBudget;
@@ -239,28 +240,23 @@ export function ResultsStep({
     if (!aiOn && document.activeElement === document.body) resultsRef.current?.focus();
   }, [aiOn]);
 
-  // What the last Omit or Restore button changed.
+  // What the last Omit, Remove or Restore button changed.
   const [announcement, setAnnouncement] = useState({ text: "", count: 0 });
 
-  const shownRows = useMemo(() => results?.shortlist ?? [], [results]);
+  // The shortlist as the table shows it: filtered, sorted and paged by the view the wizard holds.
+  // A new brief (new criteria) starts again on page 1; omits keep the page, kept inside the list.
+  const discoveryState = discovery?.state ?? null;
+  const shortlist = results?.shortlist;
+  const rows = useMemo(() => tableRows(shortlist ?? [], discoveryState), [shortlist, discoveryState]);
+  const ranking = results?.brief ?? null;
+  const table = useMemo(() => tablePage(rows, tableView, ranking), [rows, tableView, ranking]);
+  const { visible, page } = table;
+  const pageSize = tableView.size;
 
-  // The shortlist's page and page size. A new brief (new criteria) starts again on page 1, set
-  // while rendering; omits keep the page, kept inside the list.
-  const shownBrief = results?.brief ?? null;
-  const [paging, setPaging] = useState<{ brief: SearchBrief | null; page: number; size: PageSize }>(() => ({
-    brief: shownBrief,
-    page: 1,
-    size: DEFAULT_PAGE_SIZE,
-  }));
-  if (paging.brief !== shownBrief) setPaging({ ...paging, brief: shownBrief, page: 1 });
-  const page = clampPage(paging.page, shownRows.length, paging.size);
-  const { start: pageStart, end: pageEnd } = pageRange(page, shownRows.length, paging.size);
-  const pageRows = useMemo(() => shownRows.slice(pageStart, pageEnd), [shownRows, pageStart, pageEnd]);
   const shortlistRef = useRef<HTMLElement>(null);
 
   /** Another page or size: the top of the list comes into view if it was scrolled past. */
-  function showPage(next: { page?: number; size?: PageSize }) {
-    setPaging((current) => ({ ...current, page: next.page ?? 1, size: next.size ?? current.size }));
+  function showTop() {
     const top = shortlistRef.current;
     if (top && top.getBoundingClientRect().top < 0) {
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -284,13 +280,13 @@ export function ResultsStep({
   useEffect(() => {
     const next = focusNext.current;
     if (!next) return;
-    const ids = (next.list === "omitted" ? omittedRows : shownRows).map((row) => row.record.normalized.recordId);
+    const ids = next.list === "omitted" ? omittedRows.map((row) => row.record.normalized.recordId) : visible.map((row) => row.id);
     const target = ids.includes(next.recordId) ? next.recordId : ids[Math.min(next.index, ids.length - 1)];
     // The row now in its place can be on another page: show that page first, and focus its button
     // on the next render (this effect runs again when the page changes).
-    const targetPage = target === undefined || next.list === "omitted" ? page : pageOf(ids.indexOf(target), paging.size);
+    const targetPage = target === undefined || next.list === "omitted" ? page : pageOf(ids.indexOf(target), pageSize);
     if (targetPage !== page) {
-      setPaging((current) => ({ ...current, page: targetPage }));
+      onTableView({ type: "page", number: targetPage, ranking });
       return;
     }
     focusNext.current = null;
@@ -298,7 +294,7 @@ export function ResultsStep({
     (button ?? resultsRef.current)?.focus();
     // `announcement` changes on every override button, so this runs after each one even when the
     // lists come out the same.
-  }, [announcement, shownRows, omittedRows, page, paging.size]);
+  }, [announcement, visible, omittedRows, page, pageSize, ranking, onTableView]);
 
   /** Registers an override button, so focus can be moved to it. */
   const buttonRef = (key: string) => (element: HTMLButtonElement | null) => {
@@ -322,20 +318,11 @@ export function ResultsStep({
     },
   };
 
-  // Find contacts (TR-66): the rows as shown, which the rules read every tick against.
-  const shown = useMemo<ShownRow[]>(() => shownRows.map((row) => ({ recordId: row.record.normalized.recordId, rank: row.rank })), [shownRows]);
-  const findButtonRef = useRef<HTMLButtonElement>(null);
-  const discoveryState = discovery?.state ?? null;
-  const discoveryControls: DiscoveryRowControls | undefined =
-    discovery && discoveryState
-      ? {
-          view: (row) => rowDiscovery(discoveryState, row),
-          onToggle: (row) => discovery.toggle(row, shown),
-          onRetry: (row) => discovery.retry(row, shown),
-          locked: isRunning(discoveryState) || discoveryState.confirming,
-        }
-      : undefined;
-  const toConfirm = discoveryState?.confirming ? confirmItems(discoveryState, shown).length : 0;
+  /** Remove, confirmed (the table's selection): omits them all in one change. */
+  function removeAll(ids: readonly string[]) {
+    onOverridesChange((current) => ids.reduce(omit, current));
+    setAnnouncement((a) => ({ text: TEXT.removed(ids.length), count: a.count + 1 }));
+  }
 
   // The part of "Your search" that is open, once there are results.
   const [panel, setPanel] = useState<SearchPanel | null>(null);
@@ -468,39 +455,23 @@ export function ResultsStep({
               }}
             />
           ) : (
-            <>
-              <section ref={shortlistRef} aria-labelledby="translator-shortlist-heading" className="flex min-w-0 scroll-mt-4 flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 id="translator-shortlist-heading" className="text-xl font-semibold tracking-tight text-ink">
-                    {TEXT.shortlistHeading(shownRows.length)}
-                  </h3>
-                  {shownRows.length > 0 && continueButton}
-                </div>
-                {discovery && discoveryState && shownRows.length > 0 && (
-                  <FindContactsBar
-                    bar={findContactsBar(discoveryState, shown)}
-                    buttonRef={findButtonRef}
-                    onFind={() => discovery.openConfirm(shown)}
-                    onClear={discovery.clearSelection}
-                    onStop={discovery.stop}
-                  />
-                )}
-                <ResultsTable
-                  rows={pageRows}
-                  firstIndex={pageStart}
-                  controls={rowControls}
-                  intro={introControls}
-                  discovery={discoveryControls}
-                />
-                <Pagination
-                  total={shownRows.length}
-                  page={page}
-                  size={paging.size}
-                  onPage={(to) => showPage({ page: to })}
-                  onSize={(size) => showPage({ size })}
-                />
-              </section>
-            </>
+            excelInput && (
+              <ShortlistSection
+                ref={shortlistRef}
+                rows={rows}
+                table={table}
+                view={tableView}
+                dispatch={onTableView}
+                ranking={ranking}
+                discovery={discovery}
+                controls={rowControls}
+                intro={introControls}
+                excelInput={excelInput}
+                onRemove={removeAll}
+                onPage={showTop}
+                continueButton={continueButton}
+              />
+            )
           )}
 
           {omittedRows.length > 0 && (
@@ -546,20 +517,6 @@ export function ResultsStep({
             </p>
           )}
         </div>
-      )}
-      {discovery && discoveryState?.confirming && results && (
-        <ConfirmDialog
-          count={toConfirm}
-          onCancel={() => {
-            discovery.cancelConfirm();
-            findButtonRef.current?.focus();
-          }}
-          onConfirm={() => {
-            // The box closes by unmounting; then focus goes back to Find contacts.
-            flushSync(() => discovery.confirm(shown));
-            findButtonRef.current?.focus();
-          }}
-        />
       )}
       {introDrafts && introOpen && results && (
         <IntroPanel

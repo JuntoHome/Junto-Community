@@ -11,13 +11,17 @@
  *   notice, also announced in the live region. A row with no company can't be ticked. Only rows in the shortlist as shown can be
  *   ticked: each action that reads the ticks gets the shown rows and drops the others first. A row
  *   with a finished result runs again only when it is ticked again and confirmed. Try again (a
- *   failed row) and Search again (a result with a gap, or an unsearched one) tick the row and open the
- *   confirm box, which marks a business searched before.
+ *   failed row) and Search again (a result with a gap, or an unsearched one) open the confirm box
+ *   for that row, which marks a business searched before. The Results table selects rows for more
+ *   than searching, so it holds its own selection and asks for a run with `request-run`: exactly
+ *   the rows given, under the same cap.
  * - **Running.** Confirm queues the ticked rows in rank order; `nextToStart()` starts them,
  *   `DISCOVERY_LIMITS.run.businessesAtOnce` at a time, and never past the run's cost cap. Nothing
  *   can be ticked while a run is going. Each request has its own `requestId`: a line for another
  *   request, or for a business no longer searching, is ignored. A logout, the switch turned off or
- *   the rate limit stops the rest of the queue with the same reason. Stop ends the run.
+ *   the rate limit stops the rest of the queue with the same reason. Stop ends the run. When a
+ *   business that already had a result is searched again and that fails or is stopped, the earlier
+ *   result comes back, with the reason: it was paid for.
  * - **Leaving the page.** While a run is going, or a result isn't in the last Excel file
  *   downloaded (TR-67), leaving the page asks first. The download (`downloaded`) records exactly
  *   the results the file was made from, so one that came in while it was being made still warns.
@@ -28,6 +32,7 @@
  * This module is pure (no React, no I/O).
  */
 import { APP_LABELS } from "../ai/app-labels";
+import { routeVerification, type SearchCoverage, searchCoverage, type Verification } from "./contact-quality";
 import { type DiscoverySource, FIELDS_TEXT, pickDiscoveryFields } from "./fields";
 import { DISCOVERY_LIMITS } from "./limits";
 import type { DiscoveryProgress, PostDiscoverResult } from "./post-discover";
@@ -74,10 +79,6 @@ export type SearchGap = LimitKind | "searchFailed" | "siteUnread";
 
 // Every word the Find contacts screen shows. Plain language, no em-dashes.
 export const DISCOVERY_TEXT = Object.freeze({
-  /** The tick boxes' column, for screen readers, and the words beside a phone card's tick box. */
-  tickColumn: "Find contacts",
-  /** "Select Saguaro Metal Works for Find contacts" */
-  tickLabel: (name: string) => `Select ${name} for Find contacts`,
   noCompany: FIELDS_TEXT.noCompany,
 
   findContacts: (count: number) => `${APP_LABELS.findContacts} (${count})`,
@@ -85,11 +86,18 @@ export const DISCOVERY_TEXT = Object.freeze({
   finding: "Finding contacts",
   noneTicked: "Tick the businesses you want contacts for, then click Find contacts.",
   overCap: `You can tick up to ${MAX_TICKED} businesses for one run. Untick one to choose another.`,
+  /** The Results table's selection holds more than one run can take. */
+  tooManySelected: (count: number) =>
+    `One run can search up to ${MAX_TICKED} businesses. Deselect ${count - MAX_TICKED} to continue.`,
   running: "Finding contacts. You can stop at any time.",
   stop: "Stop",
-  clearTicks: "Clear ticks",
   /** "About $0.42 for 3 businesses" */
   leaveWarning: "Contacts found here are lost if you leave or reload this page.",
+
+  /** Beside "Searching" or a partial result: "9 of 11 sources read" */
+  coverage: (checked: number, total: number) => `${checked} of ${total} sources read`,
+  /** "2 of 5 done" */
+  progress: (done: number, total: number) => `${done} of ${total} done`,
 
   confirm: {
     /** "Find contacts for 3 businesses?" */
@@ -145,13 +153,13 @@ export const DISCOVERY_TEXT = Object.freeze({
     /** Only after the full search. */
     notFound: "Not found",
     failed: "Couldn't search",
+    /** On a result kept because searching again failed or was stopped. */
+    keptAfterRetry: (reason: string) => `Searching again didn't finish, so the earlier result is kept. ${reason}`,
   },
   /** On a failed row: tick it again and open the confirm box. */
   tryAgain: "Try again",
   /** On a result with a gap, or an unsearched one: the same. */
   searchAgain: "Search again",
-  viewResult: "View result",
-  hideResult: "Hide result",
 
   failure: {
     network: "Couldn't reach our server. Check your connection and try again.",
@@ -184,6 +192,7 @@ export const DISCOVERY_TEXT = Object.freeze({
     leads: "Leads",
     lead: "Lead, not verified",
     source: "Source",
+    newTab: "(opens in a new tab)",
     /** "Read 2026-12-01" when the page has no date. */
     readOn: (date: string) => `Read ${date}`,
     scope: (words: string) => `${sentence(words)} route`,
@@ -217,11 +226,17 @@ export type TickableRow = DiscoverySource & { rank: number };
 /** One row of the shortlist as it is shown: its record ID and rank. */
 export type ShownRow = { recordId: string; rank: number };
 
-/** One business in a run. The request is the one built when the row was ticked. */
+/** A business with a result. `retryError`: why searching it again gave nothing, when this earlier result was kept. */
+export type DoneRun = { status: "done"; company: string; contactName: string | null; result: ResultEnvelope; retryError?: string };
+
+/**
+ * One business in a run. The request is the one built when the row was ticked. `previous` is the
+ * result the business already had, to go back to when this run fails.
+ */
 export type BusinessRun =
-  | { status: "queued"; request: DiscoverRequest }
-  | { status: "searching"; request: DiscoverRequest; requestId: number; progress: DiscoveryProgress | null }
-  | { status: "done"; company: string; contactName: string | null; result: ResultEnvelope }
+  | { status: "queued"; request: DiscoverRequest; previous?: DoneRun }
+  | { status: "searching"; request: DiscoverRequest; requestId: number; progress: DiscoveryProgress | null; previous?: DoneRun }
+  | DoneRun
   | { status: "failed"; company: string; message: string };
 
 export type DiscoveryState = {
@@ -245,6 +260,8 @@ export type DiscoveryAction =
   | { type: "toggle"; row: TickableRow; shown: readonly ShownRow[] }
   /** Try again or Search again on one row: ticks it and opens the confirm box. */
   | { type: "retry"; row: TickableRow; shown: readonly ShownRow[] }
+  /** Find contacts or Retry on the Results table's selection: ticks exactly `rows` and opens the confirm box. */
+  | { type: "request-run"; rows: readonly TickableRow[]; shown: readonly ShownRow[] }
   | { type: "clear-selection" }
   | { type: "open-confirm"; shown: readonly ShownRow[] }
   | { type: "cancel-confirm" }
@@ -336,12 +353,17 @@ function withinRunBudget(state: DiscoveryState): boolean {
   return spentUsd(state) + (searchingCount(state) + 1) * cost.businessCapUsd <= cost.runCapUsd + COST_ROUNDING_USD;
 }
 
+/** What a business that couldn't be searched becomes: the result it already had, with the reason, or failed. */
+function failedRun(entry: Extract<BusinessRun, { status: "queued" | "searching" }>, message: string): BusinessRun {
+  return entry.previous ? { ...entry.previous, retryError: message } : { status: "failed", company: companyOf(entry), message };
+}
+
 /** Marks every queued business of the run failed with `message`. */
 function failQueued(state: DiscoveryState, message: string): DiscoveryState {
   const runs = { ...state.runs };
   for (const id of state.runOrder) {
     const entry = runs[id];
-    if (entry?.status === "queued") runs[id] = { status: "failed", company: companyOf(entry), message };
+    if (entry?.status === "queued") runs[id] = failedRun(entry, message);
   }
   return { ...state, runs };
 }
@@ -391,6 +413,20 @@ export function discoveryReducer(state: DiscoveryState, action: DiscoveryAction)
       return { ...current, ticked: { ...current.ticked, [id]: request }, confirming: true, notice: null };
     }
 
+    case "request-run": {
+      if (isRunning(state) || state.confirming) return state;
+      const shownIds = new Set(action.shown.map((row) => row.recordId));
+      const ticked: Record<string, DiscoverRequest> = {};
+      for (const row of action.rows) {
+        const request = shownIds.has(recordIdOf(row)) ? buildDiscoverRequest(row) : null;
+        if (request !== null) ticked[recordIdOf(row)] = request;
+      }
+      const count = Object.keys(ticked).length;
+      if (count === 0) return state;
+      if (count > MAX_TICKED) return overCap(state);
+      return { ...state, ticked, confirming: true, notice: null };
+    }
+
     case "clear-selection":
       if (isRunning(state) || state.confirming) return state;
       return { ...state, ticked: {}, notice: null };
@@ -410,14 +446,23 @@ export function discoveryReducer(state: DiscoveryState, action: DiscoveryAction)
       const order = tickedShown(state, action.shown).map(({ recordId }) => recordId);
       if (order.length === 0) return { ...state, confirming: false, ticked: {} };
       const runs = { ...state.runs };
-      for (const id of order) runs[id] = { status: "queued", request: state.ticked[id] };
+      for (const id of order) {
+        const before = runs[id];
+        runs[id] = { status: "queued", request: state.ticked[id], ...(before?.status === "done" && { previous: before }) };
+      }
       return { ...state, confirming: false, ticked: {}, runs, runOrder: order, notice: null };
     }
 
     case "start": {
       const entry = state.runs[action.recordId];
       if (entry?.status !== "queued") return state;
-      const searching: BusinessRun = { status: "searching", request: entry.request, requestId: action.requestId, progress: null };
+      const searching: BusinessRun = {
+        status: "searching",
+        request: entry.request,
+        requestId: action.requestId,
+        progress: null,
+        ...(entry.previous && { previous: entry.previous }),
+      };
       return { ...state, runs: { ...state.runs, [action.recordId]: searching } };
     }
 
@@ -441,7 +486,7 @@ export function discoveryReducer(state: DiscoveryState, action: DiscoveryAction)
       const entry = searchingEntry(state, action);
       if (!entry) return state;
       const company = entry.request.business.company;
-      const failed: BusinessRun = { status: "failed", company, message: action.message };
+      const failed = failedRun(entry, action.message);
       let next: DiscoveryState = { ...state, runs: { ...state.runs, [action.recordId]: failed } };
       if (action.stopRun) next = failQueued(next, action.message);
       return settle({ ...next, announcement: announce(state, DISCOVERY_TEXT.announce(company, DISCOVERY_TEXT.status.failed)) });
@@ -451,16 +496,15 @@ export function discoveryReducer(state: DiscoveryState, action: DiscoveryAction)
       if (!isRunning(state)) return state;
       const runs = { ...state.runs };
       for (const [id, entry] of Object.entries(runs)) {
-        if (entry.status === "queued")
-          runs[id] = { status: "failed", company: companyOf(entry), message: DISCOVERY_TEXT.failure.notStarted };
-        if (entry.status === "searching")
-          runs[id] = { status: "failed", company: companyOf(entry), message: DISCOVERY_TEXT.failure.stopped };
+        if (entry.status === "queued") runs[id] = failedRun(entry, DISCOVERY_TEXT.failure.notStarted);
+        if (entry.status === "searching") runs[id] = failedRun(entry, DISCOVERY_TEXT.failure.stopped);
       }
       return { ...state, runs, announcement: announce(state, DISCOVERY_TEXT.stoppedAnnouncement) };
     }
 
     case "downloaded": {
-      const saved: Record<string, ResultEnvelope> = {};
+      // Added to the earlier downloads: a file can hold only some of the businesses.
+      const saved: Record<string, ResultEnvelope> = { ...state.saved };
       for (const [id, { result }] of Object.entries(action.searched)) saved[id] = result;
       return { ...state, saved };
     }
@@ -592,11 +636,51 @@ export function statusView(entry: BusinessRun): StatusView {
         text: entry.progress === null ? words.starting : words.searching(entry.progress.step, entry.progress.of, entry.progress.stage),
         detail: null,
       };
-    case "done":
-      return statusOfResult(entry.result);
+    case "done": {
+      const status = statusOfResult(entry.result);
+      return entry.retryError === undefined ? status : { ...status, detail: words.keptAfterRetry(entry.retryError) };
+    }
     case "failed":
       return { kind: "failed", text: words.failed, detail: entry.message };
   }
+}
+
+/** How far a business's search got, whatever it found. The Results table filters and sorts by it. */
+export const SEARCH_STATES = ["not-started", "pending", "searching", "completed", "partial", "failed"] as const;
+export type SearchState = (typeof SEARCH_STATES)[number];
+export const SEARCH_STATE_WORDS = Object.freeze({
+  "not-started": "Not searched yet",
+  pending: "Pending",
+  searching: "Searching",
+  completed: "Completed",
+  partial: "Partially completed",
+  failed: "Failed",
+} satisfies Record<SearchState, string>);
+
+/** Partially completed: the search has a named gap (`searchGap()`), or the budget ran out before it began. */
+export function resultSearchState(result: ResultEnvelope): "completed" | "partial" {
+  return result.targetStatus === "not_searched" || searchGap(result) !== null ? "partial" : "completed";
+}
+
+export function searchState(entry: BusinessRun | undefined): SearchState {
+  switch (entry?.status) {
+    case undefined:
+      return "not-started";
+    case "queued":
+      return "pending";
+    case "searching":
+      return "searching";
+    case "failed":
+      return "failed";
+    case "done":
+      return resultSearchState(entry.result);
+  }
+}
+
+/** How much of the latest run is finished: "2 of 5". */
+export function runProgress(state: DiscoveryState): { done: number; total: number } {
+  const left = state.runOrder.filter((id) => state.runs[id]?.status === "queued" || state.runs[id]?.status === "searching").length;
+  return { done: state.runOrder.length - left, total: state.runOrder.length };
 }
 
 /** What one row shows for Find contacts. */
@@ -605,19 +689,24 @@ export type RowDiscovery = {
   ticked: boolean;
   /** The row has a company, so it can be ticked. */
   canTick: boolean;
+  /** How far the row's search got. */
+  state: SearchState;
+  /** The step a search is on, or null when it isn't searching or hasn't said yet. */
+  progress: DiscoveryProgress | null;
+  /** How many of its sources could be read, once there is a result. */
+  coverage: SearchCoverage | null;
   /** The row's latest run, or null when it never ran. */
   status: StatusView | null;
   /** The result card, once there is a result. */
   result: ResultCardView | null;
-  /** "Try again" (a failed row) or "Search again" (a result with a gap, or an unsearched one), or null. */
+  /** "Try again" (a failed row) or "Search again" (a search with a gap, or an unsearched one), or null. */
   retry: string | null;
 };
 
-/** The retry button's words for a row's status, or null when it has none. */
-function retryLabel(status: StatusView | null): string | null {
-  if (status?.kind === "failed") return DISCOVERY_TEXT.tryAgain;
-  if (status?.kind === "incomplete" || status?.kind === "not-searched") return DISCOVERY_TEXT.searchAgain;
-  return null;
+/** The retry button's words: a failed search, or one with a gap, even when it found something. Null otherwise. */
+function retryLabel(state: SearchState): string | null {
+  if (state === "failed") return DISCOVERY_TEXT.tryAgain;
+  return state === "partial" ? DISCOVERY_TEXT.searchAgain : null;
 }
 
 export function rowDiscovery(state: DiscoveryState, row: DiscoverySource): RowDiscovery {
@@ -625,12 +714,16 @@ export function rowDiscovery(state: DiscoveryState, row: DiscoverySource): RowDi
   const entry = state.runs[id];
   const status = entry ? statusView(entry) : null;
   const canTick = pickDiscoveryFields(row).ok;
+  const search = searchState(entry);
   return {
     ticked: id in state.ticked,
     canTick,
+    state: search,
+    progress: entry?.status === "searching" ? entry.progress : null,
+    coverage: entry?.status === "done" ? searchCoverage(entry.result) : null,
     status,
     result: entry?.status === "done" ? resultCardView(entry.result, entry.contactName) : null,
-    retry: canTick ? retryLabel(status) : null,
+    retry: canTick ? retryLabel(search) : null,
   };
 }
 
@@ -784,15 +877,23 @@ export function introContactOf(route: ContactRoute, result: ResultEnvelope): Int
   return { name: route.recipientName, role: route.recipientRole, foundOn };
 }
 
-/** One contact route, as the card shows it. Every value is plain text, never a link. */
+/**
+ * One contact route, as the card shows it. Emails and phone numbers are plain text, never links;
+ * the page a route was found on is one (`SourceLink`), since the schema only lets a public http(s)
+ * address through.
+ */
 export type RouteView = {
   routeId: string;
+  /** Verified, or not (a lead, or a label short of it). */
+  verification: Verification;
   /** "Branch inbox" */
   type: string;
   /** The email, page address or phone number. */
   value: string;
   /** "Copy email" for an email, "Copy" for a page or a phone number. */
   copyLabel: string;
+  /** The value is a web page (a contact form or page), so it can be opened. */
+  isPage: boolean;
   /** "Dana Ruiz, Owner", or null. */
   recipient: string | null;
   /** "Local route" */
@@ -831,9 +932,11 @@ function routeView(route: ContactRoute, result: ResultEnvelope): RouteView {
   const recipient = [route.recipientName, route.recipientRole].filter((part) => part !== null).join(", ");
   return {
     routeId: route.routeId,
+    verification: routeVerification(route, result),
     type: RESULT_WORDS.routeType(route.routeType),
     value: route.value,
     copyLabel: ROUTE_VALUE_KINDS[route.routeType] === "email" ? DISCOVERY_TEXT.card.copyEmail : DISCOVERY_TEXT.card.copy,
+    isPage: ROUTE_VALUE_KINDS[route.routeType] === "https_url",
     recipient: recipient === "" ? null : recipient,
     scope: DISCOVERY_TEXT.card.scope(ROUTE_SCOPE_WORDS[route.scope]),
     label: RESULT_WORDS.evidenceLabel(route.evidenceLabel),
