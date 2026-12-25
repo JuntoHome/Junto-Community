@@ -14,6 +14,7 @@ import {
   SHORTLIST_SHEET_NAME,
   WORKBOOK_TITLE,
 } from "./labels";
+import { type ExportScope, scopedRecords, scopedResult } from "./scope";
 import { type ShortlistColumnKey, shortlistTable } from "./shortlist-rows";
 
 /**
@@ -63,6 +64,7 @@ const CONTACTS_WIDTHS: Record<ContactsColumnKey, number> = {
   role: 20,
   scope: 10,
   evidenceLabel: 24,
+  verification: 14,
   sourceUrl: 40,
   sourceTitle: 24,
   sourceDate: 16,
@@ -101,11 +103,14 @@ const WIDTHS: Record<ShortlistColumnKey, number> = {
   reasons: 60,
   missing: 18,
   override: 10,
+  searchStatus: 20,
   contactResult: 20,
   contactStatus: 24,
   foundContact: 26,
   foundRouteType: 20,
   foundEmail: 30,
+  foundVerification: 14,
+  foundSource: 40,
   leads: 60,
   nextBestOption: 60,
   otherWaysIn: 60,
@@ -260,6 +265,8 @@ export type CriteriaInput = {
    * search" in the Shortlist and a row with why on the Contacts sheet. Left out: none.
    */
   failed?: Readonly<Record<string, FailedBusiness>>;
+  /** Only these businesses, on every sheet: the ones selected or filtered in the Results table. Left out: the whole shortlist. */
+  scope?: ExportScope;
 };
 
 /**
@@ -271,7 +278,7 @@ export type CriteriaInput = {
  * never turn into numbers or scientific notation; only Rank, Source row, Employees and Score are
  * numbers. Values the row doesn't have are left as truly empty cells.
  *
- * Its last eight columns are what Find contacts found for the row, empty when it wasn't searched.
+ * Its last eleven columns are what Find contacts found for the row, empty when it wasn't searched.
  *
  * Sheet `Criteria`, after it: how the list was made (`criteriaTable()`), see `addCriteriaSheet()`.
  *
@@ -287,10 +294,14 @@ export type CriteriaInput = {
  * hold a formula (`assertNoFormulas()`).
  */
 export async function buildWorkbook(
-  rankResult: RankResult,
+  wholeResult: RankResult,
   mapping: readonly MappingRow[],
-  { counts, source, now, origin, introDrafts, searched, failed = {} }: CriteriaInput,
+  { counts, source, now, origin, scope, ...all }: CriteriaInput,
 ): Promise<ArrayBuffer> {
+  const rankResult = scopedResult(wholeResult, scope);
+  const introDrafts = scopedRecords(all.introDrafts, scope);
+  const searched = scopedRecords(all.searched, scope);
+  const failed = scopedRecords(all.failed ?? {}, scope);
   const { columns, rows } = shortlistTable(rankResult, mapping, searched, failed);
 
   const workbook = new ExcelJS.Workbook();
@@ -332,7 +343,7 @@ export async function buildWorkbook(
     to: { row: SHORTLIST_HEADER_ROW + rows.length, column: columns.length },
   };
 
-  addCriteriaSheet(workbook, criteriaTable({ rankResult, counts, source, now, origin }));
+  addCriteriaSheet(workbook, criteriaTable({ rankResult, counts, source, now, origin, scope }));
 
   const contacts = contactsTable(searched, rankResult, failed);
   if (contacts) addTableSheet(workbook, { name: CONTACTS_SHEET_NAME, ...contacts, widths: CONTACTS_WIDTHS, wrapped: "why" });

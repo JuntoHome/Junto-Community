@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contactText, isLongContact } from "./contact-text";
+import { contactText } from "./contact-text";
 
 describe("contactText", () => {
   it("shows the file's name and title as they are", () => {
@@ -21,10 +21,5 @@ describe("contactText", () => {
     expect(contactText("Dana Ruiz", null)).toEqual({ name: "Dana Ruiz", detail: null });
     expect(contactText(null, "Owner")).toEqual({ name: null, detail: "Owner" });
     expect(contactText(null, null)).toEqual({ name: null, detail: null });
-  });
-
-  it("only long text is cut", () => {
-    expect(isLongContact({ name: "Dana Ruiz", detail: "President" })).toBe(false);
-    expect(isLongContact({ name: "Dana Ruiz", detail: "President and head of operations since 2020" })).toBe(true);
   });
 });

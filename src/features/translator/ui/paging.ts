@@ -4,7 +4,7 @@
  */
 
 /** The page sizes offered, smallest first. The smallest is the default. */
-export const PAGE_SIZES = [10, 25, 50] as const;
+export const PAGE_SIZES = [10, 25, 50, 100] as const;
 export type PageSize = (typeof PAGE_SIZES)[number];
 export const DEFAULT_PAGE_SIZE: PageSize = PAGE_SIZES[0];
 
@@ -29,13 +29,17 @@ export function pageRange(page: number, total: number, size: number): { start: n
   return { start, end: Math.min(start + size, total) };
 }
 
-/** "Showing 11 to 20 of 25". Uses "to", like the rest of the Translator's text. */
-export function showingText(page: number, total: number, size: number): string {
+/**
+ * "Showing 11 to 20 of 25". Uses "to", like the rest of the Translator's text. With filters,
+ * `outOf` is the whole list: "Showing 1 to 10 of 12 (filtered from 40)".
+ */
+export function showingText(page: number, total: number, size: number, outOf = total): string {
   const { start, end } = pageRange(page, total, size);
-  return total === 0 ? "Showing 0 of 0" : `Showing ${start + 1} to ${end} of ${total}`;
+  const showing = total === 0 ? "Showing 0 of 0" : `Showing ${start + 1} to ${end} of ${total}`;
+  return outOf === total ? showing : `${showing} (filtered from ${outOf})`;
 }
 
-/** Controls are shown only when there is more than the smallest page size to page through. */
+/** Rows per page is shown only when there is more than the smallest page size to page through. */
 export function needsPaging(total: number): boolean {
   return total > PAGE_SIZES[0];
 }

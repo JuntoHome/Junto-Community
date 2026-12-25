@@ -14,14 +14,14 @@ import {
 } from "../../discovery";
 
 /**
- * Find contacts (TR-66): the ticked businesses, the confirm box, and one request per business. A
+ * Find contacts (TR-66): the businesses to confirm, the confirm box, and one request per business. A
  * thin wrapper: every rule is in `discovery/discovery-session.ts`. It lives in `TranslatorWizard`,
  * so Start over and a new file clear it through the remount, like the intro drafts. Nothing is
  * stored, logged or put in the URL.
  *
  * - **Requests.** Whenever the state changes it starts `nextToStart()`'s business, if any, so at
  *   most `BUSINESSES_AT_ONCE` run at once. Each request is `postDiscover()` with the request built
- *   when the row was ticked (`buildDiscoverRequest()`: exactly `{ business }`), its own request
+ *   when it was asked for (`buildDiscoverRequest()`: exactly `{ business }`), its own request
  *   number and its own `AbortController`. Stop, and unmounting (Start over, a new file, leaving),
  *   abort every request; nothing is dispatched after an abort, and the reducer drops any line for
  *   a request that isn't the one searching.
@@ -77,15 +77,10 @@ export function useDiscovery() {
 
   return {
     state,
-    /** Ticks or unticks one row of the shortlist as shown. */
-    toggle: (row: TickableRow, shown: readonly ShownRow[]) => dispatch({ type: "toggle", row, shown }),
-    /** Try again or Search again on one row: ticks it and opens the confirm box. */
-    retry: (row: TickableRow, shown: readonly ShownRow[]) => dispatch({ type: "retry", row, shown }),
-    clearSelection: () => dispatch({ type: "clear-selection" }),
-    /** Find contacts: opens the confirm box. */
-    openConfirm: (shown: readonly ShownRow[]) => dispatch({ type: "open-confirm", shown }),
+    /** Find contacts, Retry incomplete, or Try again on one row: opens the confirm box for exactly `rows`. */
+    request: (rows: readonly TickableRow[], shown: readonly ShownRow[]) => dispatch({ type: "request-run", rows, shown }),
     cancelConfirm: () => dispatch({ type: "cancel-confirm" }),
-    /** Find contacts in the confirm box: queues the ticked rows; the effect above starts them. */
+    /** Find contacts in the confirm box: queues them; the effect above starts them. */
     confirm: (shown: readonly ShownRow[]) => dispatch({ type: "confirm", shown }),
     /** The Excel file was downloaded, made from `searched` (TR-67): those results no longer warn on leaving. */
     downloaded: (searched: Readonly<Record<string, SearchedBusiness>>) => dispatch({ type: "downloaded", searched }),

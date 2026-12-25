@@ -63,7 +63,17 @@ Where: All.
 | 3.9 | Click Next, then 4 | "Showing 11 to 20 of 40" with rank 11 first; then "Showing 31 to 40 of 40" with Next disabled. If the shortlist heading was scrolled off the top, the page scrolls back to it |
 | 3.10 | On page 2, choose Rows per page 25 | Back to page 1: "Showing 1 to 25 of 40", pages 1 and 2 |
 | 3.11 | On page 2, change a criterion (Edit criteria, Save) | The table goes back to page 1 |
-| 3.12 | Set List size to 10 or fewer and rank | No page controls under the table |
+| 3.12 | Set List size to 10 or fewer and rank | "Showing 1 to 10 of 10" (or fewer); no page buttons |
+| 3.13 | With List size 40, type `0201` in the search box, then clear it | 1 of 40 businesses match: SYN-0201, still at its own rank. Cleared: all 40 again |
+| 3.14 | Filters: type part of a company, choose a score, then Clear all filters | "N of 40 businesses match" follows each change; Clear all filters brings back 40 |
+| 3.15 | Search for a word that is nowhere in the file | "No businesses match your filters" with Clear all filters |
+| 3.16 | Click the Company heading twice, then go to page 2 | A to Z, then Z to A, with an arrow in the heading; page 2 keeps the order. Each row keeps its own rank |
+| 3.17 | Columns: tick Industry, move Score left, untick Why; drag the line beside Contact; then Reset table | Each change shows at once. Reset table puts the first columns, sorting and 10 rows back |
+| 3.18 | Select 3 rows, then Copy emails | "3 selected"; "Copied 3 emails."; the clipboard has the 3 addresses |
+| 3.19 | With 3 selected, set a filter that hides one, then Export in the bar | The bar says 1 more is selected but hidden. The file ends in `_selected.xlsx`, has 2 businesses with their own ranks, and its Criteria sheet has "In this file" |
+| 3.20 | Set a filter, then Export above the table, Filtered businesses | The file ends in `_filtered.xlsx`; its Criteria sheet names the filter |
+| 3.21 | Select 2 rows, Remove, Cancel; then Remove again and confirm | Cancel changes nothing. Confirmed: both are under "Omitted by you (2)" with Restore, and the next best two come in |
+| 3.22 | Open Details on a row, then go to Export and back to Results | Details shows the file's contacts and facts, each once. Search, filters, sorting and columns are as you left them |
 
 ## 4. Role change
 
@@ -196,26 +206,27 @@ Runs on staging, a branch preview or your own machine with discovery on (`OPENAI
 
 | # | Do | Expected |
 |---|---|---|
-| 14.1 | Choose `JCA_Synthetic_RS_Layout.xlsx`, Continue, choose a goal, Continue, Confirm and rank | The shortlist has a tick box column first; above it "Find contacts (0)", disabled, with "Tick the businesses you want contacts for, then click Find contacts." |
-| 14.2 | With a screen reader, or in DevTools' Accessibility pane, check row 1's tick box | Its name is "Select Synthetic Co 001 for Find contacts" |
-| 14.3 | Tick 10 rows, then an 11th | The 11th stays unticked; "You can tick up to 10 businesses for one run. Untick one to choose another." Untick one: the message goes |
-| 14.4 | Clear ticks; tick 3 rows; Find contacts (3) | A dialog with only "Find contacts for 3 businesses?", Cancel and Find contacts. Focus is in the dialog |
-| 14.5 | Press Esc | The dialog closes; focus is on Find contacts (3); the ticks are kept |
-| 14.6 | Find contacts (3), then Find contacts in the dialog. In DevTools, Network, open the requests to `/api/translator/discover` | Exactly 3 requests, each body only `{"business":{...}}` with the six fields; no record ID, phone, email or address. Each row's status moves: "Queued", "Searching: step n of 6 (...)", then a result. The tick boxes are disabled while it runs, and Stop shows |
-| 14.7 | When all three finish | Each row shows "Contact found", "Next best option", "Leads only", a named gap ("Web search didn't answer", "Company website couldn't be read", "Stopped at the time limit"), "Not searched" or "Not found", with View result. "Not found" appears only after a full search, never for a business stopped at a limit or blocked. The bar shows no "Contacts found here are lost" line (removed on 2026-12-23) and no run cost (removed on 2026-12-22) |
-| 14.8 | Open each result | The card for its kind: Contact found (person, email, source address, what to do), Next best option ("Your contact, ...: not found", then the route and what it is for), Not found (the reason). In this order: a found contact, Leads (each "Lead, not verified"), Next best option, Other ways in (closed when there are more than 4: click it to open). No Why box, scope, read date or cost. The source address is plain text, not a link. Copy email puts the address on the clipboard |
+| 14.1 | Choose `JCA_Synthetic_RS_Layout.xlsx`, Continue, choose a goal, Continue, Confirm and rank | A tick box column first and a Status column ("Not searched yet"). Above the table a bar: "Select businesses to find their contacts, copy emails, export or remove them.", with Find contacts dimmed |
+| 14.2 | With a screen reader, or in DevTools' Accessibility pane, check row 1's tick box | Its name is "Select Synthetic Co 001" |
+| 14.3 | Select 12 rows | Find contacts (12) is dimmed: "One run can search up to 10 businesses. Deselect 2 to continue." Deselect 2: it can be pressed |
+| 14.4 | Clear; select 3 rows; Find contacts (3) | A dialog with only "Find contacts for 3 businesses?", Cancel and Find contacts. Focus is in the dialog |
+| 14.5 | Press Esc | The dialog closes; focus is on Find contacts (3); the rows stay selected |
+| 14.6 | Find contacts (3), then Find contacts in the dialog. In DevTools, Network, open the requests to `/api/translator/discover` | Exactly 3 requests, each body only `{"business":{...}}` with the six fields; no record ID, phone, email or address. Each row's status moves: "Pending", "Searching" with the step, then "Completed", "Partially completed" or "Failed". The bar shows "n of 3 done" with a progress bar and Stop |
+| 14.7 | When all three finish | Each row shows "Contact found", "Next best option", "Leads only", a named gap ("Web search didn't answer", "Company website couldn't be read", "Stopped at the time limit"), "Not searched" or "Not found", with how many sources were read. Details has the result. "Not found" appears only after a full search, never for a business stopped at a limit or blocked. The bar shows no "Contacts found here are lost" line (removed on 2026-12-23) and no run cost (removed on 2026-12-22) |
+| 14.8 | Open each result | The card for its kind: Contact found (person, email, source address, what to do), Next best option ("Your contact, ...: not found", then the route and what it is for), Not found (the reason). In this order: a found contact, Leads (each "Lead, not verified"), Next best option, Other ways in (closed when there are more than 4: click it to open). No Why box, scope, read date or cost. The source address is a link that opens in a new tab; the website from the file is plain text. A route is marked Verified, or "Lead, not verified". Copy email puts the address on the clipboard |
 | 14.9 | Reload the page | The browser asks before leaving. Cancel: everything is still there |
-| 14.10 | Tick 4 rows, Find contacts, confirm, and press Stop within a few seconds | Every row still running or queued shows "Couldn't search" with "You stopped the run before this business finished." (or "...was searched."); nothing else arrives later |
+| 14.10 | Select 4 rows, Find contacts, confirm, and press Stop within a few seconds | Every row still running or queued shows "Couldn't search" with "You stopped the run before this business finished." (or "...was searched."); nothing else arrives later |
 | 14.11 | Start over, Clear everything | Back on Upload; no warning on reload afterwards |
-| 14.12 | Keyboard only: tick rows with Space, open Find contacts, confirm with Enter, open View result, Copy email | Everything can be reached and used; the focus outline is visible |
+| 14.12 | Keyboard only: select rows with Space, open Find contacts, confirm with Enter, open Details, Copy email, a filter, the Columns menu (Esc closes it) | Everything can be reached and used; the focus outline is visible |
 | 14.13 | With a screen reader on, run one business | It says "Synthetic Co 001: contact found" (or the result) when the business finishes |
-| 14.14 | At 375 px wide (phone or DevTools) | Each card has a "Find contacts" tick box at the top, the status under the person and View result; the page doesn't scroll sideways |
-| 14.15 | At 1280 px wide, run the fit check from README's [Results table](README.md#results-table) with a result card open | `true`: the table fits its box |
-| 14.16 | Tick 10 rows, scroll to the bottom of the list and tick an 11th with a screen reader on | The 11th stays unticked and the screen reader says "You can tick up to 10 businesses for one run. Untick one to choose another." |
-| 14.18 | After a run with a "Couldn't search" row, or one with a named gap ("Web search didn't answer"), press Try again (or Search again) on it | The confirm box opens with that business ticked: "Find contacts for 1 business?" |
+| 14.14 | At 375 px wide (phone or DevTools) | Each card has a tick box at the top, the status under the contact and Details; "Select every business on this page" is above the cards; the page doesn't scroll sideways |
+| 14.15 | At 1280 px wide, run the fit check from README's [Results table](README.md#results-table) with Details open | `true`: the table fits its box |
+| 14.16 | After a run, use each quick filter above the table, then Clear all filters | Each shows only its businesses, and its number matches. "Search incomplete" shows the Partially completed and Failed ones |
+| 14.18 | After a run with a "Couldn't search" row, or one with a named gap ("Web search didn't answer"), press Try again (or Search again) on it | "Find contacts for 1 business?", whatever else is selected. If searching again fails, the earlier result is still there |
 | 14.19 | Run 3 businesses, press Stop within a few seconds, and watch the server logs | No further web search or page read for those businesses after Stop, and no `translator_ai_discover_timeout` line for them |
 | 14.20 | While a business is still searching, Continue to export | The Export step says the business is still being searched and its result isn't in the file yet |
-| 14.16 | With `TRANSLATOR_DISCOVERY=off` (restart the server), run section 3 | No tick boxes, no Find contacts, no statuses: the Results step is as before. The chat still works |
+| 14.21 | Select those rows and press Retry incomplete | The confirm box counts only the Partially completed and Failed ones |
+| 14.22 | With `TRANSLATOR_DISCOVERY=off` (restart the server), run section 3 | No Find contacts, no Status column and no search filters. Selecting, copying, exporting and removing still work. The chat still works |
 
 ## 15. Phase 3: intro with a found contact, and contacts in the Excel file
 

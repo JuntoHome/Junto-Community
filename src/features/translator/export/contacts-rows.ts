@@ -1,4 +1,13 @@
-import { type ContactRoute, type FailedBusiness, RESULT_WORDS, type ResultEnvelope, routeSource, type SearchedBusiness } from "../discovery";
+import {
+  type ContactRoute,
+  type FailedBusiness,
+  RESULT_WORDS,
+  type ResultEnvelope,
+  routeSource,
+  routeVerification,
+  type SearchedBusiness,
+  VERIFICATION_WORDS,
+} from "../discovery";
 import type { RankResult } from "../ranking";
 import { compareRecordIds } from "../ranking/compare-ids";
 import { INTRO_DRAFTS_TEXT } from "./intro-drafts-rows";
@@ -29,6 +38,7 @@ export type ContactsColumnKey =
   | "role"
   | "scope"
   | "evidenceLabel"
+  | "verification"
   | "sourceUrl"
   | "sourceTitle"
   | "sourceDate"
@@ -51,6 +61,7 @@ export const CONTACTS_TEXT = {
     role: "Role",
     scope: "Scope",
     evidenceLabel: "Evidence label",
+    verification: "Verification",
     sourceUrl: "Source URL",
     sourceTitle: "Source title",
     sourceDate: "Source date",
@@ -116,7 +127,7 @@ function businessRows(recordId: string, rank: number | string, { company, result
     searchesUsed: searches,
     pagesRead: pages,
   };
-  const empty = { routeType: null, value: null, person: null, role: null, scope: null, evidenceLabel: null };
+  const empty = { routeType: null, value: null, person: null, role: null, scope: null, evidenceLabel: null, verification: null };
   const noSource = { sourceUrl: null, sourceTitle: null, sourceDate: null };
 
   const routes = orderedRoutes(result);
@@ -134,6 +145,7 @@ function businessRows(recordId: string, rank: number | string, { company, result
             role: route.recipientRole,
             scope: RESULT_WORDS.scope(route.scope),
             evidenceLabel: RESULT_WORDS.evidenceLabel(route.evidenceLabel),
+            verification: VERIFICATION_WORDS[routeVerification(route, result)],
             ...(source ? { sourceUrl: source.url, sourceTitle: source.title, sourceDate: source.date } : noSource),
           };
         });
@@ -153,6 +165,7 @@ function failedRow(recordId: string, rank: number | string, { company, reason }:
     role: null,
     scope: null,
     evidenceLabel: null,
+    verification: null,
     sourceUrl: null,
     sourceTitle: null,
     sourceDate: null,
