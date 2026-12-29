@@ -1,4 +1,18 @@
-import { type ContactRoute, DISCOVERY_TEXT, type FailedBusiness, RESULT_WORDS, resultKind, resultStatusText, ROUTE_VALUE_KINDS, type SearchedBusiness } from "../discovery";
+import {
+  type ContactRoute,
+  DISCOVERY_TEXT,
+  type FailedBusiness,
+  RESULT_WORDS,
+  resultKind,
+  resultSearchState,
+  resultStatusText,
+  ROUTE_VALUE_KINDS,
+  routeSource,
+  routeVerification,
+  SEARCH_STATE_WORDS,
+  type SearchedBusiness,
+  VERIFICATION_WORDS,
+} from "../discovery";
 import type { MappingRow } from "../import/describe-mapping";
 import type { Executive } from "../import/fields";
 import type { Text } from "../normalize/types";
@@ -14,11 +28,12 @@ import { MISSING_SEPARATOR, missingFields } from "../ranking/missing";
  * and Missing values as the screen, and its length is the counts summary's "exported" figure.
  * Omitted rows aren't on it: the Criteria sheet (TR-26) lists them with the overrides.
  *
- * The last eight columns are what Find contacts found for the row, and stay empty for a
- * row that wasn't searched: the result in the screen's words ("Next best option", or "Couldn't
- * search" for a failed or stopped search), the person's status, the person on the route to use
- * first, that route's type ("General inbox"), so an inbox never reads as the person's own email,
- * and its email. Then the result card's three groups, one route per line in a cell: Leads (not
+ * The last eleven columns are what Find contacts found for the row, and stay empty for a
+ * row that wasn't searched: how far the search got ("Partially completed"), the result in the
+ * screen's words ("Next best option", or "Couldn't search" for a failed or stopped search), the
+ * person's status, the person on the route to use first, that route's type ("General inbox"), so an
+ * inbox never reads as the person's own email, its email, whether the route is verified, and the
+ * page it was found on. Then the result card's three groups, one route per line in a cell: Leads (not
  * verified), Next Best Option (the route to use first, empty when the person's own email was
  * accepted: they are in Found contact and Found email) and Other Ways In. The Contacts sheet (`contacts-rows.ts`) has every route and lead.
  *
@@ -53,11 +68,14 @@ export const SHORTLIST_COLUMNS = [
   { key: "reasons", header: "Reasons", kind: "text" },
   { key: "missing", header: "Missing", kind: "text" },
   { key: "override", header: "Override", kind: "text" },
+  { key: "searchStatus", header: "Search status", kind: "text" },
   { key: "contactResult", header: "Find contacts result", kind: "text" },
   { key: "contactStatus", header: "Contact status", kind: "text" },
   { key: "foundContact", header: "Found contact", kind: "text" },
   { key: "foundRouteType", header: "Found route type", kind: "text" },
   { key: "foundEmail", header: "Found email", kind: "text" },
+  { key: "foundVerification", header: "Verification", kind: "text" },
+  { key: "foundSource", header: "Source URL", kind: "text" },
   { key: "leads", header: "Leads", kind: "text" },
   { key: "nextBestOption", header: "Next Best Option", kind: "text" },
   { key: "otherWaysIn", header: "Other Ways In", kind: "text" },
@@ -92,7 +110,18 @@ function executiveText({ name, title }: Executive): string | null {
   return name === null ? `(${title})` : `${name} (${title})`;
 }
 
-type FoundKey = "contactResult" | "contactStatus" | "foundContact" | "foundRouteType" | "foundEmail" | "leads" | "nextBestOption" | "otherWaysIn";
+type FoundKey =
+  | "searchStatus"
+  | "contactResult"
+  | "contactStatus"
+  | "foundContact"
+  | "foundRouteType"
+  | "foundEmail"
+  | "foundVerification"
+  | "foundSource"
+  | "leads"
+  | "nextBestOption"
+  | "otherWaysIn";
 type FoundCells = Pick<Record<ShortlistColumnKey, CellValue>, FoundKey>;
 
 /** Labels that need no mention: the route is as published as it looks. Any other is shown after it. */
@@ -117,11 +146,14 @@ function foundCells({ result }: SearchedBusiness): FoundCells {
   const lines = (ids: readonly string[]) =>
     joined(ids.flatMap((id) => result.routes.filter((route) => route.routeId === id).map(routeLine)), ROUTE_SEPARATOR);
   return {
+    searchStatus: SEARCH_STATE_WORDS[resultSearchState(result)],
     contactResult: resultStatusText(result),
     contactStatus: RESULT_WORDS.targetStatus(result.targetStatus),
     foundContact: primary ? executiveText({ name: primary.recipientName, title: primary.recipientRole }) : null,
     foundRouteType: primary ? RESULT_WORDS.routeType(primary.routeType) : null,
     foundEmail: primary && ROUTE_VALUE_KINDS[primary.routeType] === "email" ? primary.value : null,
+    foundVerification: primary ? VERIFICATION_WORDS[routeVerification(primary, result)] : null,
+    foundSource: primary ? (routeSource(primary, result)?.url ?? null) : null,
     leads: lines(result.leadIds),
     // The person's own accepted email is the contact found, not a next best option.
     nextBestOption: primary && resultKind(result) !== "found" ? routeLine(primary) : null,
@@ -130,18 +162,25 @@ function foundCells({ result }: SearchedBusiness): FoundCells {
 }
 
 const NOT_SEARCHED: FoundCells = Object.freeze({
+  searchStatus: null,
   contactResult: null,
   contactStatus: null,
   foundContact: null,
   foundRouteType: null,
   foundEmail: null,
+  foundVerification: null,
+  foundSource: null,
   leads: null,
   nextBestOption: null,
   otherWaysIn: null,
 });
 
-/** A business Find contacts couldn't search (failed or stopped): only the result says so; the Contacts sheet has why. */
-const COULD_NOT_SEARCH: FoundCells = Object.freeze({ ...NOT_SEARCHED, contactResult: DISCOVERY_TEXT.status.failed });
+/** A business Find contacts couldn't search (failed or stopped): only the status and the result say so; the Contacts sheet has why. */
+const COULD_NOT_SEARCH: FoundCells = Object.freeze({
+  ...NOT_SEARCHED,
+  searchStatus: SEARCH_STATE_WORDS.failed,
+  contactResult: DISCOVERY_TEXT.status.failed,
+});
 
 function rowCells(
   row: ShortlistRow,

@@ -12,6 +12,8 @@ import type { SearchBrief } from "../criteria/schema";
 import type { FailedBusiness, ResultEnvelope, SearchedBusiness } from "../discovery";
 import { confirmedFromAi, INITIAL_BRIEF_ORIGIN, savedInSummary, type BriefOrigin } from "../ui/brief-origin";
 import type { ExportBriefOrigin } from "./criteria-rows";
+import { shortlistFileName } from "./file-name";
+import type { ExportScope } from "./scope";
 import {
   assertNoFormulas,
   buildWorkbook,
@@ -81,6 +83,7 @@ async function exportFile(
   introDrafts: Drafts = {},
   searched: Searched = {},
   failed: Record<string, FailedBusiness> = {},
+  scope?: ExportScope,
 ) {
   const bytes = await buildWorkbook(result.rankResult, result.mapping, {
     counts: result.counts,
@@ -90,6 +93,7 @@ async function exportFile(
     introDrafts,
     searched,
     failed,
+    scope,
   });
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(bytes);
@@ -349,6 +353,7 @@ describe("export with Find contacts results (TR-67)", () => {
       "Role",
       "Scope",
       "Evidence label",
+      "Verification",
       "Source URL",
       "Source title",
       "Source date",
@@ -367,28 +372,31 @@ describe("export with Find contacts results (TR-67)", () => {
       [1, "Route", "dana@saguaro-metal.example"],
       [1, "Route", "info@saguaro-metal.example"],
     ]);
-    for (const column of [1, 17, 18]) expect(typeof sheet.getCell(2, column).value).toBe("number");
-    for (const column of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]) expect(sheet.getCell(2, column).numFmt).toBe("@");
+    for (const column of [1, 18, 19]) expect(typeof sheet.getCell(2, column).value).toBe("number");
+    for (const column of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]) expect(sheet.getCell(2, column).numFmt).toBe("@");
     // The inbox has no person: a truly empty cell.
     expect(sheet.getCell(3, 7).value).toBeNull();
-    expect(sheet.getCell(2, 16).alignment?.wrapText).toBe(true);
+    expect(sheet.getCell(2, 17).alignment?.wrapText).toBe(true);
   });
 
   const EMPTY = {
+    "Search status": null,
     "Find contacts result": null,
     "Contact status": null,
     "Found contact": null,
     "Found route type": null,
     "Found email": null,
+    Verification: null,
+    "Source URL": null,
     Leads: null,
     "Next Best Option": null,
     "Other Ways In": null,
   };
 
-  it("no business searched: no Contacts sheet, and the eight Shortlist columns are there but empty", async () => {
+  it("no business searched: no Contacts sheet, and the eleven Shortlist columns are there but empty", async () => {
     const { workbook } = await exportFile(result, FORM);
     expect(sheetNames(workbook)).toEqual([SHORTLIST_SHEET_NAME, CRITERIA_SHEET_NAME]);
-    const headers = (workbook.getWorksheet(SHORTLIST_SHEET_NAME)!.getRow(1).values as unknown[]).slice(-8);
+    const headers = (workbook.getWorksheet(SHORTLIST_SHEET_NAME)!.getRow(1).values as unknown[]).slice(-11);
     expect(headers).toEqual(Object.keys(EMPTY));
     expect(shortlistRow(workbook, "SYN-0006")).toMatchObject(EMPTY);
   });
@@ -472,10 +480,10 @@ describe("export with Find contacts results (TR-67)", () => {
   it("a business that couldn't be searched says so in the Shortlist, and has a row with why on Contacts", async () => {
     const { workbook } = await exportFile(result, FORM, {}, {}, { "SYN-0006": { company: "Synthetic Company 0006", reason: "You stopped the run." } });
     expect(sheetNames(workbook)).toEqual([SHORTLIST_SHEET_NAME, CRITERIA_SHEET_NAME, CONTACTS_SHEET_NAME]);
-    expect(shortlistRow(workbook, "SYN-0006")).toMatchObject({ ...EMPTY, "Find contacts result": "Couldn't search" });
+    expect(shortlistRow(workbook, "SYN-0006")).toMatchObject({ ...EMPTY, "Search status": "Failed", "Find contacts result": "Couldn't search" });
     const sheet = workbook.getWorksheet(CONTACTS_SHEET_NAME)!;
     expect(sheet.rowCount).toBe(2);
-    expect([1, 2, 3, 4, 16, 17].map((column) => sheet.getCell(2, column).value)).toEqual([
+    expect([1, 2, 3, 4, 17, 18].map((column) => sheet.getCell(2, column).value)).toEqual([
       1,
       "SYN-0006",
       "Synthetic Company 0006",
@@ -493,12 +501,16 @@ describe("export with Find contacts results (TR-67)", () => {
     expect(shortlistRow(workbook, "SYN-0006")).toMatchObject({
       "Find contacts result": "Contact found",
       "Contact status": "Accepted",
+      "Search status": "Completed",
       "Found contact": "Dana Ruiz (Owner)",
       "Found email": "dana@saguaro-metal.example",
+      Verification: "Verified",
+      "Source URL": "https://saguaro-metal.example/contact",
     });
     expect(shortlistRow(workbook, "SYN-0001")).toMatchObject({
       "Find contacts result": "Web search didn't answer",
       "Contact status": "Not every step got an answer",
+      "Search status": "Partially completed",
       "Found contact": null,
       "Found email": null,
     });
@@ -518,8 +530,8 @@ describe("export with Find contacts results (TR-67)", () => {
     for (const [column, text] of [
       [3, "=1+1"],
       [8, "+SUM(1,1)"],
-      [12, '=HYPERLINK("http://example.invalid","click")'],
-      [16, "@cmd /c calc"],
+      [13, '=HYPERLINK("http://example.invalid","click")'],
+      [17, "@cmd /c calc"],
     ] as const) {
       const cell = sheet.getCell(2, column);
       expect(cell.value).toBe(text);
@@ -528,6 +540,60 @@ describe("export with Find contacts results (TR-67)", () => {
     }
     expect(() => assertNoFormulas(workbook)).not.toThrow();
     await expectNoFormulaXml(bytes, 3);
+  });
+});
+
+describe("export of part of the shortlist", () => {
+  let result: Pipeline;
+  let found: ResultEnvelope;
+  beforeAll(async () => {
+    result = await runPipeline(toArrayBuffer(readFileSync(SAMPLE_PATH)), ROLE_CHANGE_BRIEF);
+    found = await worldResult("t01-official-email");
+  });
+  const column = (workbook: ExcelJS.Workbook, name: string, index: number) => {
+    const values: unknown[] = [];
+    workbook.getWorksheet(name)!.eachRow((row, n) => n > 1 && values.push(row.getCell(index).value));
+    return values;
+  };
+
+  it("selected: only those businesses on every sheet, with their own ranks, in rank order", async () => {
+    const drafts = writeDrafts(result, [
+      { recordId: "SYN-0001", aiText: "Kept." },
+      { recordId: "SYN-0006", aiText: "Left out." },
+    ]);
+    const other = result.rankResult.shortlist[3].record.normalized.recordId;
+    const business = { company: "Company", result: found };
+    const scope: ExportScope = { kind: "selected", recordIds: ["SYN-0001", other], filters: [] };
+    const failed = { [other]: { company: "Company", reason: "Stopped." }, "SYN-0002": { company: "Company", reason: "Stopped." } };
+    const { workbook } = await exportFile(result, FORM, drafts, { "SYN-0001": business, "SYN-0006": business }, failed, scope);
+
+    // SYN-0001 is rank 7 of the whole list, and stays 7.
+    expect(column(workbook, SHORTLIST_SHEET_NAME, 1)).toEqual([4, 7]);
+    expect(column(workbook, SHORTLIST_SHEET_NAME, 2)).toEqual([other, "SYN-0001"]);
+    expect(new Set(column(workbook, CONTACTS_SHEET_NAME, 2))).toEqual(new Set([other, "SYN-0001"]));
+    expect(column(workbook, INTRO_DRAFTS_SHEET_NAME, 2)).toEqual(["SYN-0001"]);
+
+    const total = result.rankResult.shortlist.length;
+    expect(detailsOf(workbook, "Businesses")).toEqual([`2 of the ${total} in your shortlist: the ones you selected`]);
+    expect(detailsOf(workbook, "Filters")).toEqual([]);
+    const lines = detailsOf(workbook, "");
+    expect(lines).toContain(`${total} in your shortlist`);
+    expect(lines).not.toContain(`${total} in your shortlist and export`);
+  });
+
+  it("filtered: the Criteria sheet names the filters; the whole list has no such section", async () => {
+    const scope: ExportScope = { kind: "filtered", recordIds: ["SYN-0006"], filters: ['Company contains "=1+1"', "Score is 90 or more"] };
+    const { workbook, bytes } = await exportFile(result, FORM, {}, {}, {}, scope);
+    expect(detailsOf(workbook, "Filters")).toEqual(['Company contains "=1+1"; Score is 90 or more']);
+    await expectNoFormulaXml(bytes, 2);
+    expect(detailsOf((await exportFile(result, FORM)).workbook, "Businesses")).toEqual([]);
+  });
+
+  it("the file's name says which part it is", () => {
+    const date = new Date(2026, 10, 16);
+    expect(shortlistFileName(date)).toBe("JCA_Shortlist_2026-11-16.xlsx");
+    expect(shortlistFileName(date, "selected")).toBe("JCA_Shortlist_2026-11-16_selected.xlsx");
+    expect(shortlistFileName(date, "filtered")).toBe("JCA_Shortlist_2026-11-16_filtered.xlsx");
   });
 });
 

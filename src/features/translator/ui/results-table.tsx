@@ -1,551 +1,365 @@
 "use client";
 
-import { useId, useState } from "react";
-import { Icon, type IconName } from "@/components/ui/icon";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
-import { INTRO_PANEL_TEXT, type PickedIntro } from "../ai";
-import { DISCOVERY_TEXT, type IntroContact, type RowDiscovery } from "../discovery";
-import type { ShortlistRow } from "../ranking";
-import { type ContactText, contactText, isLongContact } from "./contact-text";
+import type { RowDiscovery } from "../discovery";
 import { DiscoveryStatus } from "./discovery/discovery-status";
-import { ResultCard, type UseForIntro } from "./discovery/result-card";
-import { Reasons, type RowView, rowView, ScoreBar, Value } from "./row-view";
+import type { UseForIntro } from "./discovery/result-card";
+import { ColumnHeader, RIGHT_ALIGNED } from "./results/column-header";
+import { ContactCell, linkButton, Method } from "./results/contact-cell";
+import { type IntroControls, RowActions, type RowControls } from "./results/row-actions";
+import { employeesText, RowDetails } from "./results/row-details";
+import type { TableRow } from "./results/table-rows";
+import {
+  type ColumnKey,
+  columnLayout,
+  SELECT_WIDTH,
+  type TableRoom,
+  type TableView,
+  type TableViewAction,
+  visibleColumns,
+} from "./results/table-view";
+import { Reasons, ScoreBar, Unknown, Value } from "./row-view";
 
 // Every string the results table shows. Plain language, no em-dashes.
 const TEXT = {
   caption: "Your shortlist",
-  columns: {
-    select: DISCOVERY_TEXT.tickColumn,
-    rank: "Rank",
-    company: "Company",
-    contact: "Contact",
-    score: "Score",
-    why: "Why",
-    actions: "Actions",
-  },
+  selectRow: (name: string) => `Select ${name}`,
+  selectPage: "Select every business on this page",
+  score: "Score",
   /** "Rank 1" on a card. */
   rank: (rank: number) => `Rank ${rank}`,
-  omit: "Omit",
-  noContact: "No contact in your file",
-  noName: "Name unknown",
-  noTitle: "Title unknown",
-  showMore: "Show more",
-  showLess: "Show less",
-  aboutContact: (company: string) => `about the contact at ${company}`,
+  details: "Details",
+  hideDetails: "Hide details",
+  detailsOf: (company: string) => `for ${company}`,
+  sameCompany: (rank: number) => `Same company name as rank ${rank}`,
+  more: (count: number) => `+${count} more`,
 } as const;
 
-/** The Omit buttons' handlers and refs, from the Results step. */
-export type RowControls = {
-  /** Registers an Omit button, so the Results step can move focus to it. */
-  buttonRef: (view: ResultsView, action: "omit", recordId: string) => (element: HTMLButtonElement | null) => void;
-  onOmit: (view: ResultsView, row: ShortlistRow, index: number) => void;
+/** What the table gets from the shortlist section. */
+export type ResultsTableProps = {
+  /** The rows of the page on screen, filtered and sorted. */
+  rows: readonly TableRow[];
+  /** Where `rows` starts in the filtered list, so Omit reports the row's real place. */
+  firstIndex: number;
+  view: TableView;
+  dispatch: (action: TableViewAction) => void;
+  /** Cards on a phone, else the table with this much room (`useTableRoom()`). */
+  room: TableRoom | "cards";
+  /** Find contacts (TR-66), or null when it is off: then there is no Status column. */
+  discovery: {
+    /** `rowDiscovery()` for one row: its state, status and result. */
+    info: (row: TableRow) => RowDiscovery;
+    /** Try again or Search again on one row. Left out while a run is going. */
+    onRetry?: (row: TableRow) => void;
+  } | null;
+  controls: RowControls;
+  /** Draft intro (TR-49). Left out when the AI is off, so no button is shown. */
+  intro?: IntroControls;
 };
-
-/**
- * The Draft intro buttons' handler (TR-49), from the Results step. Given only when the AI is on,
- * so with the AI off no button is shown. `opener` is the button pressed, for focus to return to.
- */
-export type IntroControls = {
-  onDraft: (recordId: string, picked: Extract<PickedIntro, { ok: true }>, opener: HTMLButtonElement) => void;
-  /** "Use for intro draft" on a result card (TR-67): the intro panel for `row`, addressed to `contact`. */
-  onUseContact: (row: ShortlistRow, contact: IntroContact, opener: HTMLButtonElement) => void;
-  /**
-   * The session's AI limit is reached (TR-51): every Draft intro is disabled, described by the
-   * limit message the Results step shows once, with this id.
-   */
-  limitMessageId: string | null;
-};
-
-/**
- * Find contacts (TR-66), from the Results step. Given only when discovery is on, so with it off
- * there are no tick boxes and no statuses, and the table is exactly as before.
- */
-export type DiscoveryRowControls = {
-  /** `rowDiscovery()` for one row: its tick, whether it can be ticked, its status and result. */
-  view: (row: ShortlistRow) => RowDiscovery;
-  onToggle: (row: ShortlistRow) => void;
-  /** Try again or Search again (`RowDiscovery.retry`): ticks the row and opens the confirm box. */
-  onRetry: (row: ShortlistRow) => void;
-  /** A run is going or the confirm box is open: no tick box can change. */
-  locked: boolean;
-};
-
-/** The two renderings of the shortlist. Only one is visible at a time. */
-export type ResultsView = "table" | "cards";
 
 /** "Use for intro draft" on one row's result card (TR-67), when the AI is on. */
-function introForCard(intro: IntroControls | undefined, row: ShortlistRow): UseForIntro | undefined {
-  return intro && { onUse: (contact, opener) => intro.onUseContact(row, contact, opener), disabledBy: intro.limitMessageId };
+function introForCard(intro: IntroControls | undefined, row: TableRow): UseForIntro | undefined {
+  return intro && { onUse: (contact, opener) => intro.onUseContact(row.row, contact, opener), disabledBy: intro.limitMessageId };
 }
 
-/**
- * One row action (Omit, Draft intro). In the table it is a 44px icon button whose name is in
- * screen reader text and shows as a tooltip on hover and focus; on a card the words show beside the
- * icon, since a touch screen has no hover. `blockedBy` makes it `aria-disabled` (still focusable, so
- * the tooltip and the reason can be reached) and describes it by that element.
- */
-function RowAction({
-  icon,
-  label,
-  recordId,
-  onClick,
-  buttonRef,
-  blockedBy,
-  tooltip,
-  withText,
-}: {
-  icon: IconName;
-  label: string;
-  recordId: string;
-  onClick: (opener: HTMLButtonElement) => void;
-  buttonRef?: (element: HTMLButtonElement | null) => void;
-  blockedBy?: string;
-  /** The tooltip's text when it isn't `label` (the reason a button is blocked). */
-  tooltip?: string;
-  withText: boolean;
-}) {
+/** A tick box at least 44px square, so it is easy to hit. `mixed`: some of what it stands for is ticked. */
+function SelectBox({ label, checked, mixed = false, onChange, text }: { label: string; checked: boolean; mixed?: boolean; onChange: (on: boolean) => void; text?: string }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = mixed;
+  }, [mixed]);
   return (
-    <span className={cn("group/action relative", withText ? "flex" : "inline-flex")}>
-      <button
-        ref={buttonRef}
-        type="button"
-        onClick={(event) => {
-          if (!blockedBy) onClick(event.currentTarget);
-        }}
-        aria-disabled={blockedBy ? true : undefined}
-        aria-describedby={blockedBy}
-        className={cn(
-          "inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-lg border text-[15px] font-semibold transition-colors",
-          "aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
-          "border-sand bg-white text-ink hover:border-navy hover:bg-mist aria-disabled:hover:border-sand aria-disabled:hover:bg-white",
-          withText && "w-full px-3",
-        )}
-      >
-        <Icon name={icon} size={18} className="shrink-0" />
-        <span className={withText ? undefined : "sr-only"}>{label}</span>
-        <span className="sr-only"> {recordId}</span>
-      </button>
-      {!withText && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute right-0 bottom-full z-10 mb-2 w-max max-w-56 rounded-md bg-ink px-2 py-1 text-[13px] leading-snug font-semibold text-white opacity-0 shadow-sm transition-opacity group-focus-within/action:opacity-100 group-hover/action:opacity-100 motion-reduce:transition-none"
-        >
-          {tooltip ?? label}
-        </span>
-      )}
-    </span>
-  );
-}
-
-/**
- * Omit and, with the AI on, Draft intro, for one row in the table or on a card.
- * Draft intro is blocked when the row has no company name (the reason, screen reader text in the
- * table and visible on a card) or the session's AI limit is reached (the Results step's message).
- */
-function RowActions({
-  view,
-  row,
-  index,
-  rendering,
-  controls,
-  intro,
-}: {
-  view: RowView;
-  row: ShortlistRow;
-  /** The row's place in the whole shortlist, not in the page, for where focus goes next. */
-  index: number;
-  rendering: ResultsView;
-  controls: RowControls;
-  intro?: IntroControls;
-}) {
-  const reasonId = useId();
-  const withText = rendering === "cards";
-  const picked = view.intro;
-  return (
-    <>
-      <div className={withText ? cn("grid gap-2", intro ? "grid-cols-2" : "grid-cols-1") : "flex flex-wrap justify-end gap-2"}>
-        <RowAction
-          icon="close"
-          label={TEXT.omit}
-          recordId={view.id}
-          buttonRef={controls.buttonRef(rendering, "omit", view.id)}
-          onClick={() => controls.onOmit(rendering, row, index)}
-          withText={withText}
-        />
-        {intro && (
-          <RowAction
-            icon="mail"
-            label={INTRO_PANEL_TEXT.draftIntro}
-            recordId={view.id}
-            blockedBy={!picked.ok ? reasonId : (intro.limitMessageId ?? undefined)}
-            tooltip={!picked.ok ? INTRO_PANEL_TEXT.noCompany : undefined}
-            onClick={(opener) => {
-              if (picked.ok) intro.onDraft(view.id, picked, opener);
-            }}
-            withText={withText}
-          />
-        )}
-      </div>
-      {intro && !picked.ok && (
-        <p id={reasonId} className={withText ? "text-sm text-muted" : "sr-only"}>
-          {INTRO_PANEL_TEXT.noCompany}
-        </p>
-      )}
-    </>
-  );
-}
-
-/**
- * A row's Find contacts tick box (TR-66), named for its company ("Select Saguaro Metal Works for
- * Find contacts"). A row with no company can't be ticked: disabled, with the reason. The label is
- * at least 44 px square, so it is easy to hit. `withText` adds visible words (the phone cards).
- */
-function TickBox({
-  view,
-  row,
-  info,
-  discovery,
-  withText = false,
-}: {
-  view: RowView;
-  row: ShortlistRow;
-  info: RowDiscovery;
-  discovery: DiscoveryRowControls;
-  withText?: boolean;
-}) {
-  const reasonId = useId();
-  return (
-    <label
-      className={cn(
-        "inline-flex min-h-11 cursor-pointer items-center gap-2 has-disabled:cursor-not-allowed",
-        withText ? "text-[15px] font-semibold text-ink has-disabled:text-muted" : "min-w-11 justify-center",
-      )}
-    >
-      <input
-        type="checkbox"
-        checked={info.ticked}
-        disabled={!info.canTick || discovery.locked}
-        onChange={() => discovery.onToggle(row)}
-        aria-label={DISCOVERY_TEXT.tickLabel(view.company ?? view.id)}
-        aria-describedby={info.canTick ? undefined : reasonId}
-        className="size-5 shrink-0 cursor-pointer accent-navy disabled:cursor-not-allowed"
-      />
-      {withText && <span aria-hidden="true">{DISCOVERY_TEXT.tickColumn}</span>}
-      {!info.canTick && (
-        <span id={reasonId} className="sr-only">
-          {DISCOVERY_TEXT.noCompany}
-        </span>
-      )}
+    <label className={cn("inline-flex min-h-11 cursor-pointer items-center gap-2", text ? "text-[15px] font-semibold text-ink" : "w-full justify-center")}>
+      <input ref={ref} type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} aria-label={label} className="size-[18px] shrink-0 cursor-pointer accent-navy" />
+      {text && <span aria-hidden="true">{text}</span>}
     </label>
   );
 }
 
-/**
- * Try again (a failed row) or Search again (an incomplete or unsearched result), beside the status:
- * ticks the row and opens the confirm box, so the user sees what is sent and what it costs first.
- * Not shown while a run is going or the confirm box is open.
- */
-function RetryButton({ label, company, onRetry }: { label: string; company: string; onRetry: () => void }) {
+/** Selects every row on the page, or none: in the table's heading and above the phone cards. */
+function SelectPage({ rows, selected, dispatch, text }: { rows: readonly TableRow[]; selected: ReadonlySet<string>; dispatch: ResultsTableProps["dispatch"]; text?: string }) {
+  const count = rows.filter((row) => selected.has(row.id)).length;
+  const all = rows.length > 0 && count === rows.length;
   return (
-    <button type="button" onClick={onRetry} className={resultToggle}>
-      <Icon name="search" size={15} className="shrink-0" />
-      {label}
-      <span className="sr-only"> {company}</span>
+    <SelectBox
+      label={TEXT.selectPage}
+      checked={all}
+      mixed={count > 0 && !all}
+      onChange={() => dispatch({ type: "select", ids: rows.map((row) => row.id), on: !all })}
+      text={text}
+    />
+  );
+}
+
+function DetailsButton({ row, open, controls, onToggle }: { row: TableRow; open: boolean; controls: string; onToggle: () => void }) {
+  return (
+    <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={controls} className={linkButton}>
+      {open ? TEXT.hideDetails : TEXT.details}
+      <span className="sr-only"> {TEXT.detailsOf(row.company ?? row.id)}</span>
+      <Icon name="chevronDown" size={15} className={cn("shrink-0 transition-transform motion-reduce:transition-none", open && "rotate-180")} />
     </button>
   );
 }
 
-/** A link-like button beside a row's status that shows or hides its result card. */
-const resultToggle =
-  "inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg px-2 -ml-2 text-[15px] font-semibold text-navy underline-offset-2 transition-colors hover:bg-mist hover:underline max-md:min-h-11";
-
-/**
- * A row's contact: the name, then the role and anything else the file says (`contactText()`). Long
- * text is cut to one line so rows stay even, with Show more to read it all.
- */
-function Contact({ view }: { view: RowView }) {
-  const [open, setOpen] = useState(false);
-  const text: ContactText = contactText(view.name, view.title);
-  const long = isLongContact(text);
-  const line = cn("text-[15px] leading-6 wrap-anywhere", long && !open ? "line-clamp-1" : "block");
-  if (text.name === null && text.detail === null) return <span className="block text-[15px] leading-6 text-subtle italic">{TEXT.noContact}</span>;
+function SameCompany({ rank }: { rank: number | null }) {
+  if (rank === null) return null;
   return (
-    <span className="block min-w-0">
-      <span className={cn(line, text.name === null ? "text-subtle italic" : "font-semibold text-ink")}>{text.name ?? TEXT.noName}</span>
-      <span className={cn(line, text.detail === null ? "text-subtle italic" : "text-muted")}>{text.detail ?? TEXT.noTitle}</span>
-      {long && (
-        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cn(resultToggle, "text-sm md:min-h-7")}>
-          {open ? TEXT.showLess : TEXT.showMore}
-          <span className="sr-only"> {TEXT.aboutContact(view.company ?? view.id)}</span>
-        </button>
-      )}
+    <span className="mt-1 inline-flex items-start gap-1 text-[13px] leading-snug font-semibold text-peach-text">
+      <Icon name="copy" size={12} strokeWidth={2.5} className="mt-0.5 shrink-0" />
+      {TEXT.sameCompany(rank)}
     </span>
   );
 }
 
 /**
- * The table's columns, in order, with their widths for the fixed table layout (TR-36). The fixed
- * layout makes the table keep to its box: one long value wraps instead of widening it. Company
- * holds the location too, and Contact the name, the role and the Find contacts status. Below 1440px
- * there is no Contact column: the contact is in the Company cell. Why has no width, so it gets the
- * rest. Actions holds two 44px icon buttons, side by side from
- * 1280px and stacked below that, which leaves Why the room.
+ * The shortlist (TR-22) as a table from `md` up and stacked cards below it, both from the same
+ * `TableRow`s, so they show the same data. Which rows, in what order and which columns come from
+ * `table-view.ts`; nothing here filters or sorts.
  *
- * The table's `min-w` keeps Why at least 160px wide without Contact. The box is wider than that from
- * 768px up, so the table fits without sideways scrolling.
+ * - A tick box selects a row for the bulk actions; the heading's selects the page.
+ * - Details opens everything known about the business under its row (`RowDetails`).
+ * - Each row has Omit and, with the AI on (`intro` given), Draft intro (TR-49).
+ * - Reasons are shown exactly as ranking wrote them. Spreadsheet values are plain text, never links.
  */
-/** Only from 1440px up: below that a Contact column would leave Why so narrow that every reason wraps. */
-const WIDE_ONLY = "max-[90rem]:hidden";
-/** Only below 1440px: the contact inside the Company cell. */
-const NARROW_ONLY = "min-[90rem]:hidden";
-
-const TABLE_COLUMNS = [
-  { key: "rank", width: "w-16" },
-  { key: "company", width: "w-52 xl:w-64 min-[90rem]:w-56 2xl:w-64 3xl:w-80" },
-  { key: "contact", width: "w-56 2xl:w-72 3xl:w-80" },
-  { key: "score", width: "w-20" },
-  { key: "why", width: "" },
-  { key: "actions", width: "w-17 xl:w-31" },
-] as const satisfies readonly { key: keyof typeof TEXT.columns; width: string }[];
-
-/** With Find contacts on (TR-66): the tick box column first, 48px. */
-const COLUMNS_WITH_TICKS = [{ key: "select", width: "w-12" }, ...TABLE_COLUMNS] as const;
-
-/** Numbers (Rank, Score) are right-aligned, and so are the row buttons; text is left-aligned. */
-const RIGHT_ALIGNED: ReadonlySet<string> = new Set(["rank", "score", "actions"]);
-
-const th = "px-3 py-2.5 text-[13px] font-bold tracking-[0.08em] text-muted uppercase";
-const td = "px-3 py-3 align-top";
-
-/**
- * The shortlist (TR-22): a table from `md` up and stacked cards below it, both built from the
- * same `rowView()`, so they always show the same data. Both are rendered; CSS hides one, and a
- * hidden one (`display: none`) is left out of the accessibility tree.
- *
- * Each row has Omit. With the AI on (`intro` given), each row also has Draft
- * intro (TR-49): in the table's Actions column and on each card. Contact, Missing and the row's
- * place in the file are in the Excel export only (the Details button was removed on 2026-12-22). Values are plain text: no `mailto:` or web links, so nothing from
- * the spreadsheet becomes a link. Reasons are shown exactly as ranking wrote them.
- */
-export function ResultsTable({
-  rows,
-  firstIndex = 0,
-  controls,
-  intro,
-  discovery,
-}: {
-  /** The rows to show: one page of the shortlist. */
-  rows: readonly ShortlistRow[];
-  /** Where `rows` starts in the whole shortlist, so Omit reports the row's real place. */
-  firstIndex?: number;
-  controls: RowControls;
-  /** Draft intro (TR-49). Left out when the AI is off, so no button is shown. */
-  intro?: IntroControls;
-  /** Find contacts (TR-66). Left out when discovery is off, so the table is as before. */
-  discovery?: DiscoveryRowControls;
-}) {
-  const views = rows.map((row) => rowView(row));
-  const found = discovery ? rows.map((row) => discovery.view(row)) : null;
-  const columns = discovery ? COLUMNS_WITH_TICKS : TABLE_COLUMNS;
-  const idPrefix = useId();
-  // Record IDs of the table rows whose result card is open (TR-66).
-  const [openResults, setOpenResults] = useState<ReadonlySet<string>>(() => new Set());
-  const captionId = `${idPrefix}-caption`;
-
-  function flip(set: typeof setOpenResults, id: string) {
-    set((current) => {
+export function ResultsTable(props: ResultsTableProps) {
+  const { room } = props;
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (id: string) =>
+    setOpen((current) => {
       const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (!next.delete(id)) next.add(id);
       return next;
     });
-  }
+  return room === "cards" ? <Cards {...props} open={open} toggle={toggle} /> : <Table {...props} room={room} open={open} toggle={toggle} />;
+}
+
+type OpenRows = { open: ReadonlySet<string>; toggle: (id: string) => void };
+
+const cell = "border-b border-sand px-3 py-3 align-top";
+
+function Table({ rows, firstIndex, view, dispatch, room, discovery, controls, intro, open, toggle }: ResultsTableProps & OpenRows & { room: TableRoom }) {
+  const idPrefix = useId();
+  const captionId = `${idPrefix}-caption`;
+  const columns = visibleColumns(view.columns, discovery !== null);
+  const { widths, min } = columnLayout(view.columns, columns, room);
+  const cols = useRef(new Map<ColumnKey, HTMLTableColElement>());
+  const scroller = useRef<HTMLDivElement>(null);
+
+  // Another page, sort or filter starts at the top of the box.
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: 0 });
+  }, [view.page, view.sort, view.filters, view.size]);
+
+  const content: Record<ColumnKey, (row: TableRow, index: number, info: RowDiscovery | null) => ReactNode> = {
+    rank: (row) => <span className="font-semibold text-muted tabular-nums">{row.rank}</span>,
+    company: (row) => (
+      <>
+        <span className="block font-semibold text-ink">
+          <Value value={row.company} />
+        </span>
+        <span className="block text-[15px] text-muted">
+          <Value value={row.location} />
+        </span>
+        <SameCompany rank={row.sameCompanyAsRank} />
+        <span className="mt-1 block">
+          <DetailsButton row={row} open={open.has(row.id)} controls={`${idPrefix}-${row.id}`} onToggle={() => toggle(row.id)} />
+        </span>
+      </>
+    ),
+    contact: (row) => <ContactCell row={row} onMore={() => !open.has(row.id) && toggle(row.id)} />,
+    status: (row, _, info) =>
+      info && <DiscoveryStatus info={info} company={row.company ?? row.id} onRetry={discovery?.onRetry && (() => discovery.onRetry?.(row))} />,
+    score: (row) => (
+      <span className="font-semibold text-ink tabular-nums">
+        {row.score}
+        <ScoreBar score={row.score} className="mt-1" />
+      </span>
+    ),
+    why: (row) => (
+      <div className={cn("text-ink", room !== "wide" ? "text-sm leading-5" : "text-[15px] leading-6")}>
+        <Reasons reasons={row.row.reasons} />
+      </div>
+    ),
+    email: (row) => <MethodsOf row={row} kind="email" />,
+    phone: (row) => <MethodsOf row={row} kind="phone" />,
+    website: (row) => <Fact text={row.row.record.normalized.website} />,
+    industry: (row) => <Fact text={row.row.record.normalized.industry} />,
+    employees: (row) => <span className="text-[15px] text-ink">{employeesText(row) ?? <Unknown />}</span>,
+    methods: (row) => <span className="text-[15px] text-ink tabular-nums">{row.methods.length}</span>,
+    actions: (row, index) => <RowActions row={row} index={firstIndex + index} rendering="table" controls={controls} intro={intro} />,
+  };
 
   return (
-    <>
-      {/*
-        Desktop: a table that fits its box (see TABLE_COLUMNS) and otherwise scrolls inside it, so it
-        never widens the page.
-        `relative` keeps the buttons' screen reader text (absolutely positioned) inside the box,
-        so it can't widen the page.
-      */}
-      <div
-        role="region"
-        aria-labelledby={captionId}
-        tabIndex={0}
-        className="relative hidden overflow-x-auto rounded-2xl border border-sand bg-white shadow-soft [contain:inline-size] md:block"
-      >
-        <table className={cn("w-full table-fixed text-left text-base", discovery ? "min-w-170" : "min-w-160")}>
-          <caption id={captionId} className="sr-only">
-            {TEXT.caption}
-          </caption>
-          <colgroup>
-            {columns.map((column) => (
-              <col key={column.key} className={cn(column.width, column.key === "contact" && WIDE_ONLY)} />
+    // Scrolls inside its box both ways, so the heading stays on top and the company on the left and
+    // the page never scrolls sideways. A container, so the details under a row are as wide as the box.
+    <div
+      ref={scroller}
+      role="region"
+      aria-labelledby={captionId}
+      tabIndex={0}
+      style={{ scrollPaddingLeft: widths[columns.indexOf("company")] ?? undefined }}
+      className="@container relative max-h-[max(26rem,82dvh)] scroll-pt-12 overflow-auto rounded-2xl border border-sand bg-white shadow-soft"
+    >
+      <table style={{ minWidth: min }} className="w-full table-fixed border-separate border-spacing-0 text-left text-base">
+        <caption id={captionId} className="sr-only">
+          {TEXT.caption}
+        </caption>
+        <colgroup>
+          <col style={{ width: SELECT_WIDTH }} />
+          {columns.map((key, i) => (
+            <col
+              key={key}
+              ref={(element) => {
+                if (element) cols.current.set(key, element);
+                else cols.current.delete(key);
+              }}
+              style={{ width: widths[i] ?? undefined }}
+            />
+          ))}
+        </colgroup>
+        <thead>
+          <tr>
+            <th scope="col" className="sticky top-0 z-20 border-b border-sand bg-ivory p-0">
+              <SelectPage rows={rows} selected={view.selected} dispatch={dispatch} />
+            </th>
+            {columns.map((key) => (
+              <ColumnHeader
+                key={key}
+                column={key}
+                sort={view.sort}
+                hideLabel={key === "actions" && room !== "wide"}
+                className={cn("sticky top-0", key === "company" ? "left-0 z-30" : "z-20")}
+                onSort={(sortKey) => dispatch({ type: "sort-by", key: sortKey })}
+                onDrag={(column, width) => {
+                  const element = cols.current.get(column);
+                  if (element) element.style.width = `${width}px`;
+                }}
+                onResize={(column, width) => dispatch({ type: "resize-column", key: column, width })}
+              />
             ))}
-          </colgroup>
-          <thead className="border-b border-sand bg-ivory">
-            <tr>
-              {columns.map((column) => (
-                <th
-                  key={column.key}
-                  scope="col"
-                  className={cn(th, column.key === "contact" && WIDE_ONLY, RIGHT_ALIGNED.has(column.key) && "text-right")}
-                >
-                  {column.key === "select" ? <span className="sr-only">{TEXT.columns.select}</span> : (
-                    // Too narrow for its heading while the buttons are stacked: screen readers still hear it.
-                    <span className={column.key === "actions" ? "max-xl:sr-only" : undefined}>{TEXT.columns[column.key]}</span>
-                  )}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          {views.map((view, index) => {
-            const row = rows[index];
-            const resultId = `${idPrefix}-result-${index}`;
-            const info = found?.[index];
-            const resultOpen = openResults.has(view.id);
-            const contact = (
-              <>
-                <Contact view={view} />
-                {info?.status && (
-                  <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                    <DiscoveryStatus status={info.status} />
-                    {info.retry && discovery && !discovery.locked && (
-                      <RetryButton label={info.retry} company={view.company ?? view.id} onRetry={() => discovery.onRetry(row)} />
-                    )}
-                    {info.result && (
-                      <button
-                        type="button"
-                        onClick={() => flip(setOpenResults, view.id)}
-                        aria-expanded={resultOpen}
-                        aria-controls={resultId}
-                        className={resultToggle}
-                      >
-                        {resultOpen ? DISCOVERY_TEXT.hideResult : DISCOVERY_TEXT.viewResult}
-                        <span className="sr-only"> {view.company ?? view.id}</span>
-                        <Icon
-                          name="chevronDown"
-                          size={16}
-                          className={cn("shrink-0 transition-transform motion-reduce:transition-none", resultOpen && "rotate-180")}
-                        />
-                      </button>
-                    )}
-                  </span>
-                )}
-              </>
-            );
-            return (
-              // One tbody per record, so a row and its result stay together.
-              <tbody key={view.id} className="border-b border-sand last:border-b-0">
-                {/* A row ticked for Find contacts is highlighted, so the selection is easy to see. */}
-                <tr className={cn("transition-colors", info?.ticked ? "bg-mist" : "hover:bg-mist/50")}>
-                  {discovery && info && (
-                    <td className="pt-0.5 pl-1 align-top">
-                      <TickBox view={view} row={row} info={info} discovery={discovery} />
-                    </td>
-                  )}
-                  <td className={`${td} text-right text-base font-semibold text-muted tabular-nums`}>{view.rank}</td>
-                  <th scope="row" className={`${td} font-normal wrap-anywhere`}>
-                    <span className="block font-semibold text-ink">
-                      <Value value={view.company} />
-                    </span>
-                    <span className="block text-[15px] text-muted">
-                      <Value value={view.location} />
-                    </span>
-                    {/* Below 1440px there is no Contact column, so the contact is here. */}
-                    <span className={cn("mt-2 block", NARROW_ONLY)}>{contact}</span>
-                  </th>
-                  <td className={cn(td, WIDE_ONLY)}>{contact}</td>
-                  <td className={`${td} text-right font-semibold text-ink tabular-nums`}>
-                    {view.score}
-                    <ScoreBar score={view.score} className="mt-1" />
-                  </td>
-                  <td className={`${td} text-sm leading-6 text-ink xl:text-[15px]`}>
-                    <Reasons reasons={view.reasons} />
-                  </td>
-                  <td className="px-3 py-2 align-top">
-                    <RowActions view={view} row={row} index={firstIndex + index} rendering="table" controls={controls} intro={intro} />
-                  </td>
-                </tr>
-                {info?.result && (
-                  <tr id={resultId} hidden={!resultOpen} className="bg-ivory">
-                    <td colSpan={columns.length} className="px-3 py-3">
-                      <div className="sticky left-3">
-                        <ResultCard company={view.company ?? view.id} view={info.result} intro={introForCard(intro, row)} />
-                      </div>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            );
-          })}
-        </table>
-      </div>
-
-      {/* Phone: the same rows as stacked cards. */}
-      <ol aria-label={TEXT.caption} className="flex flex-col gap-3 md:hidden">
-        {views.map((view, index) => {
-          const info = found?.[index];
+          </tr>
+        </thead>
+        {rows.map((row, index) => {
+          const info = discovery?.info(row) ?? null;
+          const isOpen = open.has(row.id);
+          const selected = view.selected.has(row.id);
           return (
-            <li
-              key={view.id}
-              className={cn(
-                "flex min-w-0 flex-col gap-3 rounded-2xl border bg-white p-4 shadow-soft",
-                found?.[index]?.ticked ? "border-navy ring-1 ring-navy" : "border-sand",
-              )}
-            >
-              {discovery && info && (
-                <div className="-my-2 border-b border-sand pb-1">
-                  <TickBox view={view} row={rows[index]} info={info} discovery={discovery} withText />
-                </div>
-              )}
+            // One tbody per record, so a row and its details stay together.
+            <tbody key={row.id} className="[&:last-child>tr:not([hidden]):last-child>td]:border-b-0">
+              <tr className={cn("transition-colors", selected ? "bg-mist" : "bg-white hover:bg-ivory")}>
+                <td className="border-b border-sand p-0 align-top">
+                  <SelectBox label={TEXT.selectRow(row.company ?? row.id)} checked={selected} onChange={(on) => dispatch({ type: "select", ids: [row.id], on })} />
+                </td>
+                {columns.map((key) =>
+                  key === "company" ? (
+                    // Solid, so what scrolls under it doesn't show through.
+                    <th key={key} scope="row" className={cn(cell, "sticky left-0 z-10 bg-inherit font-normal wrap-anywhere")}>
+                      {content[key](row, index, info)}
+                    </th>
+                  ) : (
+                    <td key={key} className={cn(cell, "min-w-0", RIGHT_ALIGNED.has(key) && "text-right", key === "actions" && "py-2!")}>
+                      {content[key](row, index, info)}
+                    </td>
+                  ),
+                )}
+              </tr>
+              <tr id={`${idPrefix}-${row.id}`} hidden={!isOpen} className="bg-ivory">
+                <td colSpan={columns.length + 1} className="border-b border-sand p-0">
+                  {isOpen && (
+                    <div className="sticky left-0 w-[100cqi] p-3">
+                      <RowDetails row={row} info={info} intro={introForCard(intro, row)} />
+                    </div>
+                  )}
+                </td>
+              </tr>
+            </tbody>
+          );
+        })}
+      </table>
+    </div>
+  );
+}
+
+/** The optional Email and Phone columns: the best one, and how many more. */
+function MethodsOf({ row, kind }: { row: TableRow; kind: "email" | "phone" }) {
+  const methods = row.methods.filter((method) => method.kind === kind);
+  if (methods.length === 0) return <Unknown />;
+  return (
+    <>
+      <Method method={methods[0]} />
+      {methods.length > 1 && <span className="text-sm text-muted">{TEXT.more(methods.length - 1)}</span>}
+    </>
+  );
+}
+
+function Fact({ text }: { text: { known: true; value: string } | { known: false } }) {
+  return (
+    <span className="text-[15px] wrap-anywhere text-ink">
+      <Value value={text.known ? text.value : null} />
+    </span>
+  );
+}
+
+/** Phone: the same rows as stacked cards. */
+function Cards({ rows, firstIndex, view, dispatch, discovery, controls, intro, open, toggle }: ResultsTableProps & OpenRows) {
+  const idPrefix = useId();
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="px-1">
+        <SelectPage rows={rows} selected={view.selected} dispatch={dispatch} text={TEXT.selectPage} />
+      </div>
+      <ol aria-label={TEXT.caption} className="flex flex-col gap-3">
+        {rows.map((row, index) => {
+          const info = discovery?.info(row) ?? null;
+          const isOpen = open.has(row.id);
+          const selected = view.selected.has(row.id);
+          const detailsId = `${idPrefix}-${row.id}`;
+          return (
+            <li key={row.id} className={cn("flex min-w-0 flex-col gap-3 rounded-2xl border bg-white p-4 shadow-soft", selected ? "border-navy ring-1 ring-navy" : "border-sand")}>
               <div className="flex items-start justify-between gap-3">
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
-                    <span>{TEXT.rank(view.rank)}</span>
-                  </div>
+                <div className="flex min-w-0 flex-col items-start gap-0.5">
+                  <SelectBox
+                    label={TEXT.selectRow(row.company ?? row.id)}
+                    checked={selected}
+                    onChange={(on) => dispatch({ type: "select", ids: [row.id], on })}
+                    text={TEXT.rank(row.rank)}
+                  />
                   <h4 className="text-lg leading-snug font-semibold tracking-tight wrap-anywhere text-ink">
-                    <Value value={view.company} />
+                    <Value value={row.company} />
                   </h4>
                   <p className="text-[15px] wrap-anywhere text-muted">
-                    <Value value={view.location} />
+                    <Value value={row.location} />
                   </p>
+                  <SameCompany rank={row.sameCompanyAsRank} />
                 </div>
                 <p className="flex w-16 shrink-0 flex-col items-end text-sm text-muted">
-                  {TEXT.columns.score}
-                  <span className="text-2xl leading-tight font-semibold tracking-tight text-ink">{view.score}</span>
-                  <ScoreBar score={view.score} className="mt-1 w-full" />
+                  {TEXT.score}
+                  <span className="text-2xl leading-tight font-semibold tracking-tight text-ink">{row.score}</span>
+                  <ScoreBar score={row.score} className="mt-1 w-full" />
                 </p>
               </div>
-              <Contact view={view} />
-              {info?.status && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <DiscoveryStatus status={info.status} />
-                  {info.retry && discovery && !discovery.locked && (
-                    <RetryButton label={info.retry} company={view.company ?? view.id} onRetry={() => discovery.onRetry(rows[index])} />
-                  )}
+              <ContactCell row={row} onMore={() => !isOpen && toggle(row.id)} />
+              {info && (
+                <div className="border-t border-sand pt-3">
+                  <DiscoveryStatus info={info} company={row.company ?? row.id} onRetry={discovery?.onRetry && (() => discovery.onRetry?.(row))} />
                 </div>
               )}
-              {info?.result && (
-                <details className="rounded-lg border border-sand">
-                  <summary className="cursor-pointer px-3 py-2.5 text-[15px] font-semibold text-ink">
-                    {DISCOVERY_TEXT.viewResult}
-                    <span className="sr-only"> {view.company ?? view.id}</span>
-                  </summary>
-                  <div className="border-t border-sand bg-ivory p-2">
-                    <ResultCard company={view.company ?? view.id} view={info.result} intro={introForCard(intro, rows[index])} />
-                  </div>
-                </details>
-              )}
               <div className="border-t border-sand pt-3 text-[15px] text-ink">
-                <Reasons reasons={view.reasons} />
+                <Reasons reasons={row.row.reasons} />
               </div>
-              <RowActions view={view} row={rows[index]} index={firstIndex + index} rendering="cards" controls={controls} intro={intro} />
+              <div className="border-t border-sand pt-1">
+                <DetailsButton row={row} open={isOpen} controls={detailsId} onToggle={() => toggle(row.id)} />
+                <div id={detailsId} hidden={!isOpen} className="-mx-2 mt-1 rounded-xl bg-ivory p-2">
+                  {isOpen && <RowDetails row={row} info={info} intro={introForCard(intro, row)} />}
+                </div>
+              </div>
+              <RowActions row={row} index={firstIndex + index} rendering="cards" controls={controls} intro={intro} />
             </li>
           );
         })}
       </ol>
-    </>
+    </div>
   );
 }

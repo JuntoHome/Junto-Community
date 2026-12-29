@@ -75,8 +75,8 @@ Everything is in `src/features/translator/` unless the path says otherwise.
 | `normalize/` | Clean values (keep the original, a tidy value and a match key), check rows, group duplicates, count the import, list picker options | `normalize.ts`, `match-key.ts`, `types.ts`, `validate-rows.ts`, `duplicates.ts`, `summary.ts`, `field-options.ts` | Use React, I/O or the workbook library. Change `original` values |
 | `criteria/` | The `SearchBrief` schema and its constants, the form to brief conversion, the brief in plain language, the two spec briefs | `schema.ts`, `from-form.ts`, `describe.ts`, `examples.ts` | Use React or I/O. Create a second criteria shape. Rank anything |
 | `ranking/` | Filter, score, sort, explain, pin and omit, cut to the list size; counts, no-results diagnosis, missing fields | `index.ts` (`rank()`), `match.ts`, `filter.ts`, `weights.ts`, `score.ts`, `sort.ts`, `compare-ids.ts`, `reasons.ts`, `overrides.ts`, `limit.ts`, `counts.ts`, `diagnose.ts`, `missing.ts` | Use React, I/O, logging, randomness, AI, `localeCompare()` or `Intl.Collator` |
-| `export/` | Build the `.xlsx` in memory: Shortlist and Criteria sheets, safe text cells, file name and labels | `workbook.ts`, `shortlist-rows.ts`, `criteria-rows.ts`, `cells.ts`, `file-name.ts`, `labels.ts` | Use React. Read the uploaded buffer. Write a formula, or text other than through `setTextCell()` |
-| `ui/` | The React components and all session state | `translator-session.tsx`, `translator-wizard.tsx`, `file-upload.tsx`, `preview-step.tsx`, `criteria-step.tsx`, `criteria-chooser.tsx`, `criteria-mode.ts`, `criteria-controls.tsx`, `criteria-summary.tsx`, `results-step.tsx`, `results-table.tsx`, `counts-summary.tsx`, `no-results.tsx`, `export-step.tsx`, `start-over.tsx`, `log-error.ts` | Compare or score records itself (it calls the pure modules). Store anything outside React state. Call `console` except through `logTranslatorError()` |
+| `export/` | Build the `.xlsx` in memory: Shortlist and Criteria sheets, safe text cells, file name and labels | `workbook.ts`, `shortlist-rows.ts`, `criteria-rows.ts`, `scope.ts`, `cells.ts`, `file-name.ts`, `labels.ts` | Use React. Read the uploaded buffer. Write a formula, or text other than through `setTextCell()` |
+| `ui/` | The React components and all session state | `translator-session.tsx`, `translator-wizard.tsx`, `file-upload.tsx`, `preview-step.tsx`, `criteria-step.tsx`, `criteria-chooser.tsx`, `criteria-mode.ts`, `criteria-controls.tsx`, `criteria-summary.tsx`, `results-step.tsx`, `results-table.tsx`, `results/` (the table's search, filters, columns and bulk actions), `use-excel-download.ts`, `no-results.tsx`, `export-step.tsx`, `start-over.tsx`, `log-error.ts` | Compare or score records itself (it calls the pure modules). Store anything outside React state. Call `console` except through `logTranslatorError()` |
 | `ai/` | Phase 2 (in progress): the AI route's checks, the OpenAI client and the capabilities ([The AI route](#the-ai-route)) | `handle-request.ts`, `request-schema.ts`, `client.ts` (server only), `guardrails.ts`, `summary.ts`, `instructions.ts`, `interview.ts`, `intro.ts`, `types.ts` | Use React or `next/*`. Import `openai` or read `process.env` outside `client.ts`. Log anything but `translator_ai_<code>`. Rank, score, filter or sort |
 | `__fixtures__/` | Test-only helpers, fixture builders and golden files | `pipeline.ts`, `import-pipeline.ts`, `build-workbook.ts`, `records.ts`, `rs-headers.ts`, `rs-row.ts`, `walkthroughs/`, `empty.ts` (stands in for `server-only` in tests) | Be imported by app code. Be allowlisted. Contain real data |
 
@@ -705,54 +705,98 @@ Under it, a closed `<details>` "Why rows were filtered out" lists one line per `
 
 ### Results table
 
-The shortlist on the Results step (TR-22). Code: `ui/results-table.tsx`, with `ui/row-view.tsx` (what one row shows, shared by the table and the cards), inside `ui/results-step.tsx`, with `missingFields()` and `contactLines()` (the Contact fallback below, moved out of the table in TR-31 so it can be tested) in `ranking/missing.ts`.
+The shortlist on the Results step (TR-22). Upgraded on 2026-12-25 with search, filters, sorting, columns, bulk actions and part exports. Code: `ui/results/shortlist-section.tsx` puts the parts together inside `ui/results-step.tsx`; `ui/results-table.tsx` is the table and the cards; the rules are pure and tested in `ui/results/table-rows.ts` (one flat record per row), `table-view.ts` (filters, sorting, columns, pages, selection) and `contact-methods.ts` (every way to reach a business, once each). `missingFields()` and `contactLines()` are in `ranking/missing.ts`.
 
 **Above the table:** "Your search". (The main figures row and the "Top of your shortlist" cards were removed on 2026-12-22.) "Your search" shows the confirmed criteria as chips and two buttons that each open one part under them: **Edit criteria** (the [criteria summary](#criteria-summary), with focus on its "Your criteria" heading) and **Ask for a change** (the [chat](#changing-criteria-through-chat), only with the AI on). One is open at a time, and a closed one is hidden, not unmounted, so an open editor and the chat are kept. (**How we got here** and **Pin a record** were removed on 2026-12-23.) **Below the table:** "Omitted by you (N)" with Restore. **Continue to export** is beside the shortlist heading, on every screen size (the second copy below the table was removed on 2026-12-22). An empty shortlist shows the [no-results helper](#no-results-helper) instead of the table; its Edit buttons open Edit criteria first.
 
-**Columns**, one row per business:
+**A view only.** Search, filters, sorting and columns never change the ranking, a score or a rank: sorting by company still shows each row's own rank. The same rows with the same view always give the same list. The view lives in the wizard's React state, so it survives going to Export and back; Start over and a new file clear it. Nothing is stored, so there are no saved views (rule 2).
+
+**Search and filters.** All of them apply together, as you type, and "9 of 40 businesses match" with **Clear all filters** shows while any is on. Changing one goes back to page 1; page, sort and page size changes keep them.
+
+| Filter | Matches |
+|---|---|
+| Search box | Every word, in any of: company, contact, title, location, emails, phones, website, Record ID. A phone number matches however it is written |
+| Quick filters: Verified email, Unverified lead, General inbox, No contact info, Search completed, Search incomplete | One click each, with the number of businesses in the whole shortlist, so they are also the summary of what was found. Two contact ones together show either; a contact one with a search one shows businesses that are both. "Search incomplete" is Partially completed or Failed. One with no business can't be pressed |
+| **Filters** panel | Company, Contact or title, Email or phone, Score at least, Location (when the shortlist has more than one), Contact search status (any of the six below), "Same company name as another row", "In the latest contact search" |
+
+No match shows "No businesses match your filters" with Clear all filters.
+
+**Sorting.** Click a heading (Rank, Company, Contact, Status, Score, Contact methods) to sort by it, again to turn it round; an arrow and `aria-sort` show it. The Sort by list has every sort, and is how the phone cards are sorted. Status sorts by the best email a business has: verified and personal, verified, from the file, unverified, then how far its search got. Equal rows stay in rank order; a missing name goes last either way.
+
+**Columns**, one row per business. **Columns** (the button) shows, hides and moves them; dragging the line beside a heading, or the arrow keys on it, resizes. Company and Actions are always shown, in place. **Reset table** puts back the columns, sorting and rows per page.
 
 | Column | Shows |
 |---|---|
+| (tick box) | Selects the row for the bulk actions. The heading's selects the page; with every row of the page selected, a button offers all that match |
 | Rank | `rank` |
-| Company | The company name, then `City, ST` (or the one part that is known) |
-| Contact | The main contact's name, then their title (`contactText()` in `ui/contact-text.ts`). When the file has no title but the name cell holds more ("Dana Ruiz, President"), the part after the first comma or from the first bracket is shown on the title's line; no word is changed, and ranking, the intro and the export keep the file's value. Text over 34 characters is cut to one line, with **Show more**. Missing values say "Name unknown", "Title unknown" or "No contact in your file". Below 1440px it is in the Company cell instead |
+| Company | The company name, then `City, ST` (or the one part that is known); "Same company name as rank 3" when an earlier row has the same name; **Details** |
+| Contact | The main contact's name, then their title (`contactText()` in `ui/contact-text.ts`). When the file has no title but the name cell holds more ("Dana Ruiz, President"), the part after the first comma or from the first bracket is shown on the title's line; no word is changed, and ranking, the intro and the export keep the file's value. Missing values say "Name unknown", "Title unknown" or "No contact in your file". Then the best email and phone, each with Copy, how far to trust it and its type, and "+2 more", which opens Details |
+| Status | Only with Find contacts on: see below |
 | Score | `displayScore` (rounded), with a bar out of 100 |
 | Why | The row's [`reasons`](#match-reasons), one per line, exactly as ranking wrote them, each with a decorative mark for its kind |
-| Actions | Two 44 px icon buttons in one row, right-aligned: Omit and, with the AI on, Draft intro ([The intro panel](#the-intro-panel), TR-49). Each has a tooltip with its name on hover and keyboard focus; screen readers hear the name and the record ("Omit SYN-0001"). A Draft intro that can't be used is `aria-disabled` with the reason. On phone cards the buttons show their words beside the icon |
+| Email, Phone, Website, Industry, Employees, Contact methods | Hidden until ticked in Columns |
+| Actions | Two 44 px icon buttons: Omit and, with the AI on, Draft intro ([The intro panel](#the-intro-panel), TR-49). Each has a tooltip with its name on hover and keyboard focus; screen readers hear the name and the record ("Omit SYN-0001"). A Draft intro that can't be used is `aria-disabled` with the reason. On phone cards the buttons show their words beside the icon |
 
-**With Find contacts on (TR-66)** the table has a tick box column first (no header text; screen readers hear "Find contacts"), and each tick box is named for its business: "Select Saguaro Metal Works for Find contacts". A row with no company name has a disabled tick box with the reason. Once a business has been searched, its status is under the contact, with a mark and words (never colour alone): "Queued", "Searching: step 2 of 6 (Email trail)", "Contact found", "Next best option", "Leads only", "Search incomplete", "Not searched", "Not found" or "Couldn't search" with the reason, and View result, which opens its result card under the row. A failed row has **Try again**, and a row whose search has a gap, or "Not searched", **Search again**: either ticks the row and opens the confirm box (not while a run is going). Phone cards have the tick box at the top ("Find contacts"), the status under the contact, and View result as a `<details>`. With discovery off there is no tick box and no status: the table is exactly as before. See [Find contacts](#find-contacts).
+**How far to trust a contact** (`TrustBadge`, an icon and words):
 
-Rank and Score are right-aligned (`tabular-nums`). A row's hover colour is `bg-mist/50`; a row ticked for Find contacts is `bg-mist`, and a ticked phone card has a navy border.
+| Badge | Means |
+|---|---|
+| Verified | Published on the company's own website, or on two independent ones (`routeVerification()` in `discovery/contact-quality.ts`, which only reads the evidence label and the lead list). No test email is sent |
+| Not verified | A lead, or evidence short of that |
+| From your file | It came with the spreadsheet and nobody has checked it. Never called verified on its own |
 
-**Pages (2026-12-22).** The shortlist shows 10 rows per page (`ui/paging.ts`, pure, with tests in `ui/paging.test.ts`; controls in `ui/pagination.tsx`). Under the table: "Showing 1 to 10 of 40" (a live region), a **Rows per page** select (10, 25, 50), and Previous, page numbers and Next (`<nav aria-label="Shortlist pages">`, the current page with `aria-current="page"`). With 7 pages or fewer every number shows; with more, the first, the last and the current page with its neighbours, with gaps. On phones the numbers give way to "Page 2 of 4" and Previous/Next show only their arrows (named for screen readers). The controls are hidden when the shortlist has 10 rows or fewer. Ranks stay the shortlist's ranks (page 2 starts at 11). The page goes back to 1 when the criteria change (a new ranking); changing the page size also goes back to page 1. After Pin, Unpin or Omit the table moves to the page the focused row is now on (a pinned row goes to page 1). Turning a page scrolls the shortlist heading into view when it is above the screen. There is no sorting, filtering or search in the table, and no loading state: ranking runs in the browser in one step.
+An email or phone in both the file and the result is listed once.
 
-**Not on screen:** Contact (see the fallback order below) and Missing (`missingFields()` joined with ", ", or `None`). The Details button that showed them, with other executives, NAICS, employee range, address and the row's place in the file, was removed on 2026-12-22; the Excel export still has Contact and Missing.
+**Details** opens under the row (or in the card): the [result card](#find-contacts) after a search, with only the contacts the file adds beside it, or every contact in the file; and the file's own facts (location, industry, employees, website, other executives, Record ID, row, repeats).
+
+**Status**, with Find contacts on: a chip for how far the search got, then what it found or is doing, the reason when there is one, and the coverage ("13 of 19 sources read": the searches and pages in the trace that answered, `searchCoverage()`). It updates as the progress lines arrive.
+
+| Chip | When |
+|---|---|
+| Not searched yet | No search asked for |
+| Pending | In the queue |
+| Searching | With the step and a bar: "Searching: step 2 of 6 (Email trail)" |
+| Completed | Every step got an answer, whatever it found: "Contact found", "Next best option", "Leads only", "Not found" |
+| Partially completed | A named gap ("Web search didn't answer", "Stopped at the time limit"), or the budget ran out before it began. **Search again** |
+| Failed | "Couldn't search", with the reason. **Try again** |
+
+With discovery off there is no Status column, no search filters and no Find contacts; the rest works the same.
+
+**Bulk actions** (`ui/results/bulk-bar.tsx`), above the table. They act on exactly the selected rows the filters show, on any page. A selected row the filters hide is never acted on, and the bar says how many there are.
+
+| Action | Does |
+|---|---|
+| Find contacts (N) | Opens the [confirm box](#find-contacts). At most 10 a run: with more it says how many to deselect, and never searches only some |
+| Retry incomplete (N) | The same, for the selected businesses that are Partially completed or Failed |
+| Copy emails | The verified addresses and the file's own, once each. It says how many unverified leads it left out |
+| Export | An Excel file of the selected businesses ([Part of the shortlist](#part-of-the-shortlist)) |
+| Remove | Asks first, then omits them all ([Pin and omit](#pin-and-omit)); they are listed under Omitted by you with Restore |
+| Clear | Deselects everything |
+
+**Pages.** 10 rows per page (`ui/paging.ts`, pure, with tests in `ui/paging.test.ts`; controls in `ui/pagination.tsx`). Under the table: "Showing 1 to 10 of 40", with "(filtered from 40)" when filtered (a live region), a **Rows per page** select (10, 25, 50, 100), and Previous, page numbers and Next (`<nav aria-label="Shortlist pages">`, the current page with `aria-current="page"`). With 7 pages or fewer every number shows; with more, the first, the last and the current page with its neighbours, with gaps. On phones the numbers give way to "Page 2 of 4" and Previous/Next show only their arrows (named for screen readers). The page goes back to 1 when the criteria change (a new ranking), and with another filter, sort or page size. After Omit the table moves to the page the focused row is now on. Turning a page scrolls the shortlist heading into view when it is above the screen. There is no loading state for the table: ranking and filtering run in the browser in one step. While a business is searched, grey lines stand where its contacts will be.
+
+**Not on screen:** Missing (`missingFields()` joined with ", ", or `None`); it is in the Excel export.
 
 A company or location the row doesn't have shows `Unknown` (the contact's words are in the table above), in a muted style but as real text, so it doesn't rely on colour.
 
-**Contact fallback order:** the email when the row has one; otherwise the phone and the website, each that is known, on separate lines; otherwise `Unknown`. The synthetic layout has an email column and no phone or website; Reference Solutions exports have no email column, so they show phone and website.
+**Contact fallback order** (`contactLines()`, not on screen since 2026-12-22): the email when the row has one; otherwise the phone and the website, each that is known, on separate lines; otherwise `Unknown`. The synthetic layout has an email column and no phone or website; Reference Solutions exports have no email column, so they show phone and website.
 
-**No links in results.** Email and website are plain text, never `mailto:` or web links. The values come from a spreadsheet, so plain text avoids any link-scheme risk and needs no URL cleanup. They can still be selected and copied.
+**Links.** Changed on 2026-12-25: the page a found contact came from is a link that opens in a new tab (`ui/discovery/source-link.tsx`, `noopener noreferrer`), so its evidence can be checked. Only an `http` or `https` address from a search result becomes one. Everything from the spreadsheet, the website included, stays plain text, and an email is never a `mailto:` link.
 
 **The Missing rule** (`missingFields(record, mapping)`, `mapping` being [`describeMapping()`](#preview-step) for the loaded file): the labels of the shown fields the row has no value for, in this order: Name, Title, Contact, Company size.
 
 - A field is listed only when the file has a column for it (status Found). A column missing from the whole file, or not in the layout, is already explained on the Preview step, so it isn't repeated on every row.
 - **Contact** is listed only when email, phone and website are all unknown, and the file has at least one of those columns. In the Reference Solutions layout, email is never listed (no such column): Contact is missing only when phone and website are both blank.
 - **Company size** is the employee count, which [normalizing](#cleaning-values) fills from the employee range when the count is blank or not a number, so it is listed when no size could be read: the count is blank or not a number, and the range is blank or can't be read. Either column counts as the file having it.
-- The export (TR-25) uses the same function, so its Missing column matches the screen.
+- Only the export (TR-25) shows it, in its Missing column.
 
-**Desktop and phone.** From the `md` breakpoint up the shortlist is a `<table>` with a visually hidden caption "Your shortlist", `<th scope="col">` headers and the company as each row's header. Below `md` it is a list of cards with the same data: rank, company and score at the top, then location, name, title and reasons, then Pin, Omit and Draft intro with their words. Both are built from one view of each row, so they can't differ. Both are rendered and CSS hides one; a hidden one (`display: none`) is left out of the accessibility tree. At most 100 rows, so the extra markup is small.
+**Desktop and phone.** From the `md` breakpoint up the shortlist is a `<table>` with a visually hidden caption "Your shortlist", `<th scope="col">` headers and the company as each row's header. The headings stay in view while the rows scroll, and the tick box, Rank and Company stay in view sideways. Below `md` it is a list of cards with the same data and "Select every business on this page" above them. Both are built from the same `TableRow`s, so they can't differ; only one is rendered (`useTableRoom()`).
 
-**Width.** At 400 px and 375 px nothing scrolls the page sideways: long values (emails, websites) wrap.
+**Width.** At 375 px and 768 px nothing scrolls the page sideways: long values (emails, websites) wrap.
 
-**The fit rule (TR-36): at a 1280 px window and wider, the table fits its box with no sideways scrolling**, so every column, Why and Actions included, is visible at first glance. How:
+**The fit rule (TR-36): at a 1280 px window and wider, the table with its first columns fits its box with no sideways scrolling**, Why and Actions included. The table uses a fixed layout; each column has a width for three sizes of window (under 1440 px, from 1440, from 1600: `COLUMNS` in `table-view.ts`) and Why takes the rest. Extra or widened columns can make it scroll inside its box; the page itself never scrolls sideways.
 
-- (Widths updated 2026-12-23.) The table uses a fixed layout (`table-fixed`) with a `<colgroup>`, so one long value wraps instead of widening the table.
-- Every column but Why has a set width (`TABLE_COLUMNS` in `ui/results-table.tsx`): tick box 48 px, Rank 64, Company 208 to 320 and Contact 224 to 320 depending on the window, Score 80, Actions 124. Why gets the rest.
-- Below 1440 px there is no Contact column, so Why isn't squeezed. Below 1280 px the two action buttons are stacked, for the same reason.
-- The table's `min-w-170` (680 px; 640 px without tick boxes) fits its box from 768 px up. The box is focusable and scrolls if it ever doesn't fit; the page itself never scrolls sideways.
-
-To check: on the Results step, in DevTools, `const w = document.querySelector('table')?.parentElement; [w.scrollWidth, w.clientWidth, w.scrollWidth <= w.clientWidth]` returns `true`. Measured in Chrome on 2026-12-23 with invented data and Find contacts on: 702 px at a 768 px window, 734 at 1024, 942 at 1280, 1102 at 1440 and 1454 at 1920 (the content stops growing at `96rem`).
+To check: on the Results step, in DevTools, `const w = document.querySelector('table')?.parentElement; [w.scrollWidth, w.clientWidth, w.scrollWidth <= w.clientWidth]` returns `true`. Checked in Chrome on 2026-12-25 at 1280, 1440 and 1920 with Find contacts on.
 
 **Accessibility.** Every button in the table and the page controls is at least 44 × 44 px and names its record for screen readers ("Omit SYN-0001"). Focus after Omit and Restore follows [Pin and omit](#pin-and-omit).
 
@@ -827,9 +871,13 @@ The export builds an Excel file of the shortlist in the browser (TR-25), with a 
 - **Guard before saving.** `buildWorkbook()` calls `assertNoFormulas(workbook)` right before writing the file. It checks every cell of every sheet and, if one is a formula (its type is Formula, or its value has `formula` or `sharedFormula`), throws `Export blocked: a cell would contain a formula.` The Export step then shows its usual failure message. Nothing writes a formula today; the guard makes a later mistake fail instead of shipping a file that calculates.
 - **The source file is never modified.** The export reads only `rankResult`, `counts` and the `source` details. The wizard keeps the gated `ArrayBuffer` read-only, for hashing and parsing only, and never passes it to the export. The download is always a new `Blob` with its own name; nothing is saved over the uploaded file.
 
-**File name.** `JCA_Shortlist_YYYY-MM-DD.xlsx`, using the local date (`shortlistFileName()`).
+**File name.** `JCA_Shortlist_YYYY-MM-DD.xlsx`, using the local date (`shortlistFileName()`), with `_selected` or `_filtered` before `.xlsx` for a [part of the shortlist](#part-of-the-shortlist).
 
 **File properties.** Creator `JCA Data Axle Translator`, Title `JCA Data Axle Translator shortlist` (`export/labels.ts`). The synthetic-demonstration labels TR-28 added (the note next to Download, in the file name, the Subject property and the note row on every sheet) were removed on 2026-12-22.
+
+### Part of the shortlist
+
+From the Results table (2026-12-25), **Export** makes a file of all businesses, the filtered ones or the selected ones, with `ui/use-excel-download.ts`, the same code as the Export step. A part (`ExportScope` in `export/scope.ts`) is the whole file with the other businesses left out of every sheet: ranks (2, 5, 9), scores and rank order don't change, whatever the table is sorted by. The file name ends in `_selected` or `_filtered`, and the Criteria sheet has an `In this file` section: "2 of the 40 in your shortlist: the ones your filters showed", with the filters in words. Only the results in the file stop warning on leaving. With no filter on, "Filtered businesses" is the whole file.
 
 ### Sheet `Shortlist`
 
@@ -850,16 +898,19 @@ Exactly `rankResult.shortlist`, in the same order, so it has as many rows as the
 | Reasons | `reasonText` from [Match reasons](#match-reasons), unchanged | Text |
 | Missing | [`missingFields()`](#results-table) joined with `, `, the same as on screen | Text |
 | Override | `Pinned`, or empty | Text |
-| Find contacts result | The row's status as the screen shows it: `Contact found`, `Next best option`, `Leads only`, `Web search didn't answer`, `Company website couldn't be read`, `Stopped at the time limit` (or cost, search, page limit), `Not searched`, `Not found`, or `Couldn't search` for a search that failed or was stopped (its reason is on the Contacts sheet) | Text |
+| Search status | How far the search got, as on screen: `Completed`, `Partially completed` or `Failed` | Text |
+| Find contacts result | What it found, as the screen shows it: `Contact found`, `Next best option`, `Leads only`, `Web search didn't answer`, `Company website couldn't be read`, `Stopped at the time limit` (or cost, search, page limit), `Not searched`, `Not found`, or `Couldn't search` for a search that failed or was stopped (its reason is on the Contacts sheet) | Text |
 | Contact status | What Find contacts found for the person in the row (TR-67): the target status in user words, `Accepted`, `Not established after the full search`, `Unresolved at the limit`, `Not every step got an answer` or `Not searched` | Text |
 | Found contact | The person on the route to use first (the result's primary route), as `Name (Role)`, the same format as Other executives. Empty when that route names no one (an inbox) | Text |
 | Found route type | The primary route's type, for example `Named contact (the person in your list)`, `General inbox` or `Department inbox` (`RESULT_WORDS.routeType()`), so an inbox in Found email never reads as the person's own address. Empty with no route | Text |
 | Found email | The primary route's email, when it is an email (a person's or an inbox). Empty for a form, a page or a phone, or no route | Text |
+| Verification | `Verified` or `Not verified`, for that route. Empty with no route | Text |
+| Source URL | The page that route was found on. Empty with no route | Text |
 | Leads | The result's leads (`leadIds`), not verified, one per line: `Named contact: Ellen Park, Branch Manager, ellen@... (Conflicting/unresolved)`. Each line is the route type, the person and role when there are any, the value, and the evidence label unless it is `Officially published` or `Independently corroborated` | Text |
 | Next Best Option | The primary route, in the same form. Empty when the person's own email was accepted (Contact found): that is in Found contact and Found email | Text |
 | Other Ways In | The other established routes (`otherRouteIds`), one per line, in the same form | Text |
 
-The last eight are empty for a row that wasn't searched, and always present, even with Find contacts off. A row whose search failed or was stopped has only `Couldn't search` in Find contacts result. Every route and lead is on the [Contacts sheet](#sheet-contacts).
+The last eleven are empty for a row that wasn't searched, and always present, even with Find contacts off. A row whose search failed or was stopped has only `Failed` in Search status and `Couldn't search` in Find contacts result. Every route and lead is on the [Contacts sheet](#sheet-contacts).
 
 - **Blanks stay blank.** A value the row doesn't have is left as a truly empty cell (`shortlistTable()` gives `null`): never `""`, `Unknown` or `None`. The same goes for an empty Duplicate IDs, Other executives, Missing or Override.
 - **Text and numbers.** Only Rank, Source row, Employees and Score are numbers. Everything else is stored as text with Excel's Text format (`@`), so a long IUSA Number or a phone number never becomes a number or scientific notation, even when the source cell was a number. Excel may mark a digits-only Record ID with a small "number stored as text" triangle; that is expected. The sheet has no ZIP column.
@@ -886,6 +937,7 @@ Two columns, `Item` (width 28) and `Details` (width 90), with a bold, frozen hea
 |---|---|
 | (top, no heading) | `JCA Data Axle Translator: how this list was made` (bold), across both columns |
 | Created | `Date and time`: local time with its offset from UTC (`localDateTime()`), `2026-11-16 11:24 (UTC+05:30)` |
+| In this file | Only for a [part of the shortlist](#part-of-the-shortlist): `Businesses` (how many of how many, and which) and `Filters` |
 | Source file | `File name` (the uploaded file's name), `Layout` (detected from the headers: `Synthetic`), `Sheet` (`Contacts`), `SHA-256` (the hash the [file gate](#file-gate) matched in the allowlist) |
 | Criteria | One row per [criteria summary](#criteria-summary) line (`describeLines(rankResult.brief)`), labelled `Goal`, `Must-haves`, `Preferences`, `Leave out`, `List size` or `Assumptions`: the same sentences as on screen, such as `Prefer Fabrication, Owner, 10 to 99 employees.` Then how the criteria were set (TR-52, below): `Criteria set by`, and for an AI brief `What you asked for` and `AI rules version` |
 | Scoring | `Scoring version`; `Weights mode`: `Default weights` or `Ordered by importance` (the brief has a priority order); then one row per active dimension, heaviest first: `Industry`, `35 (50%)`, the share of the active total rounded to 1 decimal. No preferences: `Weights`, `No preferences, so all scores are 0.` |
@@ -929,6 +981,7 @@ After `Criteria`, and only when at least one business was searched with a result
 | Person, Role | The route's named person and role, empty for an inbox | Text |
 | Scope | `Local`, `Firm` or `Corporate` | Text |
 | Evidence label | `Officially published`, `Independently corroborated`, `Published, not fully corroborated`, `Historical` or `Conflicting/unresolved` | Text |
+| Verification | `Verified` or `Not verified`, as on screen | Text |
 | Source URL, Source title | The first page that shows the route, and its title (empty when the page has none) | Text |
 | Source date | The page's own date (`2026-03-01`), or `Read 2026-12-01`, the day we read it, when the page has none: the same as on the result card | Text |
 | Target status | The person in the row: as Contact status on Shortlist | Text |
@@ -1003,6 +1056,9 @@ npm run test -- edge-cases -t "file gate"        # tests in edge-cases.test.ts w
 | `criteria/chips.test.ts` | `briefChips()`, `removeChip()`, `hasAnyCriterion()` and `focusAfterRemoval()` (TR-45): the business owner chips, `in` values as separate chips, an ordered Prefer group, which chips are removable, removing City: Phoenix, `in` to `equals`, `priorityOrder` after removing a preference, everything removed |
 | `ai-path.test.ts` | The AI path equals the form path (TR-45): the business owner brief through `parseInterviewReply()`, the chat state and the card's Confirm and rank, then `rank()`, against the same choices in the form: identical shortlist, SYN-0001 first at 100; the same with Title: Owner removed. Change one thing through chat (TR-46, fake AI through `runInterviewTurn()`): exactly one change, then SYN-0006 first at 100 with the six 100s in TR-30 order; an unchanged proposal gives the note; a pin carries over |
 | `ai/walkthroughs.test.ts` | The AI walkthrough conversations (TR-53) with the scripted fake AI, from the sample through `buildFileSummary()`, the chat state, `runInterviewTurn()`, `confirmAiProposal()` and `rank()`: business owner, role change, job seeker (each against its TR-30 golden file), an ambiguous answer, a city not in the file (Flagstaff) and one that is (Scottsdale), and the SYN-0001 intro draft. Details: [Tests for the AI path](#tests-for-the-ai-path) |
+| `ui/results/table-view.test.ts` | The Results table's rules: each filter, the filters in words, every sort with ties and missing names, columns shown, moved and resized, pages kept or reset, and which selected rows the bulk actions get |
+| `ui/results/contact-methods.test.ts` | One entry per email, phone or page from the file and the result, how far each is trusted, the ones a row shows, and what Copy emails takes and leaves out |
+| `discovery/contact-quality.test.ts` | `routeVerification()` (a lead is never verified), the short kind words, `searchCoverage()` |
 | `__tests__/phase2-safety/` | The Phase 2 safety evidence suite (TR-54): `failure.test.ts`, `privacy.test.ts`, `injection.test.ts`, `determinism.test.ts`, `guardrails.test.ts`. Every test name starts with its promise. Details and the Promise to test table: [Phase 2 safety evidence](#phase-2-safety-evidence) |
 | `__tests__/phase3-safety/` | The Phase 3 safety evidence suite (TR-68): `privacy.test.ts`, `no-guessing.test.ts`, `injection.test.ts`, `guardrails.test.ts`, `failure.test.ts`, with the scenario tests T01 to T14 in `discovery/scenarios.test.ts`. Every test name starts with its promise. Details and the table: [Tests for contact discovery](#tests-for-contact-discovery), [Phase 3 promises](#phase-3-promises) |
 | `__fixtures__/ai-harness.test.ts` | The browser-and-route harness itself (TR-54): requests go through the route's checks, and an unscripted message still fails the test |
@@ -2112,27 +2168,27 @@ sequenceDiagram
 
 ### Find contacts
 
-Built in TR-66. On the ranked shortlist the user ticks the few businesses they want contacts for, clicks **Find contacts**, sees exactly what will be sent, confirms, watches each business progress, and gets one result card per business. Code: the rules in `discovery/discovery-session.ts` (pure), the request in `discovery/post-discover.ts`, the hook `ui/discovery/use-discovery.ts` (held by `TranslatorWizard`) and the components in `ui/discovery/`.
+Built in TR-66. On the ranked shortlist the user selects the few businesses they want contacts for, clicks **Find contacts**, sees exactly what will be sent, confirms, watches each business progress, and gets one result card per business. Code: the rules in `discovery/discovery-session.ts` (pure), the request in `discovery/post-discover.ts`, the hook `ui/discovery/use-discovery.ts` (held by `TranslatorWizard`) and the components in `ui/discovery/`.
 
 ```mermaid
 stateDiagram-v2
   [*] --> Idle
-  Idle --> Picking: tick a business
+  Idle --> Picking: select a business
   Picking --> Confirming: Find contacts
   Confirming --> Picking: Cancel
   Confirming --> Running: Confirm
   Running --> Finished: all done, or Stop
-  Finished --> Picking: tick more businesses
+  Finished --> Picking: select more businesses
   Finished --> Idle: Start over
 ```
 
 **The flow.**
 
-1. **Tick.** Each shortlist row has a tick box ([Results table](#results-table)). At most 10 per run (`MAX_BUSINESSES_PER_RUN`); ticking an 11th is refused and the bar says "You can tick up to 10 businesses for one run. Untick one to choose another." The live region says it too, so it is heard wherever the row is. A row with no company name can't be ticked. A tick on a row that leaves the shortlist (omitted, or out after a new brief) is dropped. Nothing can be ticked while a run is going.
-2. **Find contacts (N).** Above the table. Disabled, with the reason as text under it, at 0 ("Tick the businesses you want contacts for, then click Find contacts.") and while a run is going (then the reason is for screen readers only). **Clear ticks** unticks everything.
-3. **The confirm box,** a native `<dialog>`: "Find contacts for 3 businesses?", with **Cancel** (or Esc) and **Find contacts**, and nothing else. Focus starts on its heading and goes back to the Find contacts button when it closes. (The six fields sent, the cost, the list of businesses and the notes were removed from it on 2026-12-23. Their words are still in `DISCOVERY_TEXT.confirm`, unused on screen. What is sent hasn't changed: the [six fields](#the-six-fields).)
-4. **Running.** One request per business to `/api/translator/discover` ([The discovery route](#the-discovery-route)), at most 3 at once (`DISCOVERY_LIMITS.run.businessesAtOnce`), in rank order. The request is `buildDiscoverRequest(row)`: exactly `{ business }`, the [six fields](#the-six-fields), built when the row was ticked. Each row shows its status as the progress lines arrive. **Stop** aborts every request, and the route then stops researching that business at once (as at its time limit: nothing more is sent or read), so a stopped business stops costing. A business that was searching shows "Couldn't search: You stopped the run before this business finished. Searches it had already made may still be charged.", one still queued "...before this business was searched."
-5. **Finished.** Each row shows its result and View result. What it cost isn't shown on screen (the run's total was removed on 2026-12-22, the card's cost on 2026-12-23); it is `costUsd` in the route's reply. Ticking more starts the next run; a business with a result runs again only when it is ticked again (its new result replaces the old one). A failed row has **Try again** beside its status, and a row whose search has a gap, or "Not searched", **Search again**: either ticks that row and opens the confirm box, so nothing runs without a confirm. Neither shows while a run is going.
+1. **Select.** Each shortlist row has a tick box ([Results table](#results-table)), shared by every bulk action. Any number can be selected, also while a run is going.
+2. **Find contacts (N),** in the bar above the table, on the selected businesses the filters show. It is `aria-disabled` with none selected, while a run is going, and with more than 10 (`MAX_BUSINESSES_PER_RUN`): "One run can search up to 10 businesses. Deselect 2 to continue." It never searches only some of them. A selected business with no company name is left out, and the bar says so. **Retry incomplete (N)** does the same for those Partially completed or Failed.
+3. **The confirm box,** a native `<dialog>`: "Find contacts for 3 businesses?", with **Cancel** (or Esc) and **Find contacts**, and nothing else. Focus starts on its heading and goes back to the button that opened it when it closes. (The six fields sent, the cost, the list of businesses and the notes were removed from it on 2026-12-23. Their words are still in `DISCOVERY_TEXT.confirm`, unused on screen. What is sent hasn't changed: the [six fields](#the-six-fields).)
+4. **Running.** One request per business to `/api/translator/discover` ([The discovery route](#the-discovery-route)), at most 3 at once (`DISCOVERY_LIMITS.run.businessesAtOnce`), in rank order. The request is `buildDiscoverRequest(row)`: exactly `{ business }`, the [six fields](#the-six-fields), built when the confirm box opened. Each row shows its status as the progress lines arrive, and the bar shows "2 of 5 done" with **Stop**. Stop aborts every request, and the route then stops researching that business at once (as at its time limit: nothing more is sent or read), so a stopped business stops costing. A business that was searching shows "Couldn't search: You stopped the run before this business finished. Searches it had already made may still be charged.", one still queued "...before this business was searched."
+5. **Finished.** Each row shows its result, and Details has the result card. What it cost isn't shown on screen (the run's total was removed on 2026-12-22, the card's cost on 2026-12-23); it is `costUsd` in the route's reply. A business with a result runs again only when it is asked for again and confirmed. Its new result replaces the old one; if searching again fails or is stopped, the earlier result is kept, with "Searching again didn't finish, so the earlier result is kept." and the reason, because it was paid for. A failed row has **Try again** beside its status, and a row whose search has a gap, or "Not searched", **Search again**: either opens the confirm box for that business only, so nothing runs without a confirm. Neither shows while a run is going.
 
 **The result card** (`result-card.tsx`, from `resultCardView()`), one per business, opened from its row:
 
@@ -2149,7 +2205,7 @@ The person line follows the person's own search: with a route or a lead but the 
 
 **Order (2026-12-23):** **Leads** first, each marked "Lead, not verified", then **Next best option**, then **Other ways in** (the other established routes, with their count; more than 4 start closed). A contact that was found stays above the leads, because it is confirmed and they aren't. **Kept short:** the evidence label shows only when it isn't "Officially published" or "Independently corroborated" (on a lead, only "Historical" or "Conflicting/unresolved"), the next action only on the route to use first and on a lead with one of those labels, the source only when it isn't the value itself, and the explanation only when there is no route to use first. The scope, the read date, the cost and the second status chip aren't on the card; the scope, label, date and explanation are on the Excel file's Contacts sheet. Each route has **Copy email** (an email) or **Copy** (a page or a phone number); without clipboard access the value is selected for Ctrl+C. With the AI on, each named person's route that isn't a lead also has **Use for intro draft** (TR-67), which opens the [intro panel](#the-intro-panel) addressed to that person.
 
-**No links.** As in the [results table](#results-table), every value is plain text, never a link: emails, the source page address (selectable, so it can be copied) and phone numbers.
+**Links.** The source page, and a route that is a page, is a link that opens in a new tab ([Results table](#results-table)). Emails and phone numbers are plain text with Copy. Each route has its **Verified** badge, or "Lead, not verified".
 
 **Failures.** A business whose request fails shows "Couldn't search" with the reason: the route's own message when it sent one, otherwise a fixed one ([Results step messages](#results-step-messages)). A logout (`401`), discovery switched off (`503`) or the rate limit (`429`) would fail every business, so the rest of the queue stops with the same reason; a business already searching finishes. Other failures (`400`, `403`, `413`, `500`, a reply that can't be read, a dropped connection) affect only that business.
 
@@ -2157,17 +2213,17 @@ The person line follows the person's own search: with a route or a lead but the 
 
 **Leaving the page.** While a run is going, or a contact result isn't in an Excel file downloaded since it came in, leaving or reloading the page asks first (`beforeunload`; the browser shows its own words), because the results were paid for and live only in the page. (The bar's own line about this was removed on 2026-12-23.) **Download Excel** clears it (TR-67): the Export step tells the hook which results the file was made from (`downloaded`), so a result that came in while the file was being made, or a business searched again afterwards, still warns. Links inside the app (the admin sidebar) don't trigger the browser's warning.
 
-**Turned off.** With `discoveryEnabled()` false (no key, `TRANSLATOR_AI=off` or `TRANSLATOR_DISCOVERY=off`, read on the server and passed down as a boolean), there are no tick boxes, no bar and no statuses: the Results step is exactly as before.
+**Turned off.** With `discoveryEnabled()` false (no key, `TRANSLATOR_AI=off` or `TRANSLATOR_DISCOVERY=off`, read on the server and passed down as a boolean), there is no Find contacts, no Status column and no search filters. The tick boxes stay, for copying, exporting and removing.
 
 **Demo files.** The synthetic businesses are made up, so the web search won't find them. The run still works. (The confirm box's note about this was removed on 2026-12-23; `usesTestDomains()` and `withoutWebsite()` are kept but unused on screen.)
 
-**Accessibility.** One polite live region says when a business finishes ("Desert Fab Co: contact found", "Desert Fab Co: web search didn't answer", "Desert Fab Co: couldn't search"), when the run is stopped, and when an 11th tick is refused. Everything works by keyboard (native tick boxes and buttons, a native dialog). Statuses have a mark and words, never colour alone. At 375 px nothing scrolls sideways (checked in Chrome).
+**Accessibility.** One polite live region says when a business finishes ("Desert Fab Co: contact found", "Desert Fab Co: web search didn't answer", "Desert Fab Co: couldn't search"), and when the run is stopped. Everything works by keyboard (native tick boxes and buttons, a native dialog). Statuses have a mark and words, never colour alone. At 375 px nothing scrolls sideways (checked in Chrome).
 
-**Nothing is stored.** Ticks, runs and results live in the wizard's React state only, keyed by record ID: no localStorage, sessionStorage, cookies or URL parameters. The server never sees the record ID; the browser matches each result to its row. Start over and a new file clear everything and abort any request.
+**Nothing is stored.** The selection, runs and results live in the wizard's React state only, keyed by record ID: no localStorage, sessionStorage, cookies or URL parameters. The server never sees the record ID; the browser matches each result to its row. Start over and a new file clear everything and abort any request.
 
 ### Excel with contacts
 
-Built in TR-67. The Shortlist sheet's last eight columns (`Find contacts result`, `Contact status`, `Found contact`, `Found route type`, `Found email`, and the card's three groups `Leads`, `Next Best Option`, `Other Ways In`) and the [Contacts sheet](#sheet-contacts) carry what Find contacts found; see [Excel export](#excel-export). The intro draft can use a contact found: [The intro draft](#the-intro-draft) and [The intro panel](#the-intro-panel).
+Built in TR-67. The Shortlist sheet's last eleven columns (`Search status`, `Find contacts result`, `Contact status`, `Found contact`, `Found route type`, `Found email`, `Verification`, `Source URL`, and the card's three groups `Leads`, `Next Best Option`, `Other Ways In`) and the [Contacts sheet](#sheet-contacts) carry what Find contacts found; see [Excel export](#excel-export). The intro draft can use a contact found: [The intro draft](#the-intro-draft) and [The intro panel](#the-intro-panel).
 
 ```mermaid
 flowchart LR
@@ -2175,7 +2231,7 @@ flowchart LR
   I --> F["pickIntroFields(row, chosen contact)"]
   F -->|"still 6 fields, never an email"| AI["/api/translator/ai"]
   C --> X["Download Excel"]
-  X --> S1["Shortlist: 3 contact columns"]
+  X --> S1["Shortlist: 11 contact columns"]
   X --> S2["Contacts: one row per route and lead"]
   X -->|downloaded| W["leave-page warning cleared"]
 ```
@@ -2358,9 +2414,13 @@ The schema's other messages (unknown keys, wrong operator for a field, bad `prio
 | Message | Cause | Raised in |
 |---|---|---|
 | No matches for these criteria, with hints | The shortlist is empty | `diagnoseEmpty()`, `ranking/diagnose.ts`, shown by `ui/no-results.tsx` ([No-results helper](#no-results-helper)) |
-| Tick the businesses you want contacts for, then click Find contacts. | Find contacts with nothing ticked | `DISCOVERY_TEXT.noneTicked`, `discovery/discovery-session.ts` ([Find contacts](#find-contacts)) |
-| You can tick up to 10 businesses for one run. Untick one to choose another. | An 11th tick | `DISCOVERY_TEXT.overCap` |
-| This business has no company name in the file, so we can't look for its contacts. | A disabled tick box (screen readers) | `FIELDS_TEXT.noCompany`, `discovery/fields.ts` |
+| No businesses match your filters | The search and filters leave nothing; the shortlist hasn't changed | `ui/results/shortlist-section.tsx` ([Results table](#results-table)) |
+| One run can search up to 10 businesses. Deselect 2 to continue. | More than 10 selected | `DISCOVERY_TEXT.tooManySelected`, `discovery/discovery-session.ts` ([Find contacts](#find-contacts)) |
+| 1 has no company name, so it can't be searched. | A selected row with no company | `ui/results/bulk-bar.tsx` |
+| 4 more are selected but hidden by your filters. Nothing is done to them. | A filter was set after selecting | `ui/results/bulk-bar.tsx` |
+| The selected businesses have no verified email, and none from your file. | Copy emails with nothing to copy | `ui/results/bulk-bar.tsx` |
+| Your browser didn't allow copying. Allow it and try again, or export the businesses. | The clipboard was refused | `ui/results/bulk-bar.tsx` |
+| Searching again didn't finish, so the earlier result is kept. | A second search of a business failed or was stopped | `DISCOVERY_TEXT.status.keptAfterRetry` |
 | Couldn't search: Please log in as a JCA admin to find contacts. | The login expired (`401`); the rest of the queue stops | The route's message (`DISCOVER_ROUTE_TEXT`), else `DISCOVERY_TEXT.failure.sessionExpired` |
 | Couldn't search: Finding contacts is not available right now. | Discovery switched off on the server (`503`); the rest of the queue stops | The route's message, else `DISCOVERY_TEXT.failure.unavailable` |
 | Couldn't search: You've started a lot of contact searches. Wait a few minutes and try again. | Over 20 requests in 10 minutes (`429`); the rest of the queue stops | The route's message, else `DISCOVERY_TEXT.failure.rateLimited` |
@@ -2376,7 +2436,7 @@ The schema's other messages (unknown keys, wrong operator for a field, bad `prio
 
 | Message | Cause | Raised in |
 |---|---|---|
-| The file couldn't be created. Try again. | `buildWorkbook()` or the download failed, including `assertNoFormulas()` refusing a formula cell. Logs `export-failed` | `ui/export-step.tsx` |
+| The file couldn't be created. Try again. | `buildWorkbook()` or the download failed, including `assertNoFormulas()` refusing a formula cell. Logs `export-failed`. Also above the Results table | `ui/export-step.tsx`, `ui/results/shortlist-section.tsx` |
 | 2 businesses are still being searched for contacts. Their results aren't in the file yet: download again when they finish. | Find contacts still has businesses queued or searching (`stillSearching()`) | `TEXT.stillSearching`, `ui/export-step.tsx` |
 
 ### Errors that mean a bug

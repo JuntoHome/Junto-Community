@@ -18,10 +18,3 @@ export function contactText(name: string | null, title: string | null): ContactT
   if (cut <= 0) return { name, detail: null };
   return { name: name.slice(0, cut), detail: name.slice(cut).replace(/^,?\s+/, "") };
 }
-
-/** Longer than this, a name or a detail is cut to one line, with Show more. */
-const ONE_LINE = 34;
-
-export function isLongContact({ name, detail }: ContactText): boolean {
-  return (name?.length ?? 0) > ONE_LINE || (detail?.length ?? 0) > ONE_LINE;
-}

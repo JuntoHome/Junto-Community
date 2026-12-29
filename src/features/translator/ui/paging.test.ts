@@ -26,6 +26,8 @@ describe("shortlist paging", () => {
     expect(showingText(1, 25, 10)).toBe("Showing 1 to 10 of 25");
     expect(showingText(3, 25, 10)).toBe("Showing 21 to 25 of 25");
     expect(showingText(1, 0, 10)).toBe("Showing 0 of 0");
+    expect(showingText(1, 12, 10, 40)).toBe("Showing 1 to 10 of 12 (filtered from 40)");
+    expect(showingText(1, 40, 10, 40)).toBe("Showing 1 to 10 of 40");
   });
 
   it("shows controls only when there is more than one smallest page", () => {
