@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { buttonClasses } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { ConfirmDialog } from "../confirm-dialog";
+import { ConfirmBusinesses } from "./confirm-businesses";
 import type { ExportScope } from "../../export/scope";
 import { confirmItems, DISCOVERY_TEXT, isRunning, rowDiscovery, runProgress, type ShownRow } from "../../discovery";
 import type { Discovery } from "../discovery/use-discovery";
@@ -117,7 +118,7 @@ export function ShortlistSection({
   }
 
   const pageAllSelected = table.rows.length > 0 && table.rows.every((row) => view.selected.has(row.id));
-  const toConfirm = state?.confirming ? confirmItems(state, shown).length : 0;
+  const toConfirm = state?.confirming ? confirmItems(state, shown) : [];
 
   return (
     <section ref={ref} aria-labelledby="translator-shortlist-heading" className="flex min-w-0 scroll-mt-4 flex-col gap-3">
@@ -169,8 +170,6 @@ export function ShortlistSection({
             },
           }
         }
-        excel={excel.state}
-        onExport={() => exportPart("selected")}
         onRemove={() => {
           opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           setRemoving(selected.map((row) => row.id));
@@ -250,7 +249,8 @@ export function ShortlistSection({
 
       {discovery && state?.confirming && (
         <ConfirmDialog
-          title={DISCOVERY_TEXT.confirm.title(toConfirm)}
+          title={DISCOVERY_TEXT.confirm.title(toConfirm.length)}
+          body={DISCOVERY_TEXT.confirm.body}
           icon="search"
           confirmLabel={DISCOVERY_TEXT.confirm.find}
           onCancel={() => {
@@ -262,7 +262,9 @@ export function ShortlistSection({
             flushSync(() => discovery.confirm(shown));
             focusBack();
           }}
-        />
+        >
+          <ConfirmBusinesses items={toConfirm} />
+        </ConfirmDialog>
       )}
       {removing && (
         <ConfirmDialog

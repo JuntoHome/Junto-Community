@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import type { ExcelState } from "../use-excel-download";
 import { FilterPanel, fieldClasses, Tick } from "./filter-panel";
 import { Menu } from "./menu";
+import { type SelectOption, Select } from "./select";
 import {
   COLUMN_KEYS,
   COLUMNS,
@@ -72,7 +73,6 @@ export function ResultsToolbar({
 }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const searchId = useId();
-  const sortId = useId();
   const panelId = useId();
   const { filters, sort } = view;
   // The search box shows its own text, so it isn't in the button's count.
@@ -126,28 +126,19 @@ export function ResultsToolbar({
           {active > 0 && <span className="rounded-full bg-navy px-1.5 text-[13px] text-white tabular-nums">{active}</span>}
         </button>
 
-        <div className="max-sm:order-last max-sm:basis-full sm:w-52">
-          <label htmlFor={sortId} className="sr-only">
-            {TEXT.sortBy}
-          </label>
-          <select
-            id={sortId}
-            value={`${sort.key}:${sort.direction}`}
-            onChange={(event) => {
-              const [key, direction] = event.target.value.split(":") as [SortKey, SortDirection];
-              dispatch({ type: "sort", sort: { key, direction } });
-            }}
-            className={cn(fieldClasses, "cursor-pointer font-semibold md:h-10!")}
-          >
-            {SORT_KEYS.filter((key) => searchOn || key !== "status").flatMap((key) =>
-              (Object.entries(SORT_WORDS[key]) as [SortDirection, string][]).map(([direction, words]) => (
-                <option key={`${key}:${direction}`} value={`${key}:${direction}`}>
-                  {words}
-                </option>
-              )),
-            )}
-          </select>
-        </div>
+        <Select
+          label={TEXT.sortBy}
+          hideLabel
+          icon="sort"
+          value={`${sort.key}:${sort.direction}`}
+          onChange={(value) => {
+            const [key, direction] = value.split(":") as [SortKey, SortDirection];
+            dispatch({ type: "sort", sort: { key, direction } });
+          }}
+          options={sortOptions(searchOn)}
+          className="max-sm:order-last max-sm:basis-full sm:w-60"
+          triggerClassName="font-semibold md:h-10"
+        />
 
         {!cards && (
           <Menu label={TEXT.columns} icon="columns">
@@ -182,6 +173,25 @@ export function ResultsToolbar({
         <FilterPanel filters={filters} locations={locations} searchOn={searchOn} dispatch={dispatch} />
       </div>
     </div>
+  );
+}
+
+/**
+ * Each sort under its column ("Contact", then "A to Z" and "Z to A"), with an arrow for its direction.
+ * The button shows the whole words, "Contact: A to Z".
+ */
+function sortOptions(searchOn: boolean): SelectOption[] {
+  return SORT_KEYS.filter((key) => searchOn || key !== "status").flatMap((key) =>
+    (Object.entries(SORT_WORDS[key]) as [SortDirection, string][]).map(([direction, words]) => {
+      const [group, rest = words] = words.split(": ");
+      return {
+        value: `${key}:${direction}`,
+        label: rest.charAt(0).toUpperCase() + rest.slice(1),
+        chosenLabel: words,
+        group,
+        icon: direction === "asc" ? "arrowUp" : "arrowDown",
+      };
+    }),
   );
 }
 

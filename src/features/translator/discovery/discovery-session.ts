@@ -102,6 +102,10 @@ export const DISCOVERY_TEXT = Object.freeze({
   confirm: {
     /** "Find contacts for 3 businesses?" */
     title: (count: number) => `Find contacts for ${businesses(count)}?`,
+    /** Under the question. */
+    body: "We search the web for a published contact at each one. You can stop at any time.",
+    /** A tag beside a business that already has a result. */
+    searchedBeforeTag: "Searched before",
     /** Verbatim, as agreed in TR-66. The six fields, nothing else. */
     whatIsSent:
       "For each one, only these details are sent to our server and used in web searches: company, city, state, website, contact name, contact title. Nothing else from your file.",

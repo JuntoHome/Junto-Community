@@ -5,7 +5,6 @@ import { buttonClasses } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
 import { DISCOVERY_TEXT, MAX_BUSINESSES_PER_RUN } from "../../discovery";
-import type { ExcelState } from "../use-excel-download";
 import { emailsToCopy } from "./contact-methods";
 import { copyText } from "./copy-text";
 import { INCOMPLETE_STATES, type TableRow } from "./table-rows";
@@ -13,7 +12,7 @@ import { INCOMPLETE_STATES, type TableRow } from "./table-rows";
 // Every string the bar shows. Plain language, no em-dashes.
 const TEXT = {
   region: "Actions for the selected businesses",
-  hint: "Select businesses to find their contacts, copy emails, export or remove them.",
+  hint: "Select businesses to find their contacts, copy emails or remove them. To export them, use Export above.",
   selected: (count: number) => `${count} selected`,
   /** "2 more are selected but hidden by your filters. Nothing is done to them." */
   hidden: (count: number) =>
@@ -22,7 +21,6 @@ const TEXT = {
   find: (count: number) => (count === 0 ? DISCOVERY_TEXT.confirm.find : DISCOVERY_TEXT.findContacts(count)),
   retry: (count: number) => `Retry incomplete (${count})`,
   copy: "Copy emails",
-  export: "Export",
   remove: "Remove",
   clear: "Clear",
   /** "Copied 3 emails. 2 unverified leads were left out: check those first." */
@@ -30,26 +28,23 @@ const TEXT = {
     `Copied ${count} ${count === 1 ? "email" : "emails"}.${unverified > 0 ? ` ${TEXT.leftOut(unverified)}` : ""}`,
   leftOut: (count: number) => `${count} unverified ${count === 1 ? "lead was" : "leads were"} left out: check ${count === 1 ? "it" : "those"} first.`,
   noEmails: "The selected businesses have no verified email, and none from your file.",
-  copyFailed: "Your browser didn't allow copying. Allow it and try again, or export the businesses.",
+  copyFailed: "Your browser didn't allow copying. Allow it and try again, or export the selected businesses with Export above.",
 } as const;
 
 /**
- * What can be done with the selected businesses: Find contacts, Retry incomplete, Copy emails, Export
- * and Remove, each on exactly `selected`: the selected rows the filters show, on any page. While a
- * run is going it shows how much is done, with Stop.
+ * What can be done with the selected businesses: Find contacts, Retry incomplete, Copy emails and
+ * Remove, each on exactly `selected`: the selected rows the filters show, on any page. Exporting them
+ * is in the toolbar's Export menu. While a run is going it shows how much is done, with Stop.
  *
  * Find contacts and Retry take at most `MAX_BUSINESSES_PER_RUN`: with more selected they say how
- * many to deselect, and never search only some. They, and Export while a file is made, are
- * `aria-disabled`, not `disabled`, so they keep focus (Find contacts gets it back when the confirm
- * box closes). Copy emails takes verified emails and the file's own, and says how many unverified
+ * many to deselect, and never search only some. They are `aria-disabled`, not `disabled`, so they
+ * keep focus (Find contacts gets it back when the confirm box closes). Copy emails takes verified emails and the file's own, and says how many unverified
  * leads it left out.
  */
 export function BulkBar({
   selected,
   selectedHidden,
   search,
-  excel,
-  onExport,
   onRemove,
   onClear,
   findRef,
@@ -64,8 +59,6 @@ export function BulkBar({
     onFind: (rows: readonly TableRow[]) => void;
     onStop: () => void;
   } | null;
-  excel: ExcelState;
-  onExport: () => void;
   onRemove: () => void;
   onClear: () => void;
   /** The Find contacts button, for focus to come back to after the confirm box. */
@@ -136,10 +129,6 @@ export function BulkBar({
               <button type="button" onClick={() => void copyEmails()} className={action}>
                 <Icon name="copy" size={16} className="shrink-0" />
                 {TEXT.copy}
-              </button>
-              <button type="button" onClick={() => excel !== "preparing" && onExport()} aria-disabled={excel === "preparing" || undefined} className={action}>
-                <Icon name="download" size={16} className="shrink-0" />
-                {TEXT.export}
               </button>
               <button type="button" onClick={onRemove} className={buttonClasses("subtle", "xs", "cursor-pointer px-3! text-red-700! hover:border-red-700")}>
                 <Icon name="trash" size={16} className="shrink-0" />

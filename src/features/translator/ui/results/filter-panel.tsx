@@ -1,6 +1,7 @@
 import { type ReactNode, useId } from "react";
 import { cn } from "@/lib/cn";
 import { SEARCH_STATE_WORDS, SEARCH_STATES } from "../../discovery";
+import { type SelectOption, Select } from "./select";
 import { MIN_SCORES, type TableFilters, type TableViewAction } from "./table-view";
 
 // Plain language, no em-dashes.
@@ -10,6 +11,8 @@ const TEXT = {
   contactInfo: "Email or phone",
   location: "Location",
   anyLocation: "Any location",
+  cityState: "City and state",
+  stateOnly: "State only",
   score: "Score",
   anyScore: "Any score",
   atLeast: (score: number) => `${score} or more`,
@@ -48,42 +51,27 @@ export function FilterPanel({
             )}
           </Field>
         ))}
-        <Field label={TEXT.score}>
-          {(id) => (
-            <select
-              id={id}
-              value={filters.minScore ?? ""}
-              onChange={(event) => set({ minScore: event.target.value === "" ? null : Number(event.target.value) })}
-              className={cn(fieldClasses, "cursor-pointer")}
-            >
-              <option value="">{TEXT.anyScore}</option>
-              {MIN_SCORES.map((score) => (
-                <option key={score} value={score}>
-                  {TEXT.atLeast(score)}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
+        <Select
+          label={TEXT.score}
+          icon="gauge"
+          value={filters.minScore === null ? "" : String(filters.minScore)}
+          highlight={filters.minScore !== null}
+          onChange={(value) => set({ minScore: value === "" ? null : Number(value) })}
+          options={[
+            { value: "", label: TEXT.anyScore, leading: <ScoreMeter filled={0} /> },
+            ...MIN_SCORES.map((score, index) => ({ value: String(score), label: TEXT.atLeast(score), leading: <ScoreMeter filled={MIN_SCORES.length - index} /> })),
+          ]}
+        />
         {(locations.length > 1 || filters.location !== null) && (
-          <Field label={TEXT.location}>
-            {(id) => (
-              <select
-                id={id}
-                value={filters.location ?? ""}
-                onChange={(event) => set({ location: event.target.value === "" ? null : event.target.value })}
-                className={cn(fieldClasses, "cursor-pointer")}
-              >
-                <option value="">{TEXT.anyLocation}</option>
-                {/* A location a new search took out of the list stays choosable while it is the filter. */}
-                {[...new Set([...locations, ...(filters.location === null ? [] : [filters.location])])].map((location) => (
-                  <option key={location} value={location}>
-                    {location}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
+          <Select
+            label={TEXT.location}
+            icon="pin"
+            value={filters.location ?? ""}
+            highlight={filters.location !== null}
+            searchable={locations.length > 8}
+            onChange={(value) => set({ location: value === "" ? null : value })}
+            options={locationOptions(locations, filters.location)}
+          />
         )}
       </div>
 
@@ -102,6 +90,31 @@ export function FilterPanel({
         {searchOn && <Tick label={TEXT.latestRun} checked={filters.latestRun} onChange={() => set({ latestRun: !filters.latestRun })} />}
       </div>
     </div>
+  );
+}
+
+/**
+ * Any location first, then the places with a city, then those with only a state. A location a new
+ * search took out of the list stays choosable while it is the filter.
+ */
+function locationOptions(locations: readonly string[], current: string | null): SelectOption[] {
+  const all = [...new Set([...locations, ...(current === null ? [] : [current])])];
+  const place = (location: string, group: string): SelectOption => ({ value: location, label: location, group, icon: "pin" });
+  return [
+    { value: "", label: TEXT.anyLocation, icon: "globe" },
+    ...all.filter((location) => location.includes(",")).map((location) => place(location, TEXT.cityState)),
+    ...all.filter((location) => !location.includes(",")).map((location) => place(location, TEXT.stateOnly)),
+  ];
+}
+
+/** Four small bars, `filled` of them dark: how high a score the option asks for. Decorative. */
+function ScoreMeter({ filled }: { filled: number }) {
+  return (
+    <span className="flex h-3.5 items-end gap-px">
+      {[0, 1, 2, 3].map((bar) => (
+        <span key={bar} className={cn("w-[3px] rounded-[1px]", bar < filled ? "bg-navy" : "bg-fog")} style={{ height: `${40 + bar * 20}%` }} />
+      ))}
+    </span>
   );
 }
 

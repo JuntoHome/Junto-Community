@@ -82,6 +82,8 @@ const paths = {
     </>
   ),
   check: <path d="M5 12.5l4.5 4.5L19 7" />,
+  sort: <path d="M7 4v16M3.5 7.5L7 4l3.5 3.5M17 20V4M13.5 16.5L17 20l3.5-3.5" />,
+  gauge: <path d="M4 18a8 8 0 1 1 16 0M12 18l4-5" />,
   globe: (
     <>
       <circle cx="12" cy="12" r="9" />
