@@ -225,6 +225,16 @@ describe("buildResultEnvelope: the explanation", () => {
     expect(envelope.explanation).toBe(RESULT_TEXT.notSearched);
   });
 
+  it("not searched, but the website read is in another state", async () => {
+    const { envelope } = await envelopeFor("t02-general-inbox", {
+      named: { costUsd: 0 },
+      nextBest: { costUsd: 0 },
+      change: (named) => ({ ...named, siteWhereabouts: { agrees: false, otherStates: ["IL"] } }),
+    });
+    expect(envelope.targetStatus).toBe("not_searched");
+    expect(envelope.explanation).toMatch(/^This business wasn't searched.* The website in your list may belong to another company: its addresses are in Illinois/);
+  });
+
   it("never holds a value from a page: only the row's name and fixed text", async () => {
     for (const name of WORLDS) {
       const { envelope } = await envelopeFor(name);

@@ -55,6 +55,7 @@ import {
   type FoundChannel,
   type ResearchBudget,
   type ResearchDeps,
+  type SiteWhereabouts,
 } from "./research-session";
 import { discoveryInputSchema } from "./schema";
 import { RESEARCH_STEPS } from "./steps";
@@ -70,6 +71,7 @@ export {
   type ResearchBudget,
   type ResearchDeps,
   type ResearchProgress,
+  type SiteWhereabouts,
 } from "./research-session";
 
 const { research, time, cost, fetching } = DISCOVERY_LIMITS;
@@ -107,6 +109,8 @@ export type NamedResearch = {
   siteDomain: string | null;
   /** None of the business's own pages could be read, though we tried. */
   ownSiteUnread: boolean;
+  /** Whether the row's website fits its state or contact, or shows addresses in other states only. */
+  siteWhereabouts: SiteWhereabouts;
   /** Alternate mail domains approved on the business's own pages (T04), or proven by where their website leads. */
   knownDomains: KnownDomain[];
   /** One entry per search and per page read, in order. */

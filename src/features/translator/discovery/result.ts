@@ -20,6 +20,8 @@
  *   AI: the person, the next best option, then what limits the answer.
  * The person in the row is never replaced or hidden: their own address is only ever the target or
  * a lead (`intended_named`), and another person is always `alternative_named`.
+ * **A website that may be another company's** (its addresses are only in other states than the
+ * row's, and it never names the row's contact): every route becomes a lead, and the explanation says so.
  * Deterministic. This module is pure (no React, no I/O).
  */
 import type { DEPARTMENT_LOCAL_PARTS } from "./evidence-check";
@@ -29,6 +31,7 @@ import { registrableDomain } from "./evidence-check";
 import { rankRoutes, type CandidateSource, type NextBestOption, type RouteCandidate } from "./next-best-option";
 import type { NamedResearch } from "./research";
 import { LIMIT_KINDS, RESEARCH_STAGE_WORDS, resultEnvelopeSchema } from "./schema";
+import { stateCode, stateName } from "./us-states";
 import type { ContactRoute, DiscoveryInput, Evidence, LimitKind, PathwayStatus, ResearchStage, ResultEnvelope, RouteType } from "./types";
 
 const { sizes } = DISCOVERY_LIMITS;
@@ -61,7 +64,7 @@ export const RESULT_TEXT = Object.freeze({
   notFound: (name: string) => `Couldn't find an email for ${name}.`,
   /** An unverified address in their name is shown as a lead. */
   leadFound: (name: string) => `Couldn't verify an email for ${name}. A possible address is shown as a lead: check it before using it.`,
-  noName: "Your list has no contact name for this business, so we looked for a way to reach the business itself.",
+  noName: "Your list has no contact name we can search for at this business, so we looked for a way to reach the business itself.",
   conflict: (name: string) => `Found an email for ${name}, but the pages disagree about their role, so it isn't confirmed.`,
   notSearched: "This business wasn't searched: the budget had run out.",
   unconfirmed: "An address was reported but no page we could read showed it, so it isn't offered.",
@@ -77,6 +80,9 @@ export const RESULT_TEXT = Object.freeze({
     phone: "The company publishes a phone number, shown as the next best option.",
     named_link: "A contact page on the company's website is shown as the next best option.",
   } satisfies Record<RouteType, string>,
+  /** Every address on the site is in other states and nothing on it fits the row: likely a company with the same name. */
+  otherCompany: (states: readonly string[], state: string) =>
+    `The website in your list may belong to another company: its addresses are in ${states.join(", ")}, not ${state}. Nothing found there counts as verified. Check the website first.`,
   leadsOnly: "Only unconfirmed leads were found: check them before using them.",
   /** After `leadFound`, which already says to check the person's lead. */
   otherLeadsToo: "The other contacts shown aren't confirmed either.",
@@ -118,6 +124,7 @@ export const RESULT_TEXT = Object.freeze({
     leadConflict: "The pages disagree about this person's role. Check it before using this address.",
     leadHistorical: "Only old sources show this, so it may be out of date. Check it before using it.",
     lead: "Not confirmed: check this before using it.",
+    leadOtherCompany: "This may belong to another company: check the website before using it.",
   },
   /** By month: a page's date is often only the web search's reading of it. */
   dated: (date: string) => `This page seems to be from ${new Date(date).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}.`,
@@ -136,8 +143,22 @@ export type ResultMeta = {
 
 const EMAIL_TYPES: readonly RouteType[] = Object.freeze(["intended_named", "alternative_named", "branch", "department", "general", "corporate", "other_address"]);
 
-function nextActionFor(candidate: RouteCandidate): string {
+/** At most this many states are named in the explanation. */
+const STATES_NAMED = 3;
+
+/**
+ * The other states the row's website puts the business in, or null when the site fits the row or
+ * says too little. An accepted target settles it: the site names the row's own contact.
+ */
+function otherCompanyStates(named: NamedResearch, nextBest: NextBestOption | null, input: DiscoveryInput): string[] | null {
+  const { agrees, otherStates } = nextBest?.siteWhereabouts ?? named.siteWhereabouts;
+  if (named.targetStatus === "accepted" || agrees || otherStates.length === 0 || input.state === null) return null;
+  return otherStates.slice(0, STATES_NAMED).map(stateName);
+}
+
+function nextActionFor(candidate: RouteCandidate, otherCompany: boolean): string {
   const text = RESULT_TEXT.nextAction;
+  if (otherCompany) return text.leadOtherCompany;
   if (candidate.standing === "target") return text.target;
   if (candidate.standing === "lead") {
     if (candidate.label === "conflicting_unresolved") return text.leadConflict;
@@ -201,13 +222,14 @@ function pathwayOf(candidates: readonly RouteCandidate[]): PathwayStatus {
 }
 
 /** The explanation: the person, then the next best option, then what limits the answer. */
-function explain(named: NamedResearch, nextBest: NextBestOption | null, candidates: readonly RouteCandidate[], unconfirmed: number, input: DiscoveryInput): string {
+function explain(named: NamedResearch, nextBest: NextBestOption | null, candidates: readonly RouteCandidate[], unconfirmed: number, input: DiscoveryInput, otherStates: string[] | null): string {
   const name = input.contactName;
   const target = candidates.find((candidate) => candidate.standing === "target");
   if (target !== undefined && name !== null && (target.label === "officially_published" || target.label === "independently_corroborated")) {
     return RESULT_TEXT.found[target.label](name);
   }
-  if (named.targetStatus === "not_searched") return RESULT_TEXT.notSearched;
+  const elsewhere = otherStates === null ? [] : [RESULT_TEXT.otherCompany(otherStates, stateName(stateCode(input.state ?? "") ?? ""))];
+  if (named.targetStatus === "not_searched") return [RESULT_TEXT.notSearched, ...elsewhere].join(" ");
 
   const sentences: string[] = [];
   const conflicted = candidates.some((candidate) => candidate.routeType === "intended_named" && candidate.label === "conflicting_unresolved");
@@ -215,6 +237,7 @@ function explain(named: NamedResearch, nextBest: NextBestOption | null, candidat
   sentences.push(
     name === null ? RESULT_TEXT.noName : conflicted ? RESULT_TEXT.conflict(name) : personLead ? RESULT_TEXT.leadFound(name) : RESULT_TEXT.notFound(name),
   );
+  sentences.push(...elsewhere);
   if (unconfirmed > 0 && !personLead) sentences.push(RESULT_TEXT.unconfirmed);
 
   const primary = candidates.find((candidate) => candidate.standing === "recommended");
@@ -256,7 +279,11 @@ export function buildResultEnvelope(named: NamedResearch, nextBest: NextBestOpti
   const channels = nextBest?.channels ?? named.channels;
   const targetEmail = named.targetStatus === "accepted" ? named.targetEmail : null;
   const ranked = rankRoutes(input, addresses, channels, targetEmail, now);
-  const candidates = ranked.candidates.slice(0, sizes.routesPerBusiness);
+  // A website that may be another company's proves nothing about this one: all it gave are leads.
+  const otherStates = otherCompanyStates(named, nextBest, input);
+  const candidates = ranked.candidates
+    .slice(0, sizes.routesPerBusiness)
+    .map((candidate): RouteCandidate => (otherStates === null ? candidate : { ...candidate, standing: "lead" }));
   const { evidence, ids } = assignEvidence(candidates);
 
   const routes: ContactRoute[] = candidates.map((candidate, index) => ({
@@ -269,7 +296,7 @@ export function buildResultEnvelope(named: NamedResearch, nextBest: NextBestOpti
     evidenceLabel: candidate.label,
     evidenceIds: ids[index],
     dateNote: dateNoteFor(candidate),
-    nextAction: nextActionFor(candidate),
+    nextAction: nextActionFor(candidate, otherStates !== null),
   }));
   const idsWith = (standing: RouteCandidate["standing"][]) => routes.filter((_, index) => standing.includes(candidates[index].standing)).map((route) => route.routeId);
   const established = idsWith(["target", "recommended"]);
@@ -286,7 +313,7 @@ export function buildResultEnvelope(named: NamedResearch, nextBest: NextBestOpti
     trace: [...named.trace, ...(nextBest?.trace ?? [])].map((entry) => ({ ...entry })),
     reasonForStop: named.reasonForStop,
     limitsHit,
-    explanation: explain(named, nextBest, candidates, ranked.unconfirmed, input),
+    explanation: explain(named, nextBest, candidates, ranked.unconfirmed, input, otherStates),
     costUsd: named.costUsd + (nextBest?.costUsd ?? 0),
     model: named.model,
     promptVersion: named.promptVersion,

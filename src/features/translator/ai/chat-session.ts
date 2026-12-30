@@ -415,7 +415,7 @@ const interviewReplySchema = z.object({
 /**
  * Turns `postAi()`'s result (anything but `aborted`, which the hook drops) into `received` or
  * `failed`. A failure carries its kind and the message for it (`failureMessage()`: the AI-failure
- * text, the login text, or the route's own text for 413, 429 and 400). A `200` whose JSON isn't a
+ * text, the login text, or the route's own text for 402, 413, 429 and 400). A `200` whose JSON isn't a
  * usable interview reply counts as the AI failing.
  */
 export function interpretAiResult(result: Exclude<PostAiResult, { kind: "aborted" }>): ChatOutcome {

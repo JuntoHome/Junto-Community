@@ -460,6 +460,7 @@ export const DISCOVER_ERROR_CODES = [
   "bad_request",
   "too_large",
   "rate_limited",
+  "no_credits",
   "server_error",
 ] as const;
 export type DiscoverErrorCode = (typeof DISCOVER_ERROR_CODES)[number];

@@ -70,6 +70,12 @@ const BLOCKS = new Set([
   "th", "thead", "tr", "ul",
 ]);
 
+/**
+ * Links and buttons side by side look like separate words, often with only a stylesheet between
+ * them. Without a space "hr@acme.example" and "Our values" became "hr@acme.exampleOur".
+ */
+const CONTROLS = new Set(["a", "button"]);
+
 /** An attribute's value, or null. Attribute names are already lowercase in HTML. */
 const attribute = (element: Element, name: string) => element.attrs.find((attr) => attr.name === name)?.value ?? null;
 
@@ -212,11 +218,15 @@ class TextBuilder {
   length = 0;
   /** True at the start and after a space: the next space is dropped. */
   private afterSpace = true;
+  /** True after a link's or button's edge: a letter or digit on both sides of it gets a space between. */
+  private atEdge = false;
 
   add(raw: string) {
     let text = unscrambled(raw.replace(INVISIBLE, "")).replace(/\s+/g, " ");
     if (this.afterSpace && text.startsWith(" ")) text = text.slice(1);
     if (text === "") return;
+    if (this.atEdge && /[\p{L}\p{N}]$/u.test(this.parts.at(-1) ?? "") && /^[\p{L}\p{N}]/u.test(text)) text = ` ${text}`;
+    this.atEdge = false;
     this.parts.push(text);
     this.length += text.length;
     this.afterSpace = text.endsWith(" ");
@@ -224,6 +234,12 @@ class TextBuilder {
 
   space() {
     this.add(" ");
+  }
+
+  /** The start or end of an element: a space for a block, a word's edge for a link or button. */
+  edge(tagName: string) {
+    if (BLOCKS.has(tagName)) this.space();
+    else if (CONTROLS.has(tagName)) this.atEdge = true;
   }
 
   toString() {
@@ -276,7 +292,7 @@ export function extractPageText(html: string, pageUrl: string): PageText {
     if (step.exit) {
       const { node, start, mailto } = step;
       for (const value of mailto) found.push({ value, foundAs: "mailto", start, end: builder.length });
-      if (BLOCKS.has(node.tagName)) builder.space();
+      builder.edge(node.tagName);
       continue;
     }
     const { node } = step;
@@ -287,7 +303,7 @@ export function extractPageText(html: string, pageUrl: string): PageText {
     if (!("tagName" in node)) continue; // comments and the doctype
     const element = node as Element;
     if (isHidden(element)) continue;
-    if (BLOCKS.has(element.tagName)) builder.space();
+    builder.edge(element.tagName);
 
     // Cloudflare's protection: the decoded address takes the place of "[email protected]".
     const code = attribute(element, "data-cfemail");
@@ -298,7 +314,7 @@ export function extractPageText(html: string, pageUrl: string): PageText {
       builder.add(cloudflare);
       found.push({ value: cloudflare, foundAs: "cloudflare", start, end: builder.length });
       decoded.push({ start, end: builder.length });
-      if (BLOCKS.has(element.tagName)) builder.space();
+      builder.edge(element.tagName);
       continue;
     }
 
@@ -496,7 +512,7 @@ export function extractContactChannels(html: string, pageUrl: string): ContactCh
       }
       if (tel !== null) tels.push({ value: tel, start, end: builder.length });
       if (href !== null) anchors.push({ href, start, end: builder.length });
-      if (BLOCKS.has(node.tagName)) builder.space();
+      builder.edge(node.tagName);
       continue;
     }
     const { node } = step;
@@ -507,7 +523,7 @@ export function extractContactChannels(html: string, pageUrl: string): ContactCh
     if (!("tagName" in node)) continue;
     const element = node as Element;
     if (isHidden(element)) continue;
-    if (BLOCKS.has(element.tagName)) builder.space();
+    builder.edge(element.tagName);
 
     // A contact form needs a message box (TR-68 real-web check): a form with only text inputs was a
     // site search, a newsletter signup or a page-wide wrapper form (ASP.NET's form1) on real sites.

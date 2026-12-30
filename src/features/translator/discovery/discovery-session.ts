@@ -172,6 +172,7 @@ export const DISCOVERY_TEXT = Object.freeze({
     sessionExpired: "Your login has expired. Log in again, then find contacts.",
     unavailable: "Finding contacts is not available right now.",
     rateLimited: "You've started a lot of contact searches. Wait a few minutes and try again.",
+    noCredits: "Finding contacts is unavailable because the OpenAI account has no credits. Ask your administrator to add some, then try again.",
     badRequest: "The request couldn't be read. Refresh the page and try again.",
     stopped: "You stopped the run before this business finished. Searches it had already made may still be charged.",
     notStarted: "You stopped the run before this business was searched.",
@@ -189,7 +190,7 @@ export const DISCOVERY_TEXT = Object.freeze({
     contactUnread: (name: string) => `Your contact, ${name}: not found in the pages we could read`,
     /** "Your contact, Dana Ruiz: not searched" */
     contactNotSearched: (name: string) => `Your contact, ${name}: not searched`,
-    noContactName: "Your list has no contact name for this business.",
+    noContactName: "Your list has no contact name we can search for at this business.",
     yourContact: "Your contact",
     nextBestRoute: "Next best option",
     otherRoutes: "Other ways in",
@@ -537,7 +538,7 @@ export type DiscoverOutcome = { type: "done"; result: ResultEnvelope } | { type:
 /**
  * Turns `postDiscover()`'s result (anything but `aborted`, which the hook drops) into `done` or
  * `failed`. The route's own message is shown when it sent one. A logout (401), discovery switched
- * off (503) and the rate limit (429) hit every business, so they stop the rest of the queue.
+ * off (503), the rate limit (429) and an account with no credits hit every business, so they stop the rest of the queue.
  */
 export function discoverOutcome(outcome: Exclude<PostDiscoverResult, { kind: "aborted" }>): DiscoverOutcome {
   const text = DISCOVERY_TEXT.failure;
@@ -550,6 +551,8 @@ export function discoverOutcome(outcome: Exclude<PostDiscoverResult, { kind: "ab
       return { type: "failed", message: outcome.error ?? text.unavailable, stopRun: true };
     case "rate-limited":
       return { type: "failed", message: outcome.error ?? text.rateLimited, stopRun: true };
+    case "no-credits":
+      return { type: "failed", message: outcome.error ?? text.noCredits, stopRun: true };
     case "bad-request":
       return { type: "failed", message: outcome.error ?? text.badRequest, stopRun: false };
     case "server-error":

@@ -22,9 +22,10 @@ import {
   PROPOSAL_TEXT,
   REVISE_TEXT,
   settleRevision,
+  shouldSwitchToForm,
 } from "./chat-session";
 import { diffBriefs } from "./diff-brief";
-import { FALLBACK_TEXT } from "./fallback";
+import { failureActions, FALLBACK_TEXT } from "./fallback";
 import { MAX_MESSAGES } from "./request-schema";
 
 /** Applies the actions in order, starting from a new chat. */
@@ -119,6 +120,16 @@ describe("chatReducer", () => {
       draft: "Owners in Phoenix",
     });
     // Send retries it.
+    expect(canSend(state, state.draft)).toBe(true);
+  });
+
+  it("no credits shows the server's text, never switches to the form on its own, and Send still works", () => {
+    const error = "The AI is unavailable because the OpenAI account has no credits.";
+    const failed = (requestId: number) => ({ ...interpretAiResult({ kind: "no-credits", error }), requestId }) as ChatAction;
+    const state = run(send("Owners in Phoenix"), failed(1), send("Owners in Phoenix"), failed(2));
+    expect(state).toMatchObject({ status: "error", error, failureKind: "no-credits", failures: 0, draft: "Owners in Phoenix" });
+    expect(shouldSwitchToForm(state)).toBe(false);
+    expect(failureActions("no-credits")).toEqual({ tryAgain: false, useForm: true, logIn: false, startOverChat: false });
     expect(canSend(state, state.draft)).toBe(true);
   });
 

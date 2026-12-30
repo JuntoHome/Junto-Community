@@ -115,6 +115,7 @@ The checks run in this order; the first that fails answers.
 | 8 | 413 | Keep your note under 300 characters. | The intro `goal` over 300 characters | |
 | 9 | 429 | You've sent a lot of requests. Wait a few minutes and try again. | Over 30 requests in 10 minutes | `translator_ai_rate_limited` |
 | 10 | 504 | The AI took too long to answer. Try again, or use the form. | An attempt got no answer within 12 seconds, or the request ran past 25 seconds | `translator_ai_timeout` |
+| 10 | 402 | The AI is unavailable because the OpenAI account has no credits. Ask your administrator to add some, or use the form. | OpenAI answered `credit_balance_exhausted`: the account's credits are used up. Rate and spending limits are the 502 below | `translator_ai_no_credits` |
 | 10 | 502 | The AI couldn't answer right now. Try again, or use the form. | OpenAI returned an error, an empty answer or a refusal | `translator_ai_upstream`, `translator_ai_empty` |
 | 10 | 502 | The AI gave an answer I couldn't use. Your last criteria are kept. Try again or use the form. | Interview only: the reply wasn't in the format twice in a row (TR-42) | `translator_ai_unusable` |
 | 10 | 502 | The draft came back too long. Try again. | Intro only: the draft was over 200 words (TR-48) | `translator_ai_intro_too_long` |
@@ -204,12 +205,13 @@ The run cap ($3.00) and the 10 businesses per run are kept by the browser (TR-66
 type DiscoverLine =
   | { type: "progress"; step: number; of: 6; stage: ResearchStage }   // as each research step starts
   | { type: "result"; result: ResultEnvelope }                         // once, last
-  | { type: "error"; code: "server_error"; message: string };         // once, last, instead of the result
+  | { type: "error"; code: "server_error" | "no_credits"; message: string };   // once, last, instead of the result
 ```
 
 - **Progress lines** come in step order, one as each step starts. Named research stops early when the person's email is accepted, so a business can end at step 2. The Next Best Option has no progress line of its own.
 - **The result line** holds the result envelope (`resultEnvelopeSchema`, [translator/README.md](translator/README.md#the-result-for-each-business)), checked before it is sent.
 - **An error line** ends the stream when something fails after it started (a bug, or a result that fails its check): `server_error`, "Something went wrong on our side. Try again in a moment.", logged as `translator_ai_discover_server_error`.
+- **No credits** is an error line too: `no_credits`, "Finding contacts is unavailable because the OpenAI account has no credits. Ask your administrator to add some, then try again.", logged as `translator_ai_discover_no_credits`. It is sent when OpenAI answers `credit_balance_exhausted` before any search of this business was answered, and research stops at once. When some were answered, the result line is sent with what they found.
 - **A limit is not an error.** A business stopped at its time or cost limit still gets its result line, which says so; the route logs `translator_ai_discover_timeout` or `translator_ai_discover_cost_cap`. When every search call failed, the result line is still sent, and `translator_ai_discover_upstream` is logged.
 - **A browser that goes away** (the stream is cancelled or the request aborted: Stop, or leaving the page) stops the research at once, as at the time limit: nothing more is sent to the web search or read, no result or error line is sent, and nothing is logged.
 

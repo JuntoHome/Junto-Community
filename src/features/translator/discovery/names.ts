@@ -4,6 +4,7 @@
  * - `splitContact(name, title)`: "Dana Ruiz, Managing Partner (founder)" in the name column is a
  *   name and a title. Searched as one quoted phrase it matches no page, and no page's text ever
  *   counts as showing it.
+ * - `firstPerson(name)`: "Dana Ruiz and Omar Webb" is two people. A search is for one, so the first.
  * - `personNames(name)`: the name as written, without middle initials or a suffix, and with the usual
  *   short form of the first name ("Michael A. Ortiz" is also "Michael Ortiz" and "Mike Ortiz"). The last
  *   name always has to match.
@@ -33,9 +34,21 @@ const TITLE_SEPARATOR = /\s*(?:,|\s[-\u2013\u2014]\s|\||\()\s*/;
 /** A bracket right after the first name, with more of the name after it. */
 const NAME_IN_BRACKETS = /^\s*([^\s,()]+)\s+\(([^()]*)\)\s+(?=\p{L})/u;
 
+/** Short forms in a title whose full stop doesn't end the sentence: "Sr. Manager". */
+const TITLE_SHORT_FORMS = new Set(["sr", "jr", "exec", "asst", "assoc", "dir", "mgr", "gen", "vp", "v", "p", "dept", "mktg", "dr", "st", "no"]);
+
+/** The title without the notes after it: "Owner. Runs it day to day since May" is "Owner". A semicolon ends it too. */
+function withoutNotes(title: string): string {
+  for (const end of title.matchAll(/\s*(?:;|\.\s+(?=\p{Lu}))/gu)) {
+    const before = title.slice(0, end.index);
+    if (end[0].includes(";") || !TITLE_SHORT_FORMS.has(wordsOf(before).at(-1) ?? "")) return before;
+  }
+  return title;
+}
+
 /**
  * A row's contact name and title, apart. The name column's text after its first separator is the
- * title when it holds a job word; the title column wins when it has a value. Anything else
+ * title when it holds a job word, up to the first sentence's end; the title column wins when it has a value. Anything else
  * ("Ruiz, Dana", "Dana Ruiz, Jr.") is left as written.
  */
 export function splitContact(written: string | null, title: string | null): { name: string | null; title: string | null } {
@@ -49,8 +62,17 @@ export function splitContact(written: string | null, title: string | null): { na
   const rest = name.slice(at.index + at[0].length);
   // The part before must read as a name on its own: "Owner, Dana Ruiz" and "Ruiz (Owner)" stay as they are.
   if (wordsOf(first).length < 2 || holdsRole(first) || !holdsRole(rest)) return { name, title };
-  const found = tidy(rest.replace(/\([^)]*\)?/g, " ").replace(/\)/g, " ")).replace(/[,;|\s-]+$/, "");
+  const found = tidy(withoutNotes(rest.replace(/\([^)]*\)?/g, " ").replace(/\)/g, " "))).replace(/[,;|\s-]+$/, "");
   return { name: first, title: title ?? (found === "" ? null : found) };
+}
+
+/**
+ * The first of two or more people in one cell. Only when each part is a whole name: "Dana and Omar
+ * Ruiz" is left as written.
+ */
+export function firstPerson(name: string): string {
+  const people = name.split(/\s+(?:and|&)\s+|\s*[/;]\s*/i).map(tidy);
+  return people.length > 1 && people.every((person) => wordsOf(person).length >= 2) ? people[0] : name;
 }
 
 const NAME_SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv"]);

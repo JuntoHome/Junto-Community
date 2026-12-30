@@ -9,13 +9,13 @@
  * How it goes:
  * 1. Build the instructions (`buildResearchInstructions()`) and call `webSearch` inside
  *    `withTimeout()` with `time.callTimeoutMs`.
- * 2. A failed call gives its code (`timeout`, `upstream`, `empty`). It still counts as one search:
+ * 2. A failed call gives its code (`timeout`, `no_credits`, `upstream`, `empty`). It still counts as one search:
  *    it may have been billed.
  * 3. A query the search changed (`queriesRun` isn't exactly our query) gives `query_changed`: its
  *    evidence isn't from our query, so it is never used (TR-57 question 1). The searches count.
  * 4. A reply that isn't valid JSON in `researchReplySchema` is `unusable`. One bad source in a good
  *    reply is only left out (`readResearchReply()`).
- * 5. Any of these gets one retry, after a short pause for a failed call (a rate limit or an outage
+ * 5. Any of these but `no_credits` gets one retry, after a short pause for a failed call (a rate limit or an outage
  *    often lasts a moment); a badly formatted reply's retry carries a format reminder, as
  *    `interview.ts` does. The retry searches again, so it counts as another search. A second
  *    failure is final. With `canRetry: false` there is no retry: the first failure is final. The research loop (TR-63) sets it when fewer than 2 searches are left, so the retry
@@ -135,7 +135,8 @@ export async function runResearchStep(
   };
 
   const first = settle(await attempt());
-  if (first.ok || !canRetry) return first;
+  // With no credits left, the retry would be refused too.
+  if (first.ok || !canRetry || first.code === "no_credits") return first;
   counts.retries = 1;
   if (first.code === "timeout" || first.code === "upstream") await wait(DISCOVERY_LIMITS.time.retryDelayMs);
   return settle(await attempt(first.code === "unusable" ? RUN_STEP_TEXT.formatReminder : undefined));

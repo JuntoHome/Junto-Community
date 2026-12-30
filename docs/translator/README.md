@@ -1281,7 +1281,7 @@ The conversation itself (TR-44). The user types what they need, the AI asks shor
 - **Timeout:** 12 seconds per attempt and 25 seconds per request, retry included (`AI_ATTEMPT_TIMEOUT_MS` and `AI_REQUEST_TIMEOUT_MS` in `ai/guardrails.ts`, TR-42). The OpenAI client has the 12-second timeout and `maxRetries: 0`, and `withTimeout()` holds both limits even if the SDK doesn't. `maxDuration = 30` in `route.ts` ([Checking the AI's reply](#checking-the-ais-reply)).
 - **No memory.** Each request is answered on its own. The chat history comes from the browser with every interview request, so an admin could send made-up assistant turns; that is accepted (admins only, nothing secret in the instructions). The schema refuses a `system` message, so the browser can't replace the instructions.
 - **Nothing stored.** Not in Supabase, files or a cache, and the route asks OpenAI not to store the response (`store: false`). Replies are `Cache-Control: no-store`.
-- **No logs except a code.** The only output is `console.error("translator_ai_<code>")` with `timeout`, `upstream`, `empty`, `unusable` (TR-42), `intro_too_long` (TR-48), `rate_limited`, `bad_request` or `server_error` (a dependency such as the admin check threw before the AI was called: the route still answers `500` JSON, "Something went wrong on our side. Try again, or use the form."). Never the body, the chat, the summary, the intro fields, the reply, a note or an error's message.
+- **No logs except a code.** The only output is `console.error("translator_ai_<code>")` with `timeout`, `no_credits`, `upstream`, `empty`, `unusable` (TR-42), `intro_too_long` (TR-48), `rate_limited`, `bad_request` or `server_error` (a dependency such as the admin check threw before the AI was called: the route still answers `500` JSON, "Something went wrong on our side. Try again, or use the form."). Never the body, the chat, the summary, the intro fields, the reply, a note or an error's message.
 - **The admin session.** The route is in the `proxy.ts` matcher, so an expired access token is refreshed before the route checks the admin, as on `/admin` pages.
 
 #### The AI instructions
@@ -1321,7 +1321,7 @@ The rules the AI follows (TR-41), written as code in one place so they are easy 
 - **The prompt's size:** about 2,600 words before the data block since the QA fixes (2,165 for the first 2.1).
 - **Read the prompts as plain files:** [`__fixtures__/instructions/interview.txt`](../../src/features/translator/__fixtures__/instructions/interview.txt) (built from the synthetic sample's summary), [`__fixtures__/instructions/interview-revise.txt`](../../src/features/translator/__fixtures__/instructions/interview-revise.txt) (the Results step's, with the example summary and the business owner brief) and [`__fixtures__/instructions/intro.txt`](../../src/features/translator/__fixtures__/instructions/intro.txt). The interview prompt is about 2,900 words with its data block.
 - **How to change a prompt:** edit `ai/instructions.ts`, run `npm run test -- -u instructions` to rewrite the text fixtures, give the reason for the change in the PR (as for the TR-30 golden files), and bump `PROMPT_VERSION`. Then try the conversations against the real model with the synthetic sample (the fake AI can't show tone); prompt 2.0 was tuned this way on gpt-4o-mini and gpt-4.1-mini, and prompt 2.1 on gpt-4.1-mini and gpt-4.1, with seven scripted conversations (a city first, a job seeker, a Results step change, a step-by-step and a one-message business owner, small talk, and an importance order).
-- **The model** is gpt-4.1 since prompt 2.1 (`aiModel()` in `ai/client.ts`, `OPENAI_MODEL` overrides it). In the same seven conversations it followed the rules far better than gpt-4.1-mini (one question, no recaps or extra questions, the ready ending, the right answer to "a city first"), answered in about 1 to 2 seconds against 2 to 4, and never put its reply in OpenAI's "refusal" field, which gpt-4.1-mini did about once in 15 calls (the patron saw "The AI didn't respond"). It costs about five times as much per token, a few cents per chat.
+- **The model** is gpt-6-luna since 2026-12-30 (`aiModel()` in `ai/client.ts`, `OPENAI_MODEL` overrides it), called with reasoning effort `none`. OpenAI shuts down gpt-4.1 and gpt-4.1-mini on 2027-01-14 and names gpt-6-luna as the replacement ([deprecations](https://developers.openai.com/api/docs/deprecations)). **Not yet tried live** with the seven conversations: the OpenAI account had no credits that day. If it follows the rules less well than gpt-4.1, tune the prompt or set `OPENAI_MODEL` to a larger model. It was gpt-4.1 from prompt 2.1: in the same seven conversations it followed the rules far better than gpt-4.1-mini (one question, no recaps or extra questions, the ready ending, the right answer to "a city first"), answered in about 1 to 2 seconds against 2 to 4, and never put its reply in OpenAI's "refusal" field, which gpt-4.1-mini did about once in 15 calls (the patron saw "The AI didn't respond"). It costs about five times as much per token, a few cents per chat.
 - **Written in English.** The prompts are English and nothing in them asks for another language, so a reply in another language is possible but untested. Spanish-speaking patrons are a question for the Phase 2 review with Paul ([Open items](#open-items)).
 
 #### Checking the AI's reply
@@ -1535,19 +1535,21 @@ The Translator keeps working when the AI doesn't (TR-50): the user's criteria ar
   | `200` with `ok: false`, `502`, `504` (and any other `5xx` but `503`) | `ai-failure` | Yes |
   | `fetch` rejects (network), or a body that isn't JSON | `network` | Yes |
   | `401` | `session-expired` | No |
+  | `402` | `no-credits` | No |
   | `503` | `unavailable` | No |
   | `413` | `too-long` | No |
   | `429` | `rate-limited` | No |
   | `400`, `403` (and any other status) | `bad-request` | No |
   | Aborted by us (Restart chat, closing, leaving) | `aborted` | Ignored |
 
-- **What the chat shows** (`FALLBACK_TEXT`; 413, 429 and 400 show the route's own text, which says what to do):
+- **What the chat shows** (`FALLBACK_TEXT`; 402, 413, 429 and 400 show the route's own text, which says what to do):
 
   | Kind | Message | Buttons |
   |---|---|---|
   | `ai-failure`, `network` | "The AI didn't respond. Your criteria so far are kept. You can try again or use the form." | Try again, Use the form |
   | `session-expired` | "Your login has expired. Log in again to keep using the AI." | **Log in again** (opens `/admin/login` in a new tab, with "Then come back here and press Try again. Your work on this page is kept."), Try again, Use the form |
   | `unavailable` | "The AI assistant is not available right now. Use the form instead." | None: the AI is turned off for the session (below) |
+  | `no-credits` | The route's text: "The AI is unavailable because the OpenAI account has no credits. Ask your administrator to add some, or use the form." | Use the form. No Try again, which can't help; the message is back in the box, so Send works once credits are added |
   | `too-long` | The route's text | Restart chat, Use the form |
   | `rate-limited`, `bad-request` | The route's text | Try again, Use the form |
 
@@ -1608,7 +1610,7 @@ Comments are ignored (a comment may mention `localStorage`); code is not. Each c
 
    ```bash
    OPENAI_API_KEY=   # server only; never prefix it with NEXT_PUBLIC_
-   OPENAI_MODEL=     # empty means gpt-4.1-mini
+   OPENAI_MODEL=     # empty means gpt-6-luna
    TRANSLATOR_AI=    # "off" hides Chat with AI even with a key
    ```
 
@@ -1762,7 +1764,7 @@ Not decided or not checked yet. Don't treat any of these as settled. The plain-l
 
 - **OpenAI as a paid service.** Approved for Phase 2: **Unverified**. The plan PDF doesn't name OpenAI or any provider, and says nothing about cost; TR-38 closed with "Still open: approval of OpenAI as a paid service (the plan doesn't mention a provider or cost)". The project rule "No new paid services" ([WAY-OF-WORKING.md](../WAY-OF-WORKING.md#rules), rule 4) still stands until the project lead decides.
 - **OpenAI's data handling.** How long OpenAI keeps what is sent, whether it is used for training, and what `store: false` does and doesn't cover must be checked against OpenAI's current API terms, and the decision recorded in [AI-PRIVACY.md](AI-PRIVACY.md), before any real (non-synthetic) record is used: **Unverified**.
-- **The model.** The default is `gpt-4.1-mini` since prompt 2.0 (it was `gpt-4o-mini`, from the TR-38 issue): run side by side on the same conversations, it followed the conversation rules far better, for a few tenths of a cent more per chat. `OPENAI_MODEL` overrides it. Check the model is current before release: **Unverified**.
+- **The model.** The default is `gpt-6-luna` since 2026-12-30, because OpenAI shuts down the gpt-4.1 models on 2027-01-14. Try the seven conversations with it before release: **Unverified**.
 - **Contact names.** The intro sends a contact's name to OpenAI. Acceptable only while the data is synthetic; review before any real data.
 - **What the hosting service records.** Our code logs only fixed error codes; what Vercel's own request logs keep about a call to `/api/translator/ai`: **Unverified**.
 - **Other languages.** The prompts are written and tested in English only; nothing asks the AI for another language. Whether to support Spanish-speaking patrons is a question for the Phase 2 review with Paul.
@@ -1924,7 +1926,7 @@ The whole business has 180 s       -> on the time limit, what was found so far
 
 **What is checked.** Every email the AI reported on a page, and every email shown on the business's own pages (the homepage included), is checked on the page our fetcher read ([Evidence rules](#evidence-rules)). An address is labelled from all its accepted sources together. When the business's own website shows an address on another mail domain (not free mail), that domain becomes an approved `alternate` (T04): earlier checks are redone with it, and the email trail adds its `"@domain" email` query. The domain only, never a guessed address.
 
-**Names as people write them** (`discovery/names.ts`, 2026-12-25). A name column that holds "Dana Ruiz, Managing Partner" is a name and a title. The person is searched without a middle initial or suffix, and a page may show the usual short form of the first name ("Mike" for "Michael"). A company is searched without its legal ending ("Inc.", "LLC"), and "A / B" is two names. A query leaves out a city or state the row doesn't have, instead of being skipped.
+**Names as people write them** (`discovery/names.ts`, 2026-12-25). A name column that holds "Dana Ruiz, Managing Partner" is a name and a title. The cell is split before each part is checked for contact data, so a date or phone number in its notes never drops the name; the title ends at its first sentence; and of two people ("Dana Ruiz and Omar Webb") the first is searched (2026-12-30). The person is searched without a middle initial or suffix, and a page may show the usual short form of the first name ("Mike" for "Michael"). A company is searched without its legal ending ("Inc.", "LLC"), and "A / B" is two names. A query leaves out a city or state the row doesn't have, instead of being skipped.
 
 **A second mail domain is proven, never assumed.** A domain a page or search showed that starts like the company's name, or that the person's address is on, gets one look at its website (at most 3 per business). It becomes the company's when it leads to the company's own site. With no website in the row, it becomes the company's site when its homepage names the company and its city or state. Until then an address on it is a lead at most.
 
@@ -2115,8 +2117,9 @@ It reads, checks, counts and traces exactly as named research does (the shared s
 
 **The explanation is written by code, never by the AI** (`RESULT_TEXT` in `result.ts`). The only values in it are the row's own contact name and fixed words: never a page's text. In order:
 
-1. **The person:** "Found Dana Ruiz's email on the company's own website." (alone when found, T01), "Couldn't find an email for Marcus Webb." (T02), "Found an email for Ellen Park, but the pages disagree about their role, so it isn't confirmed." (T13), or, with no name in the row, "Your list has no contact name for this business, so we looked for a way to reach the business itself." (T03). A business never searched: "This business wasn't searched: the budget had run out."
+1. **The person:** "Found Dana Ruiz's email on the company's own website." (alone when found, T01), "Couldn't find an email for Marcus Webb." (T02), "Found an email for Ellen Park, but the pages disagree about their role, so it isn't confirmed." (T13), or, with no name in the row, "Your list has no contact name we can search for at this business, so we looked for a way to reach the business itself." (T03). A business never searched: "This business wasn't searched: the budget had run out."
    With an unverified address in their name: "Couldn't verify an email for Dana Ruiz. A possible address is shown as a lead: check it before using it." (T07)
+   When every address on the website in the row is in other states, and no page names the row's state or contact (`siteWhereabouts`, `discovery/us-states.ts`): "The website in your list may belong to another company: its addresses are in Illinois, not Nevada. Nothing found there counts as verified. Check the website first." Every route is then a lead. Unknown states, and a site with no ZIP code address, change nothing.
 2. **An unconfirmed address,** when there is one and no lead in the person's name: "An address was reported but no page we could read showed it, so it isn't offered." (T08, T12)
 3. **The next best option:** one sentence per route type, for example "The local branch publishes its own inbox, shown as the next best option." (T06, T13); "Only unconfirmed leads were found: check them before using them."; or "No other way to reach the business was established." (T12)
 4. **What limits the answer:** "Stopped at the search limit before every step ran, so this isn't proof that no email exists." (or pages, time, cost), "The company's own website refuses automated reading, so its pages weren't checked. You can visit it yourself." (or it is drawn by scripts, or didn't answer), "Some of the company's own pages couldn't be read, so check its website yourself too." (T11), "The web search didn't answer for one step (email trail), even when tried again. Search again later." (T12), "2 other websites couldn't be read, so an address shown only there would be missed.", or "The search for another way in stopped at its limit."
@@ -2164,7 +2167,7 @@ sequenceDiagram
 
 **Limits per request:** one business; the business's own searches, pages, cost ($0.30) and time ([Limits and cost](#limits-and-cost)); the burst limit of 20 requests per admin per 10 minutes, in memory and per server instance. **The run's limits** (10 businesses and $3.00) are kept by the browser (TR-66): it sends one request per business, at most 3 at once, and starts no new one when the costs so far, plus the cap of each business still searching and of the new one, would pass $3.00. There is no daily limit yet: it needs storage, and it comes when the Translator goes public.
 
-**Nothing is kept.** No cache, no database, no files: each request researches its business from the start. The only state is the rate limit's in-memory request times. The route logs only `translator_ai_discover_<code>` (`bad_request`, `rate_limited`, `timeout`, `cost_cap`, `upstream`, `server_error`), never the business, a query, a page or a result.
+**Nothing is kept.** No cache, no database, no files: each request researches its business from the start. The only state is the rate limit's in-memory request times. The route logs only `translator_ai_discover_<code>` (`bad_request`, `rate_limited`, `timeout`, `cost_cap`, `no_credits`, `upstream`, `server_error`), never the business, a query, a page or a result.
 
 ### Find contacts
 
@@ -2207,7 +2210,7 @@ The person line follows the person's own search: with a route or a lead but the 
 
 **Links.** The source page, and a route that is a page, is a link that opens in a new tab ([Results table](#results-table)). Emails and phone numbers are plain text with Copy. Each route has its **Verified** badge, or "Lead, not verified".
 
-**Failures.** A business whose request fails shows "Couldn't search" with the reason: the route's own message when it sent one, otherwise a fixed one ([Results step messages](#results-step-messages)). A logout (`401`), discovery switched off (`503`) or the rate limit (`429`) would fail every business, so the rest of the queue stops with the same reason; a business already searching finishes. Other failures (`400`, `403`, `413`, `500`, a reply that can't be read, a dropped connection) affect only that business.
+**Failures.** A business whose request fails shows "Couldn't search" with the reason: the route's own message when it sent one, otherwise a fixed one ([Results step messages](#results-step-messages)). A logout (`401`), discovery switched off (`503`), the rate limit (`429`) or an OpenAI account with no credits (a `no_credits` error line) would fail every business, so the rest of the queue stops with the same reason; a business already searching finishes. Other failures (`400`, `403`, `413`, `500`, a reply that can't be read, a dropped connection) affect only that business.
 
 **The run's cost cap.** A business starts only when what the run spent, plus $0.30 for it and for each business still searching, stays within $3.00. Ten businesses at the $0.30 cap fit exactly, so in practice this never stops a run; if it ever did, the rest would show "Not searched: the run's cost limit ($3.00) was reached."
 
@@ -2424,6 +2427,7 @@ The schema's other messages (unknown keys, wrong operator for a field, bad `prio
 | Couldn't search: Please log in as a JCA admin to find contacts. | The login expired (`401`); the rest of the queue stops | The route's message (`DISCOVER_ROUTE_TEXT`), else `DISCOVERY_TEXT.failure.sessionExpired` |
 | Couldn't search: Finding contacts is not available right now. | Discovery switched off on the server (`503`); the rest of the queue stops | The route's message, else `DISCOVERY_TEXT.failure.unavailable` |
 | Couldn't search: You've started a lot of contact searches. Wait a few minutes and try again. | Over 20 requests in 10 minutes (`429`); the rest of the queue stops | The route's message, else `DISCOVERY_TEXT.failure.rateLimited` |
+| Couldn't search: Finding contacts is unavailable because the OpenAI account has no credits. Ask your administrator to add some, then try again. | The OpenAI account has no credits, and no search of this business was answered; the rest of the queue stops | The route's message, else `DISCOVERY_TEXT.failure.noCredits` |
 | Couldn't search: The request couldn't be read. Refresh the page and try again. | `400`, `403` or `413` | The route's message, else `DISCOVERY_TEXT.failure.badRequest` |
 | Couldn't search: Something went wrong on our side. Try again in a moment. | `500`, or an error line in the stream | The route's message, else `DISCOVERY_TEXT.failure.serverError` |
 | Couldn't search: The search's reply couldn't be read. Try again. | A line that isn't JSON or fails `discoverLineSchema` (the result included) | `DISCOVERY_TEXT.failure.badReply` |
