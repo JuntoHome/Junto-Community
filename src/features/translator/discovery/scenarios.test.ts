@@ -100,6 +100,16 @@ const countsOf = (result: ResultEnvelope) => {
 
 const routeById = (result: ResultEnvelope, id: string | null): ContactRoute | undefined => result.routes.find((route) => route.routeId === id);
 
+/** `lines` with each run of pages between two searches sorted. */
+function inGroups(lines: readonly string[]): string[] {
+  const groups: string[][] = [[]];
+  for (const line of lines) {
+    if (line.startsWith("search ")) groups.push([line], []);
+    else groups[groups.length - 1].push(line);
+  }
+  return groups.flatMap((group) => group.sort());
+}
+
 /** The checks every scenario must pass, whatever its answer. */
 function checkEveryScenario({ world, harness, result, progress }: Scenario) {
   // The result is the strict envelope: nothing more, nothing less.
@@ -130,7 +140,8 @@ function checkEveryScenario({ world, harness, result, progress }: Scenario) {
     entry.query !== null ? Array.from({ length: entry.retries + 1 }, () => `search ${entry.query}`) : [`page ${entry.url}`],
   );
   const made = harness.web.calls.map((call) => (call.kind === "search" ? `search ${call.request.query}` : `page ${call.url}`));
-  expect(made).toEqual(fromTrace);
+  // One search's pages on different sites are read at the same time, so their order among themselves is the trace's.
+  expect(inGroups(made)).toEqual(inGroups(fromTrace));
   let searches = 0;
   let pages = 0;
   for (const entry of result.trace) {
@@ -140,7 +151,9 @@ function checkEveryScenario({ world, harness, result, progress }: Scenario) {
   }
   expect(searches).toBeLessThanOrEqual(research.namedSearches + research.nextBestSearches);
   expect(pages).toBeLessThanOrEqual(research.namedPages + research.nextBestPages);
-  expect(result.costUsd).toBeGreaterThan(0);
+  // Only searches cost: a business whose own contact page answers costs nothing.
+  if (searches > 0) expect(result.costUsd).toBeGreaterThan(0);
+  else expect(result.costUsd).toBe(0);
   expect(result.costUsd).toBeLessThanOrEqual(cost.businessCapUsd);
 
   // The progress lines: one per research step started, in order.
@@ -174,15 +187,11 @@ describe("scenarios T01 to T14, end to end on the fake web", () => {
     });
     expect(result.evidence[0]).toMatchObject({ url: "https://saguaro-metal.example/contact", party: "first" });
     expect(result.explanation).toBe(RESULT_TEXT.found.officially_published("Dana Ruiz"));
-    expect(queriesOf(result)).toEqual([
-      "site:saguaro-metal.example contact",
-      "site:saguaro-metal.example team",
-      'site:saguaro-metal.example "Dana Ruiz"',
-      '"@saguaro-metal.example" email',
-    ]);
+    // The homepage links to the contact page, which is read first: no search is needed.
+    expect(queriesOf(result)).toEqual([]);
     // It stops right after: the page that proved it is the last thing read, and no search follows.
     expect(harness.web.calls.at(-1)).toEqual({ kind: "page", url: "https://saguaro-metal.example/contact" });
-    expect(countsOf(result)).toEqual({ searches: 4, pages: 2 });
+    expect(countsOf(result)).toEqual({ searches: 0, pages: 2 });
   });
 
   it("T02: general inbox only", async () => {
@@ -381,7 +390,7 @@ describe("scenarios T01 to T14, end to end on the fake web", () => {
     ]);
     // The two word-for-word copies are not independent support.
     expect(result.routes.some((route) => route.evidenceLabel === "independently_corroborated")).toBe(false);
-    expect(result.explanation).toBe(`${RESULT_TEXT.notFound("Nora Diaz")} ${RESULT_TEXT.noRoute}`);
+    expect(result.explanation).toBe(`${RESULT_TEXT.leadFound("Nora Diaz")} ${RESULT_TEXT.noRoute}`);
     expect(queriesOf(result)).toEqual([
       "site:coppercanyon-catering.example contact",
       "site:coppercanyon-catering.example team",
@@ -480,13 +489,14 @@ describe("scenarios T01 to T14, end to end on the fake web", () => {
       '"Ironwood Engineering" AZ business',
       '"Sam Patel" "Ironwood Engineering"',
     ]);
-    expect(countsOf(result)).toEqual({ searches: 10, pages: 3 });
+    // One page more: the homepage of the domain the board address is on, to see whether it is the company's. It isn't.
+    expect(countsOf(result)).toEqual({ searches: 10, pages: 4 });
   });
 
   it("T11: protected contact, access limits", async () => {
     const { result, harness } = await scenario("t11-access-limited");
     expect(result).toMatchObject({
-      targetStatus: "access_limited",
+      targetStatus: "not_established",
       pathwayStatus: "other_route",
       primaryRouteId: "route-1",
       otherRouteIds: [],
@@ -503,9 +513,9 @@ describe("scenarios T01 to T14, end to end on the fake web", () => {
     ]);
     const pageCalls = harness.web.calls.flatMap((call) => (call.kind === "page" ? [call.url] : []));
     expect(new Set(pageCalls).size).toBe(pageCalls.length);
-    // What the user can do themselves is in the explanation, and it says incomplete, never "not found" alone.
-    expect(result.explanation).toBe(`${RESULT_TEXT.notFound("Grace Okafor")} ${RESULT_TEXT.nextBest.phone} ${RESULT_TEXT.accessLimited}`);
-    expect(RESULT_TEXT.accessLimited).toContain("visit the company's website yourself");
+    // Every step ran, so the search is complete; that some pages were blocked, and what the user can do, is said.
+    expect(result.explanation).toBe(`${RESULT_TEXT.notFound("Grace Okafor")} ${RESULT_TEXT.nextBest.phone} ${RESULT_TEXT.someOwnUnread}`);
+    expect(RESULT_TEXT.someOwnUnread).toContain("check its website yourself");
     // It carried on within the limits: the phone on the public contact page.
     expect(routeById(result, "route-1")).toMatchObject({ routeType: "phone", value: "(602) 555-0142", nextAction: RESULT_TEXT.nextAction.phone });
     expect(queriesOf(result)).toEqual([
@@ -542,11 +552,11 @@ describe("scenarios T01 to T14, end to end on the fake web", () => {
       reasonForStop: "all_steps_done",
       limitsHit: [],
     });
-    // Every failure is recorded: failed searches (the unusable reply after its one retry) and each page's code.
+    // Every failure is recorded: failed searches (each after its one retry) and each page's code.
     expect(result.trace.filter((entry) => entry.outcome === "failed").map((entry) => [entry.query, entry.retries])).toEqual([
-      ['"@juniper-supply.example" email', 0],
+      ['"@juniper-supply.example" email', 1],
       ['"Juniper Industrial Supply" email', 1],
-      ['"Kevin Walsh" "juniper-supply.example"', 0],
+      ['"Kevin Walsh" "juniper-supply.example"', 1],
     ]);
     expect(pagesOf(result)).toEqual([
       ["https://juniper-supply.example", "no_email", null],
@@ -577,10 +587,10 @@ describe("scenarios T01 to T14, end to end on the fake web", () => {
       '"Juniper Industrial Supply" Tempe AZ phone',
       '"Juniper Industrial Supply" Tempe AZ email',
     ]);
-    expect(countsOf(result)).toEqual({ searches: 16, pages: 4 });
+    expect(countsOf(result)).toEqual({ searches: 18, pages: 4 });
 
-    // Incomplete: blocked pages and failed searches, said as such.
-    const incomplete = `${RESULT_TEXT.notFound("Kevin Walsh")} ${RESULT_TEXT.unconfirmed} ${RESULT_TEXT.noRoute} ${RESULT_TEXT.accessLimited} ${RESULT_TEXT.searchesFailed}`;
+    // No search of the email trail was answered: a real gap, named with the step.
+    const incomplete = `${RESULT_TEXT.notFound("Kevin Walsh")} ${RESULT_TEXT.unconfirmed} ${RESULT_TEXT.noRoute} ${RESULT_TEXT.someOwnUnread} ${RESULT_TEXT.searchesFailed(["email_trail"])}`;
     expect(result.explanation).toBe(incomplete);
 
     // Stopped at the limit: the same business, where every search is sent but never answers. Each
@@ -594,7 +604,7 @@ describe("scenarios T01 to T14, end to end on the fake web", () => {
     vi.useRealTimers();
     if (stopped instanceof Error) throw stopped;
     expect(stopped.result).toMatchObject({ targetStatus: "unresolved_at_limit", reasonForStop: "time_limit", limitsHit: ["time"] });
-    expect(stopped.result.explanation.endsWith(RESULT_TEXT.limit.time)).toBe(true);
+    expect(stopped.result.explanation).toContain(RESULT_TEXT.limit.time);
     expect(consoleCalls()).toEqual(["error: translator_ai_discover_timeout"]);
     // Searched, not found: the same business on a web where every search works and finds nothing.
     const quiet = parseWebWorld({ ...loadWebWorld("t12-limits-and-failures"), searches: [] });

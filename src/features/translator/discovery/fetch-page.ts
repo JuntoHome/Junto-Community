@@ -19,8 +19,9 @@ import "server-only";
  * 4. One GET with a fixed, honest user agent: no cookies, no `Authorization`, never a login.
  *    Redirects are followed here, at most `fetching.maxRedirects` (`too_many_redirects`).
  * 5. A 401, 402 or 403 is a login or paywall (`login_or_paywall`); any other status outside 2xx
- *    is `http_error`. Only `text/html` and `text/plain` are read (`wrong_type`), as a stream that
- *    stops at `fetching.maxPageBytes` (`too_big`). The whole page, DNS and `robots.txt`
+ *    is `http_error`. Only `text/html`, `text/plain` and PDF are read (`wrong_type`), as a stream that
+ *    stops at `fetching.maxPageBytes`, or `maxPdfBytes` for a PDF (`too_big`). A PDF is turned into
+ *    text by `pdf-text.ts`; one with no text layer is `no_text`. The whole page, DNS and `robots.txt`
  *    included, must finish within `time.pageFetchTimeoutMs` (`timeout`).
  * The codes are `PAGE_FETCH_CODES` (`schema.ts`), the same the fake web (TR-59) gives.
  * The DNS lookup, the request and the clock are parameters, so tests run without the network.
@@ -37,6 +38,7 @@ import { pipeline, type Transform } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import { withTimeout } from "../ai/guardrails";
 import { DISCOVERY_LIMITS } from "./limits";
+import { type PdfReader, readPdf } from "./pdf-text";
 import { parsePublicUrl } from "./schema";
 import type { PageFetchCode, PageFetchResult, PageFetcher } from "./types";
 
@@ -51,7 +53,7 @@ export const USER_AGENT = `${ROBOTS_AGENT}/1.0 (Junto Community Alliance; +https
 /** The only headers ever sent. No cookie, no `Authorization`, nothing from the file. */
 const PAGE_HEADERS = Object.freeze({
   "user-agent": USER_AGENT,
-  accept: "text/html, text/plain;q=0.9",
+  accept: "text/html, application/pdf;q=0.9, text/plain;q=0.9",
   "accept-encoding": "gzip, deflate, br",
 });
 const ROBOTS_HEADERS = Object.freeze({ ...PAGE_HEADERS, accept: "text/plain" });
@@ -228,6 +230,8 @@ export type PinnedRequest = (request: {
 export type PageFetcherDeps = {
   lookup: DnsLookup;
   request: PinnedRequest;
+  /** Turns a PDF into text (`pdf-text.ts`). */
+  readPdf: PdfReader;
   /** The clock for `fetchedAt`. */
   now: () => Date;
 };
@@ -325,7 +329,9 @@ export function isNeverReadSite(hostname: string): boolean {
 const LOGIN_OR_PAYWALL_STATUSES = new Set([401, 402, 403]);
 /** Redirect statuses, followed only when they carry a `Location`. */
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-/** Content types that are read: HTML and plain text. */
+/** PDFs: read as text by `pdf-text.ts`. */
+const PDF_TYPE = /^\s*application\/pdf\s*(;|$)/i;
+/** Content types that are read as they are: HTML and plain text. */
 const READABLE_TYPE = /^\s*text\/(html|plain)\s*(;|$)/i;
 const ROBOTS_TYPE = /^\s*text\/plain\s*(;|$)/i;
 /** The charset named in a content type. */
@@ -346,10 +352,10 @@ function decodeBody(bytes: Uint8Array, contentType: string): string {
   }
 }
 
-/** The whole body, or `too_big` as soon as it passes `fetching.maxPageBytes` (declared or read). */
-async function readBody(response: RawResponse): Promise<{ ok: true; bytes: Uint8Array } | Refused> {
+/** The whole body, or `too_big` as soon as it passes `maxBytes` (declared or read). */
+async function readBody(response: RawResponse, maxBytes: number = fetching.maxPageBytes): Promise<{ ok: true; bytes: Uint8Array } | Refused> {
   const declared = Number(response.header("content-length"));
-  if (Number.isFinite(declared) && declared > fetching.maxPageBytes) {
+  if (Number.isFinite(declared) && declared > maxBytes) {
     response.close();
     return refuse("too_big");
   }
@@ -357,7 +363,7 @@ async function readBody(response: RawResponse): Promise<{ ok: true; bytes: Uint8
   let total = 0;
   for await (const chunk of response.body) {
     total += chunk.byteLength;
-    if (total > fetching.maxPageBytes) {
+    if (total > maxBytes) {
       response.close();
       return refuse("too_big");
     }
@@ -379,6 +385,7 @@ async function readBody(response: RawResponse): Promise<{ ok: true; bytes: Uint8
 export function createPageFetcher(deps: Partial<PageFetcherDeps> = {}): PageFetcher {
   const lookup = deps.lookup ?? systemLookup;
   const request = deps.request ?? nodeRequest;
+  const toText = deps.readPdf ?? readPdf;
   const now = deps.now ?? (() => new Date());
   /** Each site's `robots.txt` rules, read once; null when it couldn't be read (the page is allowed). */
   const robotsBySite = new Map<string, Promise<RobotsRule[] | null>>();
@@ -474,12 +481,17 @@ export function createPageFetcher(deps: Partial<PageFetcherDeps> = {}): PageFetc
         return refuse("http_error");
       }
       const contentType = response.header("content-type") ?? "";
-      if (!READABLE_TYPE.test(contentType)) {
+      const isPdf = PDF_TYPE.test(contentType);
+      if (!isPdf && !READABLE_TYPE.test(contentType)) {
         response.close();
         return refuse("wrong_type");
       }
-      const body = await readBody(response);
+      const body = await readBody(response, isPdf ? fetching.maxPdfBytes : fetching.maxPageBytes);
       if (!body.ok) return body;
+      if (isPdf) {
+        const html = await toText(body.bytes, () => signal.aborted);
+        return html === null ? refuse("no_text") : { ok: true, finalUrl: url.href, status, html, fetchedAt: now().toISOString() };
+      }
       return { ok: true, finalUrl: url.href, status, html: decodeBody(body.bytes, contentType), fetchedAt: now().toISOString() };
     } catch {
       return refuse(signal.aborted ? "timeout" : "unreachable");

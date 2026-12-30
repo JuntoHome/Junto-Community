@@ -24,11 +24,15 @@ const RESEARCH = {
   /**
    * Named research (the person in the row): searches. The plan said 10, but a business with every
    * field has exactly 10 base queries (TR-62), so one observed mail domain (T04) or one format retry
-   * would leave the last step unsent. 12 leaves room for two; about 36 s on gpt-5.4-mini (TR-57 Q11, TR-63).
+   * would leave the last step unsent. 12 left room for two; 14 also covers one retry of a failed
+   * search in two steps (measured on five real businesses, 2026-12-25: 8 to 12 searches used).
    */
-  namedSearches: 12,
-  /** Named research: pages our fetcher reads. The plan's figure: about one and a half per search. */
-  namedPages: 15,
+  namedSearches: 14,
+  /**
+   * Named research: pages our fetcher reads. The plan's 15 was used up after 8 searches (measured
+   * 2026-12-25), so the last steps never ran. At most `pagesPerStep` a search, and pages cost nothing.
+   */
+  namedPages: 40,
   /** Next Best Option: extra searches on top of named research. TR-57's figure was 15 per business; 12 + 5 = 17 since TR-63. */
   nextBestSearches: 5,
   /** Next Best Option: extra pages. The plan's figure: a general inbox may need its site's contact pages read. */
@@ -57,10 +61,15 @@ export const DISCOVERY_LIMITS = deepFreeze({
   time: {
     /** One web search call, in ms. Slowest seen: 5.4 s on gpt-5.4-mini, 12.1 s on gpt-6.3-astra (TR-57 Q10). */
     callTimeoutMs: 20_000,
-    /** One business, in ms. 15 calls at the median is about 45 s; leaves room for pages, inside the route's 150 s maxDuration (TR-57 Q11, TR-65). */
-    businessTimeoutMs: 120_000,
-    /** One page fetch, in ms. Unverified first guess (TR-57 timed AI calls only): a public page that takes longer is an access limit. */
-    pageFetchTimeoutMs: 10_000,
+    /** Pause before a failed web search is tried again, in ms: long enough for a brief rate limit to pass. */
+    retryDelayMs: 1_500,
+    /**
+     * One business, in ms, inside the route's 210 s maxDuration. It was 120 s: two of five real
+     * businesses used 112 s and all 120 s (2026-12-25), so a slow site could cut the last steps off.
+     */
+    businessTimeoutMs: 180_000,
+    /** One page fetch, in ms; longer is an access limit. It was 10 s: a government PDF that names the person took 6 to over 10 s (2026-12-25). */
+    pageFetchTimeoutMs: 20_000,
   },
 
   fetching: {
@@ -72,6 +81,16 @@ export const DISCOVERY_LIMITS = deepFreeze({
     sameDomainDelayMs: 1_000,
     /** Requests to one site for one business. Unverified first guess: "a few per site" (code guide sections 7 and 11). */
     requestsPerDomain: 5,
+    /** Requests to the business's own site: its contact, team and about pages are where a person's address is published. */
+    ownSiteRequests: 12,
+    /** Contact, team and about pages of the business's own site read directly, right after its homepage. */
+    ownContactPages: 5,
+    /** Mail domains checked for one business by reading the website behind them (`research-session.ts`). */
+    domainChecks: 3,
+    /** Bytes read from one PDF. A public PDF seen on 2026-12-25 was 0.5 MB; a directory can be a few. */
+    maxPdfBytes: 6_000_000,
+    /** Pages of a PDF turned into text. A 23-page file took 0.4 s (2026-12-25). */
+    pdfPages: 60,
   },
 
   evidence: {

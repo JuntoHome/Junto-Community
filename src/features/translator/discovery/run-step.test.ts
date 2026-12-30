@@ -11,6 +11,8 @@ const T01 = loadWebWorld("t01-official-email");
 const T12 = loadWebWorld("t12-limits-and-failures");
 const DOMAIN_QUERY = '"@saguaro-metal.example" email';
 
+const wait = async () => {};
+
 /** T01 with one more scripted search. */
 const t01With = (search: unknown) => parseWebWorld({ ...T01, searches: [...T01.searches, search] });
 
@@ -126,23 +128,40 @@ describe("runResearchStep: failures", () => {
   it.each([
     ['"Kevin Walsh" "juniper-supply.example"', "timeout"],
     ['"@juniper-supply.example" email', "upstream"],
-  ])("a failed call (%s) gives %s, counts as a search, and isn't retried", async (query, code) => {
+  ])("a failed call (%s) gives %s, is retried once, and counts both as searches", async (query, code) => {
     const web = createFakeWeb(T12);
-    const result = await runResearchStep({ input: T12.business, stage: "email_trail", query }, web.webSearch);
-    expect(result).toEqual({ ok: false, code, searchesUsed: 1, usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, retries: 0 });
+    const pause = vi.fn(async () => {});
+    const result = await runResearchStep({ input: T12.business, stage: "email_trail", query, wait: pause }, web.webSearch);
+    expect(result).toEqual({ ok: false, code, searchesUsed: 2, usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, retries: 1 });
+    expect(web.webSearch).toHaveBeenCalledTimes(2);
+    // A brief outage gets a moment to pass.
+    expect(pause.mock.calls).toEqual([[DISCOVERY_LIMITS.time.retryDelayMs]]);
+  });
+
+  it("isn't retried when the budget has no search left", async () => {
+    const web = createFakeWeb(T12);
+    const result = await runResearchStep({ input: T12.business, stage: "email_trail", query: '"@juniper-supply.example" email', canRetry: false, wait }, web.webSearch);
+    expect(result).toMatchObject({ ok: false, code: "upstream", searchesUsed: 1, retries: 0 });
     expect(web.webSearch).toHaveBeenCalledTimes(1);
   });
 
-  it("an empty reply gives empty, counted as a search", async () => {
+  it("a retry that works gives the answer: the failure isn't the result", async () => {
+    const web = createFakeWeb(T01);
+    web.webSearch.mockResolvedValueOnce({ ok: false, code: "timeout" });
+    const result = await runResearchStep({ input: T01.business, stage: "email_trail", query: DOMAIN_QUERY, wait }, web.webSearch);
+    expect(result).toMatchObject({ ok: true, searchesUsed: 2, retries: 1 });
+  });
+
+  it("an empty reply gives empty after its retry, both counted as searches", async () => {
     const web = createFakeWeb(t01With({ query: "silent", result: { fails: "empty" } }));
     const result = await runResearchStep({ input: T01.business, stage: "email_trail", query: "silent" }, web.webSearch);
-    expect(result).toMatchObject({ ok: false, code: "empty", searchesUsed: 1 });
+    expect(result).toMatchObject({ ok: false, code: "empty", searchesUsed: 2 });
   });
 
   it("a call that takes too long gives timeout after the call limit, counted as a search", async () => {
     vi.useFakeTimers();
     const never = vi.fn(() => new Promise<WebSearchResult>(() => {}));
-    const pending = runResearchStep({ input: T01.business, stage: "email_trail", query: DOMAIN_QUERY }, never);
+    const pending = runResearchStep({ input: T01.business, stage: "email_trail", query: DOMAIN_QUERY, canRetry: false }, never);
     await vi.advanceTimersByTimeAsync(DISCOVERY_LIMITS.time.callTimeoutMs - 1);
     let settled = false;
     void pending.then(() => (settled = true));
@@ -164,8 +183,8 @@ describe("runResearchStep: failures", () => {
     });
     const web = createFakeWeb(changed);
     const result = await runResearchStep({ input: T01.business, stage: "email_trail", query: '"Saguaro Metal Works" email' }, web.webSearch);
-    expect(result).toEqual({ ok: false, code: "query_changed", searchesUsed: 1, usage: { inputTokens: 5000, cachedInputTokens: 0, outputTokens: 50 }, retries: 0 });
-    expect(web.webSearch).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ ok: false, code: "query_changed", searchesUsed: 2, usage: { inputTokens: 10_000, cachedInputTokens: 0, outputTokens: 100 }, retries: 1 });
+    expect(web.webSearch).toHaveBeenCalledTimes(2);
   });
 
   it("a search that ran our query and another one also gives query_changed", async () => {
@@ -176,20 +195,20 @@ describe("runResearchStep: failures", () => {
   it("a search that ran nothing gives query_changed", async () => {
     const web = createFakeWeb(T01);
     web.webSearch.mockResolvedValueOnce({ ok: true, raw: '{"sources":[],"nothingFound":true}', searchesUsed: 0, queriesRun: [], sources: [], usage: { inputTokens: 10, cachedInputTokens: 0, outputTokens: 1 } });
-    expect(await runResearchStep({ input: T01.business, stage: "email_trail", query: DOMAIN_QUERY }, web.webSearch)).toMatchObject({ ok: false, code: "query_changed", searchesUsed: 0 });
+    expect(await runResearchStep({ input: T01.business, stage: "email_trail", query: DOMAIN_QUERY, canRetry: false }, web.webSearch)).toMatchObject({ ok: false, code: "query_changed", searchesUsed: 0 });
   });
 
   it("never throws: a webSearch that throws gives upstream", async () => {
     const web = createFakeWeb(parseWebWorld({ ...T01, otherSearches: undefined }));
-    const result = await runResearchStep({ input: T01.business, stage: "email_trail", query: "not scripted" }, web.webSearch);
-    expect(result).toEqual({ ok: false, code: "upstream", searchesUsed: 1, usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, retries: 0 });
+    const result = await runResearchStep({ input: T01.business, stage: "email_trail", query: "not scripted", wait }, web.webSearch);
+    expect(result).toEqual({ ok: false, code: "upstream", searchesUsed: 2, usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, retries: 1 });
   });
 
   it("never logs", async () => {
     const spies = (["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name).mockImplementation(() => {}));
     const web = createFakeWeb(T12);
     for (const query of ['"Kevin Walsh" "juniper-supply.example"', '"Juniper Industrial Supply" email', '"Kevin Walsh" "Juniper Industrial Supply"', "unscripted"]) {
-      await runResearchStep({ input: T12.business, stage: "email_trail", query }, web.webSearch);
+      await runResearchStep({ input: T12.business, stage: "email_trail", query, wait }, web.webSearch);
     }
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   });

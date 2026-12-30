@@ -319,6 +319,17 @@ describe("handleAiRequest: calling the AI", () => {
     expect(logged()).toEqual([[log]]);
   });
 
+  it.each([["interview", INTERVIEW], ["intro", INTRO]] as const)("returns 402 and says so when the account has no credits (%s)", async (_, body) => {
+    const deps = fakeDeps({ callAi: vi.fn(async () => ({ ok: false as const, code: "no_credits" as const })) });
+    await expectFailure(
+      await handleAiRequest(post(body), deps),
+      402,
+      "The AI is unavailable because the OpenAI account has no credits. Ask your administrator to add some, or use the form.",
+    );
+    expect(logged()).toEqual([["translator_ai_no_credits"]]);
+    expect(deps.callAi).toHaveBeenCalledTimes(1);
+  });
+
   it("returns 502 and logs only the code when the AI call throws", async () => {
     const deps = fakeDeps({
       callAi: async () => {

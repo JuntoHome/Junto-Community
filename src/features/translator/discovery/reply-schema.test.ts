@@ -44,9 +44,10 @@ describe("researchReplySchema", () => {
     expect(parse({ sources: [] }).success).toBe(false);
   });
 
-  it("refuses a date that isn't YYYY-MM-DD or unknown", () => {
-    for (const publishedDate of ["2019", "March 2019", "2019-03", "", "Unknown"]) {
-      expect(parse(withSource({ publishedDate })).success, publishedDate).toBe(false);
+  it("reads a date that isn't a full real date as unknown", () => {
+    for (const publishedDate of ["2019", "March 2019", "2019-03", "", "Unknown", "2016-00-00"]) {
+      const parsed = parse(withSource({ publishedDate }));
+      expect(parsed.success && parsed.data.sources[0].publishedDate, publishedDate).toBe("unknown");
     }
   });
 
@@ -56,9 +57,10 @@ describe("researchReplySchema", () => {
     }
   });
 
-  it("refuses an unknown or repeated proof", () => {
+  it("refuses an unknown proof, and keeps a repeated one once", () => {
     expect(parse(withSource({ proves: ["address", "phone"] })).success).toBe(false);
-    expect(parse(withSource({ proves: ["address", "address"] })).success).toBe(false);
+    const repeated = parse(withSource({ proves: ["address", "address"] }));
+    expect(repeated.success && repeated.data.sources[0].proves).toEqual(["address"]);
     expect(parse(withSource({ proves: [] })).success).toBe(true);
   });
 
@@ -70,7 +72,9 @@ describe("researchReplySchema", () => {
     expect(parse(withSource({ rolesSeen: ["R".repeat(sizes.fieldChars + 1)] })).success).toBe(false);
     expect(parse(withSource({ title: "T".repeat(sizes.sourceTitleChars + 1) })).success).toBe(false);
     expect(parse(withSource({ injectionNote: "N".repeat(sizes.noteChars + 1) })).success).toBe(false);
-    expect(parse(withSource({ emailsSeen: [""] })).success).toBe(false);
+    // A blank item is dropped, not a reason to lose the reply.
+    const blank = parse(withSource({ emailsSeen: [""] }));
+    expect(blank.success && blank.data.sources[0].emailsSeen).toEqual([]);
   });
 
   it("refuses a value of the wrong type", () => {

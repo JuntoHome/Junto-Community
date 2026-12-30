@@ -452,7 +452,6 @@ describe("robotsRulesFor and robotsAllows (RFC 9309)", () => {
 
 describe("the response", () => {
   it.each([
-    ["a PDF", "application/pdf"],
     ["an image", "image/png"],
     ["JSON", "application/json"],
     ["XHTML served as XML", "application/xhtml+xml"],
@@ -461,6 +460,19 @@ describe("the response", () => {
     const { fetchPage, closed } = fakePageFetcher({ "https://acme.example/file": { status: 200, headers: { "content-type": type }, chunks: ["x"] } });
     expect(await fetchPage("https://acme.example/file")).toEqual({ ok: false, code: "wrong_type" });
     expect(closed).toContain("https://acme.example/file");
+  });
+
+  it("reads a PDF as its text", async () => {
+    const pdf = { status: 200, headers: { "content-type": "application/pdf" }, chunks: ["%PDF"] };
+    const readPdf = vi.fn(async () => "<p>Dana Ruiz, Owner: dana@acme.example</p>");
+    const { fetchPage } = fakePageFetcher({ "https://acme.example/file": pdf }, {}, { readPdf });
+    expect(await fetchPage("https://acme.example/file")).toMatchObject({ ok: true, html: "<p>Dana Ruiz, Owner: dana@acme.example</p>" });
+    expect(readPdf).toHaveBeenCalledTimes(1);
+  });
+
+  it("a PDF that can't be read, or has no text, is no_text: never 'no email on it'", async () => {
+    const { fetchPage } = fakePageFetcher({ "https://acme.example/file": { status: 200, headers: { "content-type": "application/pdf" }, chunks: ["not a pdf"] } });
+    expect(await fetchPage("https://acme.example/file")).toEqual({ ok: false, code: "no_text" });
   });
 
   it("refuses a body with no content type: wrong_type", async () => {
@@ -693,6 +705,7 @@ describe("the same codes as the fake web (TR-59)", () => {
       "login_or_paywall",
       "http_error",
       "unreachable",
+      "no_text",
     ]);
   });
 
@@ -709,7 +722,7 @@ describe("the same codes as the fake web (TR-59)", () => {
         { url: "https://acme.example/403", status: 403 },
         { url: "https://acme.example/404", status: 404 },
         { url: "https://acme.example/500", status: 500 },
-        { url: "https://acme.example/pdf", contentType: "application/pdf" },
+        { url: "https://acme.example/image", contentType: "image/png" },
         { url: "https://acme.example/big", html: "x", sizeBytes: fetching.maxPageBytes + 1 },
         { url: "https://acme.example/r0", status: 301, redirectTo: "https://acme.example/r1" },
         { url: "https://acme.example/r1", status: 301, redirectTo: "https://acme.example/r2" },

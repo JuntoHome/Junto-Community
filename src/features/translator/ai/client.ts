@@ -13,10 +13,14 @@ import { DISCOVERY_LIMITS } from "../discovery/limits";
 import { RESEARCH_REPLY_FORMAT_NAME, researchReplyJsonSchema } from "../discovery/reply-schema";
 import type { WebSearchCall, WebSearchRequest, WebSearchResult, WebSearchUsage } from "../discovery/types";
 import { AI_ATTEMPT_TIMEOUT_MS } from "./guardrails";
-import type { AiCall, AiFormat } from "./types";
+import type { AiCall, AiErrorCode, AiFormat } from "./types";
 
 /**
- * gpt-4.1 since prompt 2.1. In side-by-side runs of the same seven synthetic conversations (live,
+ * gpt-6-luna since 2026-12-30. OpenAI shuts down gpt-4.1 and gpt-4.1-mini on 2027-01-14 and names
+ * gpt-6-luna as the replacement for both (developers.openai.com/api/docs/deprecations). Not yet
+ * compared live with the seven conversations below: the OpenAI account had no credits that day.
+ *
+ * Before: gpt-4.1 since prompt 2.1. In side-by-side runs of the same seven synthetic conversations (live,
  * 2026-12-01) it followed the conversation rules far better than gpt-4.1-mini: one question per
  * message, no recaps or extra questions, a clean "ready" ending, and the right answer when asked to
  * put a city first. It was also faster (about 1 to 2 seconds a reply against 2 to 4), and it never
@@ -24,7 +28,14 @@ import type { AiCall, AiFormat } from "./types";
  * then saw "The AI didn't respond"). It costs about five times as much per token: a few cents per
  * chat. Before that, gpt-4.1-mini (prompt 2.0) and gpt-4o-mini. `OPENAI_MODEL` still overrides it.
  */
-const DEFAULT_MODEL = "gpt-4.1";
+const DEFAULT_MODEL = "gpt-6-luna";
+
+/**
+ * gpt-6-luna reasons at "medium" unless told otherwise, which is slow for a chat with a 12-second
+ * limit per attempt. OpenAI's guide for moving from GPT-4.x says to start with "none". Sent for the
+ * default model only: a model chosen with `OPENAI_MODEL` may refuse the setting.
+ */
+const DEFAULT_MODEL_REASONING = { reasoning: { effort: "none" as const } };
 
 /** True when Chat with AI may run: the key is set and `TRANSLATOR_AI` isn't "off". */
 export function aiEnabled(): boolean {
@@ -57,7 +68,7 @@ export function fileGateEnabled(): boolean {
   return process.env.TRANSLATOR_FILE_GATE?.trim().toLowerCase() !== "off";
 }
 
-/** The model to use: `OPENAI_MODEL`, or gpt-4.1 when it is empty. */
+/** The model to use: `OPENAI_MODEL`, or gpt-6-luna when it is empty. */
 export function aiModel(): string {
   return process.env.OPENAI_MODEL?.trim() || DEFAULT_MODEL;
 }
@@ -89,6 +100,18 @@ const refused = (output: unknown): boolean =>
   );
 
 /**
+ * OpenAI's code when the account's credits are used up (developers.openai.com/api/docs/guides/error-codes).
+ * It comes as a 429, as rate and spending limits do, so only the code tells them apart.
+ */
+const NO_CREDITS_CODE = "credit_balance_exhausted";
+
+/** The fixed code for an error the SDK threw. Reads the error's type and code, never its message. */
+function errorCode(error: unknown): AiErrorCode {
+  if (error instanceof APIConnectionTimeoutError) return "timeout";
+  return isRecord(error) && error.code === NO_CREDITS_CODE ? "no_credits" : "upstream";
+}
+
+/**
  * The real AiCall. One request, no retries (the SDK's default 2 retries would turn the
  * 12-second attempt limit into more than half a minute). Never throws: a timeout, an API error,
  * a refusal or an empty reply becomes `{ ok: false, code }`.
@@ -97,8 +120,10 @@ export function createOpenAiCall(): AiCall {
   return async ({ instructions, messages, format }) => {
     try {
       const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: AI_ATTEMPT_TIMEOUT_MS, maxRetries: 0 });
+      const model = aiModel();
       const response = await client.responses.create({
-        model: aiModel(),
+        model,
+        ...(model === DEFAULT_MODEL ? DEFAULT_MODEL_REASONING : {}),
         instructions,
         input: messages.map(({ role, content }) => ({ role, content })),
         store: false,
@@ -108,7 +133,7 @@ export function createOpenAiCall(): AiCall {
       const value = response.output_text?.trim() ?? "";
       return value ? { ok: true, value } : { ok: false, code: "empty" };
     } catch (error) {
-      return { ok: false, code: error instanceof APIConnectionTimeoutError ? "timeout" : "upstream" };
+      return { ok: false, code: errorCode(error) };
     }
   };
 }
@@ -242,7 +267,7 @@ export function createWebSearchCall(): WebSearchCall {
       if (!raw) return { ok: false, code: "empty" };
       return { ok: true, raw, ...readSearches(response.output), usage: readUsage(response.usage) };
     } catch (error) {
-      return { ok: false, code: error instanceof APIConnectionTimeoutError ? "timeout" : "upstream" };
+      return { ok: false, code: errorCode(error) };
     }
   };
 }

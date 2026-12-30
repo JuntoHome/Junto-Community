@@ -12,10 +12,10 @@ import { isRateLimited } from "@/lib/rate-limit";
 // logs only `translator_ai_discover_<code>`.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// One business has 120 s (DISCOVERY_LIMITS.time.businessTimeoutMs), named research and the Next
+// One business has 180 s (DISCOVERY_LIMITS.time.businessTimeoutMs), named research and the Next
 // Best Option together. The extra 30 s build, check and send the result after the limit, so a
 // business stopped at its time limit still gets its result line before Vercel ends the request.
-export const maxDuration = 150;
+export const maxDuration = 210;
 
 export function POST(request: Request) {
   return handleDiscoverRequest(request, {

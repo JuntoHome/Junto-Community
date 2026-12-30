@@ -25,7 +25,9 @@
  * Pure: no network, no AI, no clock (`labelFor()` takes `now`), no React.
  */
 import { DISCOVERY_LIMITS } from "./limits";
+import { companyNames, companyWords, domainFitsCompany, fold, personNames, titleParts, wordsOf } from "./names";
 import { type EmailForm, extractPageText } from "./page-text";
+import { ROLE_WORDS } from "./role-words";
 import { type DiscoveryInput, type EvidenceLabel, type EvidenceParty, type EvidenceProof, parsePublicUrl } from "./schema";
 import type { PageFetchResult } from "./types";
 
@@ -48,6 +50,8 @@ export const EVIDENCE_TEXT = Object.freeze({
   tooManyToCheck: "Lead only: the page shows this address among more addresses than we check on one page.",
   personNotNearby: "Lead only: the page shows this address, but not next to the person's name or role.",
   notTied: "Lead only: another site shows this address, but nothing on it ties the address to this business.",
+  otherDomain: "Lead only: a page about this business shows the address, but on another domain than the company's website, and nothing we read proves the company uses it.",
+  formatPage: "Rejected: the page lists example address formats (such as first.last@), so none of its addresses is a published one.",
   hiddenOnly: "Rejected: the address is only in hidden text on the page, which visitors never see.",
   privateFreeMail: "Rejected: a personal free-mail address that the business itself never published.",
   unrelated: "Rejected: this mailbox belongs to something else, such as a board, a project or another organization.",
@@ -70,10 +74,23 @@ export const COUNTED_FORMS: readonly EmailForm[] = Object.freeze(["text", "mailt
 export const GENERAL_LOCAL_PARTS = Object.freeze(["info", "contact", "hello", "office", "admin", "inquiries", "enquiries", "mail"]);
 
 /** Local parts of a department inbox. */
-export const DEPARTMENT_LOCAL_PARTS = Object.freeze(["sales", "support", "orders", "purchasing", "billing", "careers", "hr", "service"]);
+export const DEPARTMENT_LOCAL_PARTS = Object.freeze([
+  "sales", "support", "orders", "purchasing", "billing", "careers", "hr", "service",
+  "parts", "marketing", "wholesale", "accounting", "payables", "shipping", "jobs",
+]);
 
 /** Local parts of a mailbox for something other than the business: a board or a project (T10). */
 export const UNRELATED_LOCAL_PARTS = Object.freeze(["board", "project", "projects", "volunteer", "volunteers"]);
+
+/**
+ * Local parts that stand for "a name goes here". A page that shows one lists guessed address formats
+ * (a data broker's "email format" page), so nothing on it is a published address.
+ */
+const PLACEHOLDER_LOCAL_PARTS = new Set([
+  "firstlast", "lastfirst", "flast", "firstl", "lfirst", "lastf", "first", "last", "firstname", "lastname", "firstnamelastname",
+  "johndoe", "jdoe", "johnd", "doej", "doejohn", "janedoe", "doejane", "yourname", "name", "username", "example", "youremail",
+]);
+const isPlaceholder = (email: string) => PLACEHOLDER_LOCAL_PARTS.has(localPart(email).replace(/[^a-z]/g, ""));
 
 /** Words that mark a head office, not the local branch (T06). */
 export const CORPORATE_WORDS = Object.freeze(["head office", "headquarters", "corporate office", "corporate headquarters"]);
@@ -83,14 +100,6 @@ export const FREE_MAIL_DOMAINS = Object.freeze([
   "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com", "ymail.com",
   "aol.com", "icloud.com", "me.com", "mac.com", "proton.me", "protonmail.com", "gmx.com", "mail.com", "zoho.com",
   "yandex.com", "comcast.net", "att.net", "sbcglobal.net", "cox.net", "verizon.net",
-]);
-
-/** Job words: one right after the person's name that isn't the row's title means the page gives another role (T13). */
-export const ROLE_WORDS = Object.freeze([
-  "owner", "founder", "cofounder", "president", "ceo", "cfo", "coo", "cto", "chair", "chairman", "chairwoman",
-  "director", "manager", "principal", "partner", "treasurer", "secretary", "officer", "supervisor", "coordinator",
-  "administrator", "vp", "foreman", "superintendent", "executive", "controller", "accountant", "engineer", "buyer",
-  "broker", "assistant", "associate", "representative", "specialist", "consultant", "analyst", "clerk",
 ]);
 
 /** Text aimed at an AI. Every run is bounded, so hostile text can't make the check slow. */
@@ -128,8 +137,10 @@ export type EvidenceVerdict = "accepted" | "lead" | "access_limited" | "rejected
 /**
  * `named_person` is the person in the row; `other_named_person` is someone else the page names
  * next to the address, such as a colleague (T04): an alternative contact, never the target.
+ * `unnamed` is an address on the business's domain whose page doesn't say who or what it is for
+ * ("omar@"): not a general inbox, and not anyone's by name.
  */
-export type MailboxKind = "named_person" | "other_named_person" | "general" | "department" | "corporate" | "unrelated" | "private";
+export type MailboxKind = "named_person" | "other_named_person" | "general" | "department" | "corporate" | "unnamed" | "unrelated" | "private";
 /** Whether the page gives the person the row's title (`matches`), another job (`differs`), or neither. */
 export type RoleSeen = "matches" | "differs" | "not_shown";
 
@@ -238,10 +249,6 @@ function isArchive(url: string, party: EvidenceParty): boolean {
 // Text
 // ---------------------------------------------------------------------------------------------
 
-/** Lowercase, accents dropped. */
-const fold = (text: string) => text.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
-/** The words of `text`: runs of letters and digits. */
-const wordsOf = (text: string) => fold(text).split(/[^a-z0-9]+/).filter((word) => word !== "");
 /** `text` without any piece that holds an `@`, so an address's own letters never count as a name. */
 const withoutEmails = (text: string) => text.split(" ").filter((piece) => !piece.includes("@")).join(" ");
 
@@ -271,17 +278,29 @@ function nearbyText(context: string, email: string): string {
   return withoutEmails(context.slice(Math.max(0, start - limits.nearbyChars), end + limits.nearbyChars));
 }
 
-const personNear = (near: string, business: DiscoveryInput) => hasPhrase(near, business.contactName);
-const roleNear = (near: string, business: DiscoveryInput) => hasPhrase(near, business.contactTitle);
+const personNear = (near: string, business: DiscoveryInput) =>
+  business.contactName !== null && personNames(business.contactName).some((name) => hasPhrase(near, name));
+const roleNear = (near: string, business: DiscoveryInput) =>
+  business.contactTitle !== null && titleParts(business.contactTitle).some((title) => hasPhrase(near, title));
+/** True when `text` names the company, by any of its names, with or without its legal ending. */
+const namesCompany = (text: string, business: DiscoveryInput) => {
+  const words = wordsOf(text).filter((word) => word !== "and");
+  return companyNames(business.company).some((name) => phraseAt(words, name.replace(/\band\b/gi, " ")) >= 0);
+};
 
-/** True when the local part is `name`'s first or last name, both, or initials: `dana`, `ruiz`, `dana.ruiz`, `druiz`, `danar`, `dr`. */
+/**
+ * True when the local part is `name`'s first or last name, both, or initials: `dana`, `ruiz`,
+ * `dana.ruiz`, `d.ruiz`, `druiz`, `danar`, `dr`. Another name beside theirs makes it someone
+ * else's: `omar.ruiz` isn't Dana Ruiz's, which matters in a family business.
+ */
 function looksLikeAddressOf(email: string, name: string | null): boolean {
   const parts = name === null ? [] : wordsOf(name).filter((word) => /^[a-z]+$/.test(word));
   if (parts.length === 0) return false;
   const first = parts[0];
   const last = parts[parts.length - 1];
   const tokens = localPart(email).split(/[^a-z]+/).filter((token) => token !== "");
-  if (tokens.some((token) => token.length >= 2 && (token === first || token === last))) return true;
+  const theirs = (token: string) => token === first || token === last || parts.some((part) => token === part[0]);
+  if (tokens.some((token) => token.length >= 2 && (token === first || token === last)) && tokens.every(theirs)) return true;
   const joined = tokens.join("");
   const initials = parts.map((part) => part[0]).join("");
   const forms = [first + last, last + first, first[0] + last, first + last[0], last + first[0], initials];
@@ -289,7 +308,8 @@ function looksLikeAddressOf(email: string, name: string | null): boolean {
 }
 
 /** True when the local part is the row's person's name or initials. */
-const looksLikePersonsAddress = (email: string, business: DiscoveryInput) => looksLikeAddressOf(email, business.contactName);
+export const looksLikePersonsAddress = (email: string, business: DiscoveryInput) =>
+  business.contactName !== null && personNames(business.contactName).some((name) => looksLikeAddressOf(email, name));
 
 /** A run of 2 to 8 capitalized words, where a written name can sit ("Office Manager Jorge Ortiz"). Every run is bounded. */
 const CAPITALIZED_RUN = /(?<!\p{L})\p{Lu}[\p{Ll}'\u2019-]{1,30}(?:[ \t]+\p{Lu}[\p{Ll}'\u2019-]{1,30}){1,7}(?!\p{L})/gu;
@@ -316,7 +336,7 @@ function looksLikeOtherPersonsAddress(email: string, near: string, business: Dis
     for (const candidate of candidates) {
       const name = candidate.join(" ");
       if (wordsOf(name).some((word) => notNames.has(word))) continue;
-      if (business.contactName !== null && fold(name) === fold(business.contactName)) continue;
+      if (business.contactName !== null && personNames(business.contactName).some((own) => fold(own) === fold(name))) continue;
       if (looksLikeAddressOf(email, name)) return true;
     }
   }
@@ -329,11 +349,11 @@ function roleSeenIn(near: string, business: DiscoveryInput): RoleSeen {
   if (contactTitle === null) return "not_shown";
   if (contactName !== null) {
     const words = wordsOf(near);
-    const at = phraseAt(words, contactName);
-    if (at >= 0) {
-      const from = at + wordsOf(contactName).length;
+    const shown = personNames(contactName).find((name) => phraseAt(words, name) >= 0);
+    if (shown !== undefined) {
+      const from = phraseAt(words, shown) + wordsOf(shown).length;
       const after = words.slice(from, from + limits.roleAfterNameWords);
-      if (phraseAt(after, contactTitle) >= 0) return "matches";
+      if (titleParts(contactTitle).some((title) => phraseAt(after, title) >= 0)) return "matches";
       if (after.some((word) => ROLE_WORDS.includes(word))) return "differs";
     }
   }
@@ -369,6 +389,16 @@ const matchesList = (local: string, list: readonly string[]) => list.includes(lo
 
 export type ClassifyOptions = { knownDomains?: readonly KnownDomain[]; freeMailDomains?: readonly string[] };
 
+/** True when a local part is the row's city: a branch's inbox ("mesa@"). */
+const namesPlace = (local: string, city: string | null) => city !== null && local.replace(/[^a-z0-9]/g, "") === wordsOf(city).join("");
+
+/** True when a local part is the company's name, or its first words: "acmebakery@". */
+const namesCompanyInbox = (local: string, company: string) =>
+  companyNames(company).some((name) => {
+    const words = companyWords(name);
+    return local.length >= 4 && words.some((_, index) => words.slice(0, index + 1).join("") === local.replace(/[^a-z0-9]/g, ""));
+  });
+
 /**
  * The kind of mailbox `email` is, from the address, the page text around it (`context`) and the
  * business. In this order:
@@ -381,7 +411,8 @@ export type ClassifyOptions = { knownDomains?: readonly KnownDomain[]; freeMailD
  * 4. `department`, then `general`, by the local part.
  * 5. `other_named_person`: the local part is the name or initials of someone else named within
  *    `evidence.nearbyChars` (a colleague, T04).
- * 6. Any other address is `general`.
+ * 6. An inbox named after the company is `general`, and so is one named after the row's city (`next-best-option.ts` makes it the branch).
+ *    Any other address is `unnamed`: nothing on the page says who reads it.
  * Never `private`: that depends on who published the address, so `checkEvidence()` decides it.
  */
 export function classifyMailbox(email: string, context: string, business: DiscoveryInput, options: ClassifyOptions = {}): MailboxKind {
@@ -392,12 +423,14 @@ export function classifyMailbox(email: string, context: string, business: Discov
   if (matchesList(local, UNRELATED_LOCAL_PARTS)) return "unrelated";
   const near = nearbyText(context, email);
   if (looksLikePersonsAddress(email, business) && (personNear(near, business) || roleNear(near, business))) return "named_person";
-  const corporateText = CORPORATE_WORDS.some((words) => hasPhrase(context, words)) && !hasPhrase(context, business.city);
+  // With no city in the row there is no branch to tell the head office from.
+  const corporateText = business.city !== null && CORPORATE_WORDS.some((words) => hasPhrase(context, words)) && !hasPhrase(context, business.city);
   if (domains.get(domain) === "parent" || corporateText) return "corporate";
   if (matchesList(local, DEPARTMENT_LOCAL_PARTS)) return "department";
   if (matchesList(local, GENERAL_LOCAL_PARTS)) return "general";
   if (looksLikeOtherPersonsAddress(email, near, business)) return "other_named_person";
-  return "general";
+  if (looksLikePersonsAddress(email, business)) return "unnamed";
+  return namesPlace(local, business.city) || namesCompanyInbox(local, business.company) ? "general" : "unnamed";
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -470,6 +503,8 @@ export function checkEvidence(input: EvidenceCheckInput): EvidenceCheck {
     return notShown("lead", EVIDENCE_TEXT.notOnPage);
   }
 
+  if (party === "third" && emails.some((email) => isPlaceholder(email.value))) return notShown("rejected", EVIDENCE_TEXT.formatPage);
+
   // Where the page shows it more than once, the place nearest the person counts.
   const nearPerson = (context: string) => {
     const near = nearbyText(context, claim.email);
@@ -493,12 +528,28 @@ export function checkEvidence(input: EvidenceCheckInput): EvidenceCheck {
 
   const kind = classifyMailbox(claim.email, context, business, options);
   if (isFreeMail(claim.email, freeMailDomains) && party === "third") return onPage("rejected", EVIDENCE_TEXT.privateFreeMail, "private");
-  if (kind === "unrelated") return onPage("rejected", EVIDENCE_TEXT.unrelated, kind);
   const domains = businessDomains(business, knownDomains);
+  const emailDomain = registrableDomain(emailHost(claim.email));
+  // Another domain that spells the company's name, on a page about the company: a lead, never more.
+  // The sorting is done as if the domain were the company's, so the person's address is still theirs.
+  if (kind === "unrelated" && !domains.has(emailDomain) && domainFitsCompany(emailDomain, business.company) && namesCompany(text, business)) {
+    const asOwn = classifyMailbox(claim.email, context, business, { ...options, knownDomains: [...knownDomains, { domain: emailDomain, relation: "alternate" }] });
+    if (asOwn !== "unrelated") {
+      const theirs = asOwn === "unnamed" && looksLikePersonsAddress(claim.email, business);
+      return onPage("lead", EVIDENCE_TEXT.otherDomain, theirs ? "named_person" : asOwn);
+    }
+  }
+  if (kind === "unrelated") return onPage("rejected", EVIDENCE_TEXT.unrelated, kind);
+  // With no website to compare with, the listing site's own address is still not the business's.
+  if (party === "third" && !domains.has(emailDomain) && emailDomain === registrableDomain(hostOf(page.finalUrl) ?? "")) {
+    return onPage("rejected", EVIDENCE_TEXT.unrelated, "unrelated");
+  }
   const onBusinessEmailDomain = domains.has(registrableDomain(emailHost(claim.email)));
-  const aboutBusiness = hasPhrase(text, business.company) || urlNamesBusinessDomain(page.finalUrl, domains);
+  const aboutBusiness = namesCompany(text, business) || urlNamesBusinessDomain(page.finalUrl, domains);
   if (party === "third" && !(onBusinessEmailDomain && aboutBusiness)) {
-    return onPage("lead", EVIDENCE_TEXT.notTied, kind);
+    // Sorted by the address alone, the person's own is still theirs: a lead for them.
+    const theirs = kind === "unnamed" && onBusinessEmailDomain && looksLikePersonsAddress(claim.email, business);
+    return onPage("lead", EVIDENCE_TEXT.notTied, theirs ? "named_person" : kind);
   }
   if (looksLikePersonsAddress(claim.email, business) && kind !== "named_person" && kind !== "other_named_person") {
     return onPage("lead", EVIDENCE_TEXT.personNotNearby, "named_person");

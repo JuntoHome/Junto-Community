@@ -26,6 +26,8 @@ const ROUTE_TEXT = {
   messageTooLong: "Your message is too long. Keep it under 1,000 characters.",
   rateLimited: "You've sent a lot of requests. Wait a few minutes and try again.",
   timeout: "The AI took too long to answer. Try again, or use the form.",
+  /** The OpenAI account is out of credits. Trying again can't help, so it doesn't say to. */
+  noCredits: "The AI is unavailable because the OpenAI account has no credits. Ask your administrator to add some, or use the form.",
   noAnswer: "The AI couldn't answer right now. Try again, or use the form.",
   unusable: "The AI gave an answer I couldn't use. Your last criteria are kept. Try again or use the form.",
   /** Something on our side failed before the AI was called (the admin check, for example). */
@@ -56,6 +58,9 @@ function logCode(code: LogCode): void {
   switch (code) {
     case "timeout":
       console.error("translator_ai_timeout");
+      return;
+    case "no_credits":
+      console.error("translator_ai_no_credits");
       return;
     case "upstream":
       console.error("translator_ai_upstream");
@@ -94,6 +99,7 @@ const PROBLEM_REPLY: Record<AiRequestProblem, [string, number]> = {
 
 const AI_FAILURE_REPLY: Record<InterviewErrorCode | IntroErrorCode, [string, number]> = {
   timeout: [ROUTE_TEXT.timeout, 504],
+  no_credits: [ROUTE_TEXT.noCredits, 402],
   upstream: [ROUTE_TEXT.noAnswer, 502],
   empty: [ROUTE_TEXT.noAnswer, 502],
   unusable: [ROUTE_TEXT.unusable, 502], // the reply didn't match the format twice (TR-42)

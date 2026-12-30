@@ -523,8 +523,8 @@ export function ChatPanel({
             <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] leading-snug text-muted">
               <span className="inline-flex shrink-0 items-center gap-1 font-medium text-green">
                 <span aria-hidden="true" className="relative flex size-1.5">
-                  <span className="absolute inline-flex size-full rounded-full bg-green-500 opacity-60 motion-safe:animate-ping" />
-                  <span className="relative inline-flex size-1.5 rounded-full bg-green-600" />
+                  <span className="absolute inline-flex size-full rounded-full bg-green opacity-60 motion-safe:animate-ping" />
+                  <span className="relative inline-flex size-1.5 rounded-full bg-green" />
                 </span>
                 {waiting ? CHAT_TEXT.thinking : HEADER_TEXT.online}
               </span>
@@ -698,7 +698,7 @@ function TopicProgressBar({ progress }: { progress: TopicProgress }) {
             aria-current={status === "active" ? "step" : undefined}
             className={cn(
               "h-1.5 flex-1 rounded-full transition-colors duration-500 motion-reduce:transition-none",
-              progress.ready ? "bg-green-600" : status === "active" ? "bg-navy/35" : status === "done" ? "bg-navy" : "bg-sand",
+              progress.ready ? "bg-green" : status === "active" ? "bg-navy/35" : status === "done" ? "bg-navy" : "bg-sand",
             )}
           >
             <span className="sr-only">

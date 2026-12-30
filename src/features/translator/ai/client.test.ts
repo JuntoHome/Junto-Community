@@ -95,11 +95,11 @@ describe("aiFailureSimulationAllowed (TR-50)", () => {
 });
 
 describe("aiModel", () => {
-  it("uses OPENAI_MODEL, or gpt-4.1 when it is empty", () => {
+  it("uses OPENAI_MODEL, or gpt-6-luna when it is empty", () => {
     vi.stubEnv("OPENAI_MODEL", undefined);
-    expect(aiModel()).toBe("gpt-4.1");
+    expect(aiModel()).toBe("gpt-6-luna");
     vi.stubEnv("OPENAI_MODEL", " ");
-    expect(aiModel()).toBe("gpt-4.1");
+    expect(aiModel()).toBe("gpt-6-luna");
     vi.stubEnv("OPENAI_MODEL", "gpt-test");
     expect(aiModel()).toBe("gpt-test");
   });
@@ -121,6 +121,16 @@ describe("createOpenAiCall", () => {
       input: [{ role: "user", content: "Hello" }],
       store: false,
     });
+  });
+
+  it("turns reasoning off for the default model only", async () => {
+    sdk.create.mockResolvedValue({ output_text: "Hi." });
+    vi.stubEnv("OPENAI_MODEL", "");
+    await createOpenAiCall()(CALL);
+    expect(sdk.create).toHaveBeenLastCalledWith(expect.objectContaining({ model: "gpt-6-luna", reasoning: { effort: "none" } }));
+    vi.stubEnv("OPENAI_MODEL", "gpt-test");
+    await createOpenAiCall()(CALL);
+    expect(sdk.create.mock.lastCall?.[0]).not.toHaveProperty("reasoning");
   });
 
   it("asks for strict structured output with the given schema", async () => {
@@ -151,6 +161,16 @@ describe("createOpenAiCall", () => {
   it("maps an SDK timeout to timeout", async () => {
     sdk.create.mockRejectedValue(new sdk.APIConnectionTimeoutError("Request timed out."));
     await expect(createOpenAiCall()(CALL)).resolves.toEqual({ ok: false, code: "timeout" });
+  });
+
+  it("maps used-up credits to no_credits, without the message", async () => {
+    sdk.create.mockRejectedValue(Object.assign(new Error("429 You have no credits remaining."), { status: 429, code: "credit_balance_exhausted" }));
+    await expect(createOpenAiCall()(CALL)).resolves.toEqual({ ok: false, code: "no_credits" });
+  });
+
+  it.each(["rate_limit_exceeded", "organization_spend_limit_exceeded", null])("doesn't take another 429 for used-up credits (%s)", async (code) => {
+    sdk.create.mockRejectedValue(Object.assign(new Error("429"), { status: 429, code }));
+    await expect(createOpenAiCall()(CALL)).resolves.toEqual({ ok: false, code: "upstream" });
   });
 
   it("maps any other error to upstream, without its message", async () => {
@@ -357,9 +377,11 @@ describe("createWebSearchCall (TR-62)", () => {
     await expect(createWebSearchCall()(REQUEST)).resolves.toEqual({ ok: false, code: "empty" });
   });
 
-  it("maps an SDK timeout to timeout, and any other error to upstream without its message", async () => {
+  it("maps an SDK timeout to timeout, used-up credits to no_credits, and any other error to upstream without its message", async () => {
     sdk.create.mockRejectedValue(new sdk.APIConnectionTimeoutError("Request timed out."));
     await expect(createWebSearchCall()(REQUEST)).resolves.toEqual({ ok: false, code: "timeout" });
+    sdk.create.mockRejectedValue(Object.assign(new Error("429"), { status: 429, code: "credit_balance_exhausted" }));
+    await expect(createWebSearchCall()(REQUEST)).resolves.toEqual({ ok: false, code: "no_credits" });
     sdk.create.mockRejectedValue(new Error(`400 Invalid request. Your query was: ${QUERY}`));
     const result = await createWebSearchCall()(REQUEST);
     expect(result).toEqual({ ok: false, code: "upstream" });

@@ -326,3 +326,8 @@ export function createFakeWeb(world: WebWorld, options: FakeWebOptions = {}): Fa
 
   return { webSearch, fetchPage, calls };
 }
+
+/** `world` with no links on its pages: the contact pages turn up only through a search, as on a site whose menu a script draws. */
+export function withoutLinks(world: WebWorld): WebWorld {
+  return { ...world, pages: world.pages.map((page) => ({ ...page, html: page.html.replace(/<a href="\/[^"]*">([^<]*)<\/a>/g, "$1") })) };
+}

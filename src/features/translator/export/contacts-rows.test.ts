@@ -21,6 +21,7 @@ const HEADERS = [
   "Role",
   "Scope",
   "Evidence label",
+  "Verification",
   "Source URL",
   "Source title",
   "Source date",
@@ -52,7 +53,7 @@ describe("contactsTable", () => {
     expect(contactsTable({}, ranked)).toBeNull();
   });
 
-  it("has the eighteen columns, in order", () => {
+  it("has the nineteen columns, in order", () => {
     const table = contactsTable({ "SYN-0001": business("Saguaro Metal Works", found) }, ranked);
     expect(table?.columns.map((column) => column.header)).toEqual(HEADERS);
   });
@@ -99,6 +100,7 @@ describe("contactsTable", () => {
       Role: "Owner",
       Scope: "Firm",
       "Evidence label": "Officially published",
+      Verification: "Verified",
       "Source URL": "https://saguaro-metal.example/contact",
       "Source title": "Contact",
       "Source date": `Read ${evidence?.accessedAt.slice(0, 10)}`,
@@ -108,7 +110,7 @@ describe("contactsTable", () => {
       "Searches used": searches,
       "Pages read": pages,
     });
-    expect([searches, pages]).toEqual([4, 2]);
+    expect([searches, pages]).toEqual([0, 2]);
     // The inbox has no person.
     expect(named(table!.rows[1])).toMatchObject({ "Route type": "General inbox", Person: null, Role: null });
   });
@@ -120,6 +122,7 @@ describe("contactsTable", () => {
       Kind: "Lead",
       Person: "Nora Diaz",
       "Evidence label": "Published, not fully corroborated",
+      Verification: "Not verified",
       "Target status": "Not established after the full search",
       "Pathway status": "Qualified email lead only",
     });
@@ -139,13 +142,14 @@ describe("contactsTable", () => {
       Role: null,
       Scope: null,
       "Evidence label": null,
+      Verification: null,
       "Source URL": null,
       "Source title": null,
       "Source date": null,
-      "Target status": "Incomplete/access-limited",
+      "Target status": "Not every step got an answer",
       "Pathway status": "None established",
       Why: nothing.explanation,
-      "Searches used": 16,
+      "Searches used": 18,
       "Pages read": 4,
     });
   });

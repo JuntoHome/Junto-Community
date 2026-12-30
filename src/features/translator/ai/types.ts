@@ -42,8 +42,11 @@ export type AiResponse =
   | { ok: true; kind: "intro"; draft: string }
   | { ok: false; error: string };
 
-/** Why an AI call failed. A fixed code, never the error's message (it can quote what was sent). */
-export type AiErrorCode = "timeout" | "upstream" | "empty";
+/**
+ * Why an AI call failed. A fixed code, never the error's message (it can quote what was sent).
+ * `no_credits`: the OpenAI account has no credits left, so trying again can't help.
+ */
+export type AiErrorCode = "timeout" | "no_credits" | "upstream" | "empty";
 
 /** The result of one AI call: the reply's text, or why there is none. */
 export type AiCallResult = { ok: true; value: string } | { ok: false; code: AiErrorCode };

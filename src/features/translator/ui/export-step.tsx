@@ -1,24 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { buttonClasses } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
-import { type IntroDraft, PROMPT_VERSION } from "../ai";
-import type { FailedBusiness, SearchedBusiness } from "../discovery";
 import { contactsTable } from "../export/contacts-rows";
-import type { ExportSource } from "../export/criteria-rows";
-import { shortlistFileName, XLSX_MIME_TYPE } from "../export/file-name";
 import { introDraftsTable } from "../export/intro-drafts-rows";
 import { CONTACTS_SHEET_NAME, CRITERIA_SHEET_NAME, INTRO_DRAFTS_SHEET_NAME, SHORTLIST_SHEET_NAME } from "../export/labels";
 import { type ShortlistColumnKey, type ShortlistTable, shortlistTable } from "../export/shortlist-rows";
-import type { MappingRow } from "../import/describe-mapping";
-import type { RankResult } from "../ranking";
-import type { Counts } from "../ranking/counts";
-import type { BriefOrigin } from "./brief-origin";
 import { errorText } from "./criteria-controls";
-import { logTranslatorError } from "./log-error";
 import { stepCard } from "./step-card";
+import { type ExcelInput, useExcelDownload } from "./use-excel-download";
 
 // Every string the Export step shows. Plain language, no em-dashes.
 const TEXT = {
@@ -53,28 +45,6 @@ const PREVIEW_COLUMNS = ["rank", "company", "title", "city", "state", "score"] a
 const heading = "text-xl font-semibold tracking-tight text-ink";
 
 /**
- * How long the object URL is kept after the click. Some browsers (Firefox) cancel a download
- * whose URL is revoked straight away, so it is revoked a moment later.
- */
-const REVOKE_AFTER_MS = 1000;
-
-/** Saves `bytes` as a download: a Blob, a temporary object URL and a hidden `<a download>`. */
-function saveFile(bytes: ArrayBuffer, fileName: string) {
-  const url = URL.createObjectURL(new Blob([bytes], { type: XLSX_MIME_TYPE }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.hidden = true;
-  document.body.append(link);
-  try {
-    link.click();
-  } finally {
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
-  }
-}
-
-/**
  * The Export step (TR-25): how many records the file will have, and Download Excel, which
  * builds the workbook in the browser and saves it as `JCA_Shortlist_YYYY-MM-DD.xlsx`.
  * The file has the Shortlist sheet and the Criteria sheet (TR-26), which records how the list was
@@ -82,50 +52,23 @@ function saveFile(bytes: ArrayBuffer, fileName: string) {
  * drafts (TR-49) they go on a third sheet, Intro drafts, and a line under the button says so. Beside
  * the button: the sheets, and the first rows from the same `shortlistTable()` the file is made from.
  *
- * With Find contacts results (`searched`, TR-67), the Shortlist sheet's last eight columns say what
- * was found for each searched row, and a Contacts sheet lists every route and lead. Once the file is
- * saved, `onDownloaded` gets the very results it was made from, which clears the leave-page warning
- * for them.
+ * With Find contacts results (`searched`, TR-67), the Shortlist sheet's last eleven columns say what
+ * was found for each searched row, and a Contacts sheet lists every route and lead.
  *
- * Nothing is sent anywhere: the file is made from `results` in memory and handed to the browser
- * as a download. The uploaded workbook is never changed. A failure shows a message and logs only
- * the code `export-failed`, never the error, because it could quote row data.
- *
- * `counts` is `buildCounts()` for `results`: its `exported` figure is the shortlist length, and
- * the Criteria sheet lists the same count lines as the Results step.
+ * This is the whole shortlist. The Results table can also export the businesses selected or
+ * filtered there. Both make and save the file with `useExcelDownload()`.
  */
 export function ExportStep({
-  results,
-  mapping,
-  counts,
-  source,
-  briefOrigin,
-  introDrafts,
-  searched,
-  failed,
+  input,
   stillSearching,
-  onDownloaded,
 }: {
-  results: RankResult;
-  /** `describeMapping()` for the loaded file, for the Missing column. */
-  mapping: readonly MappingRow[];
-  counts: Counts;
-  /** The file the rows came from, for the Criteria sheet. */
-  source: ExportSource;
-  /** How the brief was made (TR-52), for the Criteria sheet. */
-  briefOrigin: BriefOrigin;
-  /** The intro drafts by Record ID (TR-49), for the Intro drafts sheet. */
-  introDrafts: Readonly<Record<string, IntroDraft>>;
-  /** Find contacts' results by Record ID (TR-67), for the contact columns and the Contacts sheet. */
-  searched: Readonly<Record<string, SearchedBusiness>>;
-  /** The businesses Find contacts couldn't search, by Record ID: "Couldn't search" in the file. */
-  failed: Readonly<Record<string, FailedBusiness>>;
+  /** What the file is made from. */
+  input: ExcelInput;
   /** Businesses still queued or searching (`stillSearching()`): a note says they aren't in the file yet. */
   stillSearching: number;
-  /** The file was saved, made from `searched` (TR-67). */
-  onDownloaded: (searched: Readonly<Record<string, SearchedBusiness>>) => void;
 }) {
-  const [state, setState] = useState<"idle" | "preparing" | "failed" | "done">("idle");
+  const { results, mapping, counts, introDrafts, searched, failed } = input;
+  const { state, download: downloadExcel } = useExcelDownload(input);
   // The button is disabled while the file is built, which takes focus away from it, so focus
   // goes back to it afterwards when it had focus before.
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -136,24 +79,9 @@ export function ExportStep({
     buttonRef.current?.focus();
   }, [state]);
 
-  async function download() {
+  function download() {
     refocus.current = document.activeElement === buttonRef.current;
-    setState("preparing");
-    try {
-      // Loaded on first use, like the parser, so ExcelJS isn't part of the page's first download.
-      const { buildWorkbook } = await import("../export/workbook");
-      const now = new Date();
-      const origin = { ...briefOrigin, aiRulesVersion: PROMPT_VERSION };
-      const bytes = await buildWorkbook(results, mapping, { counts, source, now, origin, introDrafts, searched, failed });
-      saveFile(bytes, shortlistFileName(now));
-      // The results this file was made from; any that came in meanwhile still warn on leaving.
-      onDownloaded(searched);
-      setState("done");
-    } catch {
-      // Only the code: the error could quote cell data.
-      logTranslatorError("export-failed");
-      setState("failed");
-    }
+    void downloadExcel();
   }
 
   const preparing = state === "preparing";

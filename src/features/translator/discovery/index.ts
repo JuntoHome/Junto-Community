@@ -14,6 +14,14 @@ export {
   type PickedDiscoveryFields,
 } from "./fields";
 export {
+  ROUTE_KIND_WORDS,
+  routeVerification,
+  type SearchCoverage,
+  searchCoverage,
+  type Verification,
+  VERIFICATION_WORDS,
+} from "./contact-quality";
+export {
   EVIDENCE_LABEL_WORDS,
   PATHWAY_STATUS_WORDS,
   RESEARCH_STAGE_WORDS,
@@ -54,7 +62,13 @@ export {
   type RouteView,
   rowDiscovery,
   type RowDiscovery,
+  resultSearchState,
   resultStatusText,
+  runProgress,
+  SEARCH_STATE_WORDS,
+  SEARCH_STATES,
+  type SearchState,
+  searchState,
   type SearchedBusiness,
   searchedBusinesses,
   type ShownRow,

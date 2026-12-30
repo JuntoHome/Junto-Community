@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createFakeWeb, FAKE_WEB_NOW, loadWebWorld, type FakeWeb, type WebWorld } from "../__fixtures__/fake-web";
+import { createFakeWeb, FAKE_WEB_NOW, loadWebWorld, withoutLinks, type FakeWeb, type WebWorld } from "../__fixtures__/fake-web";
 import { costOf, pricesFor } from "./cost";
 import { DISCOVERY_PROMPT_VERSION } from "./instructions";
 import { DISCOVERY_LIMITS } from "./limits";
@@ -11,6 +11,8 @@ import type { WebSearchCall } from "./types";
 /** The research loop on the fake web (TR-63). */
 
 const T01 = loadWebWorld("t01-official-email");
+/** T01 where the contact page turns up only in a search. */
+const T01_SEARCHED = withoutLinks(T01);
 const T02 = loadWebWorld("t02-general-inbox");
 const T04 = loadWebWorld("t04-alternate-domain");
 const T07 = loadWebWorld("t07-historical-listings");
@@ -51,7 +53,7 @@ afterEach(() => {
 
 describe("researchBusiness: stop rules", () => {
   it("stops right after the person's address is accepted (T01): no further search", async () => {
-    const { web, result } = await research(T01);
+    const { web, result } = await research(T01_SEARCHED);
     expect(result).toMatchObject({
       targetStatus: "accepted",
       reasonForStop: "target_accepted",
@@ -74,6 +76,12 @@ describe("researchBusiness: stop rules", () => {
     ]);
   });
 
+  it("reads the contact page the homepage links to first: the person's address there needs no search (T01)", async () => {
+    const { web, result } = await research(T01);
+    expect(result).toMatchObject({ targetStatus: "accepted", reasonForStop: "target_accepted", targetEmail: "dana@saguaro-metal.example", searchesUsed: 0, pagesRead: 2, costUsd: 0 });
+    expect(web.calls.map((call) => (call.kind === "page" ? call.url : "search"))).toEqual(["https://saguaro-metal.example", "https://saguaro-metal.example/contact"]);
+  });
+
   it("keeps a general inbox and carries on: the inbox never becomes the target (T02)", async () => {
     const { web, result } = await research(T02);
     expect(result).toMatchObject({ targetStatus: "not_established", reasonForStop: "all_steps_done", limitsHit: [], targetEmail: null, searchesUsed: 10 });
@@ -93,7 +101,7 @@ describe("researchBusiness: stop rules", () => {
       ["https://gilbert-chamber.example/members/tumbleweed-tutoring", "third"],
     ]);
     expect(result.addresses.map((address) => address.email)).toContain("info@tumbleweed-tutoring.example");
-    expect(pagesFetched(web).at(-1)).toBe("https://gilbert-chamber.example/members/tumbleweed-tutoring");
+    expect(pagesFetched(web)).toContain("https://gilbert-chamber.example/members/tumbleweed-tutoring");
   });
 
   it("never accepts a conflict: the person's address with another role stays unresolved, research goes on (T13)", async () => {
@@ -115,7 +123,8 @@ describe("researchBusiness: stop rules", () => {
 
   it("treats a blocked page as an access limit and carries on (T11)", async () => {
     const { web, result } = await research(T11);
-    expect(result).toMatchObject({ targetStatus: "access_limited", reasonForStop: "all_steps_done", limitsHit: [] });
+    // Other pages of the site were read and every step ran, so the search is complete; the blocked pages are recorded.
+    expect(result).toMatchObject({ targetStatus: "not_established", reasonForStop: "all_steps_done", limitsHit: [], ownSiteUnread: false });
     expect(result.accessLimits).toEqual([
       { url: "https://bluebonnet-law.example/staff", stage: "email_trail", code: "login_or_paywall", keyPage: true },
       { url: "https://bluebonnet-law.example/attorneys/grace-okafor", stage: "email_trail", code: "robots", keyPage: true },
@@ -127,27 +136,27 @@ describe("researchBusiness: stop rules", () => {
 
 describe("researchBusiness: limits", () => {
   it("never sends the query past the search cap: 3 searches, the 4th never sent, unresolved at the limit", async () => {
-    const { web, result } = await research(T01, { limits: { searches: 3 } });
+    const { web, result } = await research(T01_SEARCHED, { limits: { searches: 3 } });
     expect(queriesSent(web)).toEqual(T01_BASE.slice(0, 3));
     expect(result).toMatchObject({ targetStatus: "unresolved_at_limit", reasonForStop: "search_limit", limitsHit: ["searches"], searchesUsed: 3 });
   });
 
-  it("counts a failed query, and the format retry, as searches (T12)", async () => {
+  it("counts a failed query, and its retry, as searches (T12)", async () => {
     const { result } = await research(T12);
     const failed = result.trace.filter((entry) => entry.outcome === "failed");
     expect(failed.map((entry) => [entry.query, entry.retries, entry.searchesSoFar])).toEqual([
-      ['"@juniper-supply.example" email', 0, 4],
-      ['"Juniper Industrial Supply" email', 1, 6],
-      ['"Kevin Walsh" "juniper-supply.example"', 0, 7],
+      ['"@juniper-supply.example" email', 1, 5],
+      ['"Juniper Industrial Supply" email', 1, 7],
+      ['"Kevin Walsh" "juniper-supply.example"', 1, 9],
     ]);
-    expect(result.searchesUsed).toBe(11);
-    expect(result.costUsd).toBeCloseTo(costOf({ ...result.usage, searches: 11 }, pricesFor(MODEL)), 12);
+    expect(result.searchesUsed).toBe(13);
+    expect(result.costUsd).toBeCloseTo(costOf({ ...result.usage, searches: 13 }, pricesFor(MODEL)), 12);
   });
 
-  it("allows no format retry that would pass the search cap", async () => {
-    // 3 website searches and the failed domain search leave 1: the garbled reply isn't retried.
-    const { web, result } = await research(T12, { limits: { searches: 5 } });
-    expect(result.searchesUsed).toBe(5);
+  it("allows no retry that would pass the search cap", async () => {
+    // 3 website searches, then the failed domain search and its retry, leave 1: the garbled reply isn't retried.
+    const { web, result } = await research(T12, { limits: { searches: 6 } });
+    expect(result.searchesUsed).toBe(6);
     expect(result.trace.find((entry) => entry.query === '"Juniper Industrial Supply" email')).toMatchObject({ outcome: "failed", retries: 0 });
     expect(queriesSent(web).filter((query) => query === '"Juniper Industrial Supply" email')).toHaveLength(1);
     expect(result).toMatchObject({ reasonForStop: "search_limit", targetStatus: "unresolved_at_limit" });
@@ -171,27 +180,27 @@ describe("researchBusiness: limits", () => {
 
   it("stops at the cost cap with the cost limit, before a search that could pass it", async () => {
     // One empty search costs $0.01; a second could take the total to $0.02, over $0.015.
-    const { web, result } = await research(T01, { limits: { costUsd: 0.015 } });
+    const { web, result } = await research(T01_SEARCHED, { limits: { costUsd: 0.015 } });
     expect(queriesSent(web)).toEqual([T01_BASE[0]]);
     expect(result).toMatchObject({ targetStatus: "unresolved_at_limit", reasonForStop: "cost_limit", limitsHit: ["cost"], searchesUsed: 1 });
     expect(result.costUsd).toBe(0.01);
   });
 
   it("sends nothing with no budget left: not searched", async () => {
-    const { web, result } = await research(T01, { limits: { costUsd: 0 } });
+    const { web, result } = await research(T01_SEARCHED, { limits: { costUsd: 0 } });
     expect(queriesSent(web)).toEqual([]);
     expect(result).toMatchObject({ targetStatus: "not_searched", reasonForStop: "cost_limit", limitsHit: ["cost"], searchesUsed: 0, costUsd: 0 });
   });
 
   it("works out the cost of the business from its tokens and searches (T01)", async () => {
-    const { result } = await research(T01);
+    const { result } = await research(T01_SEARCHED);
     expect(result.usage).toEqual({ inputTokens: 7151, cachedInputTokens: 2432, outputTokens: 149 });
     expect(result.costUsd).toBeCloseTo(0.04 + (4719 * 0.75 + 2432 * 0.075 + 149 * 4.5) / 1_000_000, 12);
   });
 
   it("returns what was found so far on the time limit, and makes no call after it", async () => {
     vi.useFakeTimers();
-    const web = createFakeWeb(T01);
+    const web = createFakeWeb(T01_SEARCHED);
     const hang = "site:saguaro-metal.example team";
     const webSearch: WebSearchCall = (request) => (request.query === hang ? new Promise(() => {}) : web.webSearch(request));
     const pending = researchBusiness(T01.business, depsFor(web, { webSearch, limits: { timeMs: 5_000 } }));
@@ -243,13 +252,13 @@ describe("researchBusiness: pages", () => {
 
   it("reads the homepage first, and waits before a repeat request to the same site", async () => {
     const wait = vi.fn(async () => {});
-    const { web } = await research(T01, { wait });
+    const { web } = await research(T01_SEARCHED, { wait });
     expect(web.calls[0]).toEqual({ kind: "page", url: "https://saguaro-metal.example" });
     expect(wait.mock.calls).toEqual([[DISCOVERY_LIMITS.fetching.sameDomainDelayMs]]);
   });
 
   it("skips a page past the requests allowed to one site, and says so", async () => {
-    const { web, result } = await research(T01, { limits: { requestsPerDomain: 1 } });
+    const { web, result } = await research(T01_SEARCHED, { limits: { ownSiteRequests: 1 } });
     expect(pagesFetched(web)).toEqual(["https://saguaro-metal.example"]);
     expect(result.trace.find((entry) => entry.query === T01_BASE[3])?.reason).toBe(RESEARCH_TEXT.overSiteLimit(1, 1));
     expect(result.targetStatus).not.toBe("accepted");
@@ -284,7 +293,7 @@ describe("researchBusiness: trace, progress and determinism", () => {
     await research(T02, { onProgress: all });
     expect(all.mock.calls.map(([progress]) => progress)).toEqual(RESEARCH_STAGES.map((stage, index) => ({ stage, stepNumber: index + 1, of: 6 })));
     const stopped = vi.fn();
-    await research(T01, { onProgress: stopped });
+    await research(T01_SEARCHED, { onProgress: stopped });
     expect(stopped.mock.calls.map(([progress]) => progress.stage)).toEqual(["website", "email_trail"]);
   });
 

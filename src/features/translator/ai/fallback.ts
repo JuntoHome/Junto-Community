@@ -17,7 +17,7 @@ export const FALLBACK_TEXT = {
   logInHelp: "Then come back here and press Try again. Your work on this page is kept.",
   /** Also the note above the form once the AI is off for the session (503). */
   unavailable: "The AI assistant is not available right now. Use the form instead.",
-  /** For a 413, 429 or 400 that came without the route's own text. */
+  /** For a 402, 413, 429 or 400 that came without the route's own text. */
   somethingWrong: "Something went wrong with that request. Try again, or use the form.",
   tryAgain: "Try again",
   useForm: "Use the form",
@@ -33,7 +33,7 @@ export const FALLBACK_TEXT = {
 /** Where Log in again goes. Opened in a new tab, so nothing on this page is lost. */
 export const LOGIN_PATH = "/admin/login";
 
-/** The message for a failure. 413, 429 and 400 show the route's own text, which says what to do. */
+/** The message for a failure. 402, 413, 429 and 400 show the route's own text, which says what to do. */
 export function failureMessage(kind: AiFailureKind, error: string | null): string {
   switch (kind) {
     case "ai-failure":
@@ -43,6 +43,7 @@ export function failureMessage(kind: AiFailureKind, error: string | null): strin
       return FALLBACK_TEXT.sessionExpired;
     case "unavailable":
       return FALLBACK_TEXT.unavailable;
+    case "no-credits":
     case "too-long":
     case "rate-limited":
     case "bad-request":
@@ -55,7 +56,8 @@ export type FailureActions = { tryAgain: boolean; useForm: boolean; logIn: boole
 
 /**
  * Which buttons a failure offers. `unavailable` offers none: the AI is turned off for the session
- * and the form shows on its own.
+ * and the form shows on its own. `no-credits` has no Try again, which can't help; the message is
+ * back in the box, so it can be sent once credits are added.
  */
 export function failureActions(kind: AiFailureKind): FailureActions {
   switch (kind) {
@@ -66,6 +68,8 @@ export function failureActions(kind: AiFailureKind): FailureActions {
       return { tryAgain: true, useForm: true, logIn: false, startOverChat: false };
     case "session-expired":
       return { tryAgain: true, useForm: true, logIn: true, startOverChat: false };
+    case "no-credits":
+      return { tryAgain: false, useForm: true, logIn: false, startOverChat: false };
     case "too-long":
       return { tryAgain: false, useForm: true, logIn: false, startOverChat: true };
     case "unavailable":

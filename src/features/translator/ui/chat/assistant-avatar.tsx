@@ -25,7 +25,7 @@ export function AssistantAvatar({
       <span className="relative flex size-full items-center justify-center rounded-full bg-linear-to-br from-navy-soft to-navy-deep text-white shadow-sm ring-1 ring-white/40 ring-inset">
         <Icon name="sparkles" size={Math.round(size * 0.5)} />
       </span>
-      {online && <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-white bg-green-600" />}
+      {online && <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-white bg-green" />}
     </span>
   );
 }

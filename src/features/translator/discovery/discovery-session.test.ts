@@ -18,6 +18,9 @@ import {
   introContactOf,
   isRunning,
   nextToStart,
+  runProgress,
+  SEARCH_STATE_WORDS,
+  searchState,
   RESULT_WORDS,
   resultCardView,
   resultKind,
@@ -284,6 +287,104 @@ describe("running", () => {
   });
 });
 
+describe("a run for the Results table's selection", () => {
+  const request = (state: DiscoveryState, rows: readonly TickableRow[], shown = SHOWN) =>
+    discoveryReducer(state, { type: "request-run", rows, shown });
+
+  it("ticks exactly the rows given, whatever was ticked before, and opens the confirm box", () => {
+    const state = request(reduce(initialDiscoveryState, ...tick(ROWS[5])), [ROWS[2], ROWS[0]]);
+    expect(state.confirming).toBe(true);
+    expect(confirmItems(state, SHOWN).map((item) => item.recordId)).toEqual(["SYN-0001", "SYN-0003"]);
+  });
+
+  it("leaves out rows with no company and rows that aren't shown, and does nothing when none is left", () => {
+    const noCompany = row(3, { company: blank });
+    expect(Object.keys(request(initialDiscoveryState, [ROWS[0], noCompany]).ticked)).toEqual(["SYN-0001"]);
+    expect(request(initialDiscoveryState, [noCompany])).toBe(initialDiscoveryState);
+    expect(request(initialDiscoveryState, [ROWS[0]], SHOWN.slice(1))).toBe(initialDiscoveryState);
+  });
+
+  it("keeps the cap: more than a run can take is refused, never cut short", () => {
+    const state = request(initialDiscoveryState, ROWS.slice(0, 11));
+    expect(state).toMatchObject({ confirming: false, ticked: {}, notice: DISCOVERY_TEXT.overCap });
+    expect(Object.keys(request(initialDiscoveryState, ROWS.slice(0, 10)).ticked)).toHaveLength(10);
+  });
+
+  it("is ignored while a run is going or the confirm box is open", () => {
+    const running = confirmed(ROWS[0]);
+    expect(request(running, [ROWS[1]])).toBe(running);
+    const open = request(initialDiscoveryState, [ROWS[0]]);
+    expect(request(open, [ROWS[1]])).toBe(open);
+  });
+});
+
+describe("search states and progress", () => {
+  it("goes from not searched to pending, searching and completed; a gap is partial, a failure failed", async () => {
+    expect(searchState(undefined)).toBe("not-started");
+    let state = confirmed(ROWS[0], ROWS[1], ROWS[2]);
+    expect(searchState(state.runs["SYN-0001"])).toBe("pending");
+    expect(runProgress(state)).toEqual({ done: 0, total: 3 });
+    for (const [index, id] of ["SYN-0001", "SYN-0002", "SYN-0003"].entries()) state = reduce(state, { type: "start", recordId: id, requestId: index + 1 });
+    expect(searchState(state.runs["SYN-0001"])).toBe("searching");
+    state = reduce(
+      state,
+      { type: "progress", recordId: "SYN-0002", requestId: 2, step: 2, of: 6, stage: "email_trail" },
+      { type: "done", recordId: "SYN-0001", requestId: 1, result: await resultFor("t01-official-email") },
+    );
+    expect(runProgress(state)).toEqual({ done: 1, total: 3 });
+    expect(rowDiscovery(state, ROWS[1])).toMatchObject({ state: "searching", progress: { step: 2, of: 6 }, coverage: null });
+    state = reduce(
+      state,
+      { type: "done", recordId: "SYN-0002", requestId: 2, result: await resultFor("t12-limits-and-failures") },
+      { type: "failed", recordId: "SYN-0003", requestId: 3, message: "No answer.", stopRun: false },
+    );
+    expect(["SYN-0001", "SYN-0002", "SYN-0003"].map((id) => searchState(state.runs[id]))).toEqual(["completed", "partial", "failed"]);
+    expect(runProgress(state)).toEqual({ done: 3, total: 3 });
+    expect(Object.values(SEARCH_STATE_WORDS).join(" ")).not.toContain("\u2014");
+  });
+
+  it("searching again keeps the earlier result, with the reason, when it fails, is stopped or never starts", async () => {
+    const result = await resultFor("t02-general-inbox");
+    const once = reduce(
+      confirmed(ROWS[0]),
+      { type: "start", recordId: "SYN-0001", requestId: 1 },
+      { type: "done", recordId: "SYN-0001", requestId: 1, result },
+    );
+    const again = reduce(
+      once,
+      { type: "request-run", rows: [ROWS[0]], shown: SHOWN },
+      { type: "confirm", shown: SHOWN },
+      { type: "start", recordId: "SYN-0001", requestId: 2 },
+    );
+    const failed = reduce(again, { type: "failed", recordId: "SYN-0001", requestId: 2, message: "No answer.", stopRun: false });
+    expect(failed.runs["SYN-0001"]).toMatchObject({ status: "done", result, retryError: "No answer." });
+    expect(rowDiscovery(failed, ROWS[0]).status?.detail).toBe(DISCOVERY_TEXT.status.keptAfterRetry("No answer."));
+    expect(failedBusinesses(failed)).toEqual({});
+    expect(reduce(again, { type: "stop" }).runs["SYN-0001"]).toMatchObject({ result, retryError: DISCOVERY_TEXT.failure.stopped });
+    // A later search that finishes replaces it, and the note goes.
+    const third = reduce(
+      failed,
+      { type: "request-run", rows: [ROWS[0]], shown: SHOWN },
+      { type: "confirm", shown: SHOWN },
+      { type: "start", recordId: "SYN-0001", requestId: 3 },
+      { type: "done", recordId: "SYN-0001", requestId: 3, result: await resultFor("t01-official-email") },
+    );
+    expect(third.runs["SYN-0001"]).not.toHaveProperty("retryError");
+  });
+
+  it("downloading part of the list only clears the warning for the results in it", async () => {
+    const result = await resultFor("t02-general-inbox");
+    const finish = (state: DiscoveryState, id: string, requestId: number) =>
+      reduce(state, { type: "start", recordId: id, requestId }, { type: "done", recordId: id, requestId, result: { ...result } });
+    let state = finish(finish(confirmed(ROWS[0], ROWS[1]), "SYN-0001", 1), "SYN-0002", 2);
+    const { "SYN-0001": first, "SYN-0002": second } = searchedBusinesses(state);
+    state = reduce(state, { type: "downloaded", searched: { "SYN-0001": first } });
+    expect(shouldWarnOnLeave(state)).toBe(true);
+    state = reduce(state, { type: "downloaded", searched: { "SYN-0002": second } });
+    expect(shouldWarnOnLeave(state)).toBe(false);
+  });
+});
+
 describe("stop and reset", () => {
   it("stop ends the run: searching and queued rows are marked, and the run is over", () => {
     let state = confirmed(...ROWS.slice(0, 4));
@@ -342,12 +443,29 @@ describe("what the screen shows", () => {
     ]);
     expect([leadsOnly, incomplete, notSearched, none].map(resultStatusText)).toEqual([
       "Leads only",
-      "Search incomplete",
+      "Web search didn't answer",
       "Not searched",
       "Not found",
     ]);
-    // Only the Next Best Option stopped at a limit: the person's search is still incomplete, not "not found".
-    expect(resultKind({ ...none, limitsHit: ["searches"] })).toBe("incomplete");
+    // Only the Next Best Option stopped at a limit: the person's search itself was complete.
+    expect(resultKind({ ...none, limitsHit: ["searches"] })).toBe("not-found");
+    // Every gap is named, never "incomplete" alone.
+    const answered = none.trace.map((entry) => (entry.query === null ? entry : { ...entry, outcome: "no_email" as const }));
+    expect(
+      (["time_limit", "cost_limit", "search_limit", "page_limit"] as const).map((reasonForStop) => resultStatusText({ ...atLimit, reasonForStop, trace: answered })),
+    ).toEqual(["Stopped at the time limit", "Stopped at the cost limit", "Stopped at the search limit", "Stopped at the page limit"]);
+    const [home, ...others] = answered;
+    const siteUnread = [{ ...home, outcome: "access_limited" as const, accessLimit: "robots" as const }, ...others];
+    expect(resultStatusText({ ...incomplete, trace: siteUnread })).toBe("Company website couldn't be read");
+    // No search was ever answered: that is the reason, wherever the retries ran out.
+    const unanswered = none.trace.map((entry) => (entry.query === null ? entry : { ...entry, outcome: "failed" as const }));
+    expect(resultStatusText({ ...atLimit, reasonForStop: "search_limit", trace: unanswered })).toBe("Web search didn't answer");
+    // A route stays the result, with the gap said on its card.
+    expect(resultCardView({ ...nextBest, targetStatus: "unresolved_at_limit", reasonForStop: "time_limit" }, "Marcus Webb")).toMatchObject({
+      kind: "next-best",
+      gap: "Stopped at the time limit.",
+      person: "Your contact, Marcus Webb: not found before the search stopped",
+    });
 
     const foundCard = resultCardView(found, "Dana Ruiz");
     expect(foundCard).toMatchObject({ kind: "found", heading: "Contact found", person: null, explanation: found.explanation });
@@ -363,12 +481,17 @@ describe("what the screen shows", () => {
     expect(noneCard).toMatchObject({ kind: "not-found", heading: "Not found", primary: null, person: "Your contact, Ann Lee: not found" });
     expect(resultCardView(incomplete, "Ann Lee")).toMatchObject({
       kind: "incomplete",
-      heading: "Search incomplete",
-      person: "Your contact, Ann Lee: search incomplete",
+      heading: "Web search didn't answer",
+      person: "Your contact, Ann Lee: not found in the pages we could read",
       explanation: incomplete.explanation,
     });
     expect(resultCardView(notSearched, "Ann Lee")).toMatchObject({ heading: "Not searched", person: "Your contact, Ann Lee: not searched" });
-    expect(resultCardView(leadsOnly, "Ann Lee")).toMatchObject({ kind: "leads-only", heading: "Leads only", primary: null });
+    expect(resultCardView(leadsOnly, "Ann Lee")).toMatchObject({
+      kind: "leads-only",
+      heading: "Leads only",
+      primary: null,
+      person: "Your contact, Ann Lee: possible email found, not verified",
+    });
   });
 
   it("Try again on a failed row and Search again on an incomplete or unsearched result; none on the others", async () => {
@@ -569,9 +692,9 @@ describe("what the screen shows", () => {
   });
 
   it("every failure kind gets a message, and only the shared ones stop the queue", () => {
-    const kinds = ["session-expired", "unavailable", "rate-limited", "bad-request", "server-error", "bad-reply", "network"] as const;
+    const kinds = ["session-expired", "unavailable", "rate-limited", "no-credits", "bad-request", "server-error", "bad-reply", "network"] as const;
     const outcomes = kinds.map((kind) => discoverOutcome({ kind, error: null }));
-    expect(outcomes.map((outcome) => outcome.type === "failed" && outcome.stopRun)).toEqual([true, true, true, false, false, false, false]);
+    expect(outcomes.map((outcome) => outcome.type === "failed" && outcome.stopRun)).toEqual([true, true, true, true, false, false, false, false]);
     for (const outcome of outcomes) expect(outcome.type === "failed" && outcome.message.length > 0).toBe(true);
     // The route's own message wins.
     expect(discoverOutcome({ kind: "rate-limited", error: "Wait." })).toMatchObject({ message: "Wait." });

@@ -14,6 +14,8 @@
  *   com`, `name (at) domain`, `name at domain dot com`). Each has `context`: the visible text
  *   around it, at most `sizes.contextChars`, so TR-61 can check the person's name or role is near.
  *   Which forms count as "found on the page" is TR-61's decision (code guide section 17).
+ *   An address scrambled with ROT13, which the page's script turns back for a visitor, is read as
+ *   the visitor sees it (`unscrambled()`).
  * - **Text:** whitespace collapsed, invisible characters removed, capped at `sizes.pageTextChars`.
  *   Emails are found in the whole text before the cap; at most `sizes.emailsPerPage`, in page order.
  * What it can't see: text hidden by a stylesheet or a script, and text a script adds later. A
@@ -30,6 +32,7 @@
  */
 import { type DefaultTreeAdapterMap, parse } from "parse5";
 import { z } from "zod";
+import { cutText } from "../ai/guardrails";
 import { DISCOVERY_LIMITS } from "./limits";
 
 const { sizes } = DISCOVERY_LIMITS;
@@ -66,6 +69,12 @@ const BLOCKS = new Set([
   "hr", "li", "main", "nav", "ol", "option", "p", "pre", "section", "summary", "table", "tbody", "td", "tfoot",
   "th", "thead", "tr", "ul",
 ]);
+
+/**
+ * Links and buttons side by side look like separate words, often with only a stylesheet between
+ * them. Without a space "hr@acme.example" and "Our values" became "hr@acme.exampleOur".
+ */
+const CONTROLS = new Set(["a", "button"]);
 
 /** An attribute's value, or null. Attribute names are already lowercase in HTML. */
 const attribute = (element: Element, name: string) => element.attrs.find((attr) => attr.name === name)?.value ?? null;
@@ -123,6 +132,22 @@ export function decodeCloudflareEmail(hex: string): string | null {
   }
 }
 
+/** `com`, `net`, `edu`, `gov`, `biz` and `info` in ROT13. None is a real ending. (`org` gives `bet`, which is one, so it isn't read.) */
+const ROT13_EMAIL = /(?<![a-z0-9._%+-])[a-z0-9._%+-]{1,64}@(?:[a-z0-9-]{1,63}\.){1,10}(?:pbz|arg|rqh|tbi|ovm|vasb)(?![a-z0-9-]|\.[a-z0-9])/gi;
+
+/**
+ * `text` with its ROT13 addresses turned back: "vasb@rknzcyr.pbz" is "info@example.com". Some sites
+ * swap each letter for the one 13 places on, and a script undoes it when a visitor looks.
+ */
+export function unscrambled(text: string): string {
+  return text.replace(ROT13_EMAIL, (email) =>
+    email.replace(/[a-z]/gi, (letter) => {
+      const base = letter <= "Z" ? 65 : 97;
+      return String.fromCharCode(((letter.charCodeAt(0) - base + 13) % 26) + base);
+    }),
+  );
+}
+
 /** The path of Cloudflare's protected email links: `/cdn-cgi/l/email-protection#<code>`. */
 const CLOUDFLARE_LINK_PATH = "/cdn-cgi/l/email-protection";
 
@@ -146,7 +171,7 @@ function mailtoEmails(href: string): string[] {
     } catch {
       // Not valid percent-encoding: kept as written, then checked as an email.
     }
-    value = value.trim();
+    value = unscrambled(value.trim());
     return isEmail(value) ? [value] : [];
   });
 }
@@ -193,11 +218,15 @@ class TextBuilder {
   length = 0;
   /** True at the start and after a space: the next space is dropped. */
   private afterSpace = true;
+  /** True after a link's or button's edge: a letter or digit on both sides of it gets a space between. */
+  private atEdge = false;
 
   add(raw: string) {
-    let text = raw.replace(INVISIBLE, "").replace(/\s+/g, " ");
+    let text = unscrambled(raw.replace(INVISIBLE, "")).replace(/\s+/g, " ");
     if (this.afterSpace && text.startsWith(" ")) text = text.slice(1);
     if (text === "") return;
+    if (this.atEdge && /[\p{L}\p{N}]$/u.test(this.parts.at(-1) ?? "") && /^[\p{L}\p{N}]/u.test(text)) text = ` ${text}`;
+    this.atEdge = false;
     this.parts.push(text);
     this.length += text.length;
     this.afterSpace = text.endsWith(" ");
@@ -205,6 +234,12 @@ class TextBuilder {
 
   space() {
     this.add(" ");
+  }
+
+  /** The start or end of an element: a space for a block, a word's edge for a link or button. */
+  edge(tagName: string) {
+    if (BLOCKS.has(tagName)) this.space();
+    else if (CONTROLS.has(tagName)) this.atEdge = true;
   }
 
   toString() {
@@ -257,7 +292,7 @@ export function extractPageText(html: string, pageUrl: string): PageText {
     if (step.exit) {
       const { node, start, mailto } = step;
       for (const value of mailto) found.push({ value, foundAs: "mailto", start, end: builder.length });
-      if (BLOCKS.has(node.tagName)) builder.space();
+      builder.edge(node.tagName);
       continue;
     }
     const { node } = step;
@@ -268,7 +303,7 @@ export function extractPageText(html: string, pageUrl: string): PageText {
     if (!("tagName" in node)) continue; // comments and the doctype
     const element = node as Element;
     if (isHidden(element)) continue;
-    if (BLOCKS.has(element.tagName)) builder.space();
+    builder.edge(element.tagName);
 
     // Cloudflare's protection: the decoded address takes the place of "[email protected]".
     const code = attribute(element, "data-cfemail");
@@ -279,7 +314,7 @@ export function extractPageText(html: string, pageUrl: string): PageText {
       builder.add(cloudflare);
       found.push({ value: cloudflare, foundAs: "cloudflare", start, end: builder.length });
       decoded.push({ start, end: builder.length });
-      if (BLOCKS.has(element.tagName)) builder.space();
+      builder.edge(element.tagName);
       continue;
     }
 
@@ -324,36 +359,103 @@ export type PagePhone = { value: string; context: string };
 export type ContactChannels = {
   /** The page's first contact form, with the text around it, or null. */
   form: { context: string } | null;
-  /** Phone numbers, once each (by their digits), in page order, at most `sizes.phonesPerPage`. */
+  /** Phone numbers, never a fax, once each (by their digits), in page order, at most `sizes.phonesPerPage`. */
   phones: PagePhone[];
   /** Absolute http(s) addresses of links to contact pages, without a fragment, once each, at most `sizes.contactLinksPerPage`. */
   links: string[];
 };
 
 /**
- * True when a `<form>` is a site search: `role="search"`, or an action whose path names search.
- * A search box is never a contact form, whatever it holds.
+ * True when a `<form>` is a site search (`role="search"`, or an action whose path names search) or a
+ * shop's basket, whose note box is a `<textarea>` too. Neither is ever a contact form.
  */
-function isSearchForm(form: Element): boolean {
+function isOtherForm(form: Element): boolean {
   const role = (attribute(form, "role") ?? "").trim().toLowerCase();
   const action = (attribute(form, "action") ?? "").split(/[?#]/)[0].toLowerCase();
-  return role === "search" || /(^|[/._-])search([/._-]|$)/.test(action);
+  return role === "search" || /(^|[/._-])(search|cart|checkout|basket)([/._-]|$)/.test(action);
 }
 
 /**
  * A US phone number as written: `(602) 555-0142`, `602-555-0142`, `602.555.0142`, `+1 602 555 0142`.
  * The last two groups need a separator, so a run of digits (an order number, a date) isn't one.
  */
-const PHONE_IN_TEXT = /(?<![\d+])(?:\+1[\s.-]?|1[\s.-])?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}(?!\d)/g;
+export const PHONE_IN_TEXT = /(?<![\d+])(?:\+1[\s.-]?|1[\s.-])?(?:\(\d{3}\)\s?|\d{3}[\s.-])\d{3}[\s.-]\d{4}(?!\d)/g;
+
+/**
+ * The label just before a fax number: "Fax: ", "Fax | ", "Fax No. ", "F: ". Only marks and spaces may
+ * stand between them, and none that ends the label before ("0199 (fax) 0142", "0199 fax, 0142").
+ */
+const FAX_BEFORE = /(?:\b(?:fax|facsimile)(?:\s*(?:no|number|line)\b)?|(?<![\w.&/])f(?=\s*[:.|]))[^\w),;\]]*$/i;
+/** "Phone/Fax: ", "Tel & Fax: ": one number for both is a phone too. */
+const PHONE_AND_FAX_BEFORE = /\b(?:phone|tel|telephone|call|voice|ph|p|t)\b\.?\s*(?:[/&+,|]|and|or)\s*(?:fax|facsimile|f)\b[^\d]*$/i;
+/** "(602) 555-0142 (fax)": the label after the number, when it isn't the next number's own label. */
+const FAX_AFTER = /^\s*(?:[(\[]\s*(?:fax|f)\s*[)\]]|[-\u2013\u2014]?\s*fax\b(?!(?:\s*(?:no|number|line)\b)?[^\w),;\]]*\d))/i;
+/** Characters read either side of a number for its label. */
+const FAX_LABEL_CHARS = 30;
+
+/** True when the text beside a number says it is a fax: nobody answers it, so it is never offered as a phone. */
+function isFax(text: string, start: number, end: number): boolean {
+  const before = text.slice(Math.max(0, start - FAX_LABEL_CHARS), start);
+  if (PHONE_AND_FAX_BEFORE.test(before)) return false;
+  return FAX_BEFORE.test(before) || FAX_AFTER.test(text.slice(end, end + FAX_LABEL_CHARS));
+}
+
+/** The page's own `<title>`, or null: the name of a page we read ourselves, with no AI report. */
+export function pageTitle(html: string): string | null {
+  const root = parse(html).childNodes.find((node) => node.nodeName === "html") as Element | undefined;
+  const head = root?.childNodes.find((node) => node.nodeName === "head") as Element | undefined;
+  const title = head?.childNodes.find((node) => node.nodeName === "title") as Element | undefined;
+  const text = title?.childNodes.map((node) => ("value" in node ? node.value : "")).join("").replace(/\s+/g, " ").trim() ?? "";
+  return text === "" ? null : cutText(text, sizes.sourceTitleChars);
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** True when `html` writes the date `iso` (YYYY-MM-DD) in a usual American or ISO form. */
+function showsDate(html: string, iso: string): boolean {
+  const [year, month, day] = iso.split("-").map(Number);
+  const name = MONTHS[month - 1];
+  const words = `(?:${name}|${name.slice(0, 3)}\\.?)`;
+  const written = [`${words}\\s+0?${day}(?:st|nd|rd|th)?,?\\s+${year}`, `0?${day}\\s+${words},?\\s+${year}`, `0?${month}[/.-]0?${day}[/.-](?:${year}|${String(year).slice(2)})`];
+  return html.includes(iso) || new RegExp(`(?<!\\d)(?:${written.join("|")})(?!\\d)`, "i").test(html);
+}
+
+/** A page's own dates in its code: `<time datetime>`, the article tags and structured data. */
+const CODED_DATE = /(?:\bdatetime=["']|(?:published_time|modified_time)["']\s+content=["']|"date(?:Published|Modified)"\s*:\s*")(\d{4}-\d{2}-\d{2})/gi;
+
+/**
+ * The date of a page. The AI's `reported` date is often a guess: the same page was given three dates
+ * in three searches (2026-12-25). It stands when the page writes it; otherwise the newest date in the
+ * page's code, up to `now`, takes its place. With neither, `reported` is all there is.
+ */
+export function pageDate(html: string, reported: string, now: string): string {
+  if (reported === "unknown" || showsDate(html, reported)) return reported;
+  const today = now.slice(0, 10);
+  const coded = [...html.matchAll(CODED_DATE)].map((match) => match[1]).filter((date) => z.iso.date().safeParse(date).success && date <= today);
+  return coded.sort().at(-1) ?? reported;
+}
 
 /** What a `tel:` link may hold: digits, `+`, spaces, dots, dashes and round brackets. */
 const TEL_VALUE = /^\+?[\d\s().-]+$/;
 
 /** Words that mark a link to a contact page, in its visible text or its path. */
-const CONTACT_LINK_WORDS = new Set(["contact", "about", "team", "staff", "people", "location", "locations", "store", "stores", "office", "offices"]);
+const CONTACT_LINK_WORDS = new Set(["contact", "about", "team", "staff", "people", "location", "locations", "store", "stores", "office", "offices", "leadership", "management", "directory", "employees", "founders", "story", "history", "company"]);
+/** The order contact pages are read in: people first, then contact, then about, then places. */
+const PEOPLE_LINK_WORDS = ["team", "staff", "people", "leadership", "management", "directory", "employees", "founders"];
+const ABOUT_LINK_WORDS = ["about", "story", "history", "company"];
+
+const linkWords = (text: string) => text.toLowerCase().split(/[^a-z]+/);
+
+/** 0 for a page about the people, 1 for a contact page, 2 for an about page, 3 for anything else. By its path, so a menu's wording doesn't matter. */
+export function contactLinkRank(url: string): number {
+  const words = linkWords(URL.canParse(url) ? new URL(url).pathname : url);
+  if (words.some((word) => PEOPLE_LINK_WORDS.includes(word))) return 0;
+  if (words.includes("contact")) return 1;
+  return words.some((word) => ABOUT_LINK_WORDS.includes(word)) ? 2 : 3;
+}
 
 /** A phone's digits, without the US country code: the key that makes two forms of one number equal. */
-function phoneKey(value: string): string {
+export function phoneKey(value: string): string {
   const digits = value.replace(/\D/g, "");
   return digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
 }
@@ -375,8 +477,7 @@ function telNumber(href: string): string | null {
 
 /** True when a link's text or path holds a contact word. */
 function isContactLink(text: string, url: URL): boolean {
-  const words = `${text} ${url.pathname}`.toLowerCase().split(/[^a-z]+/);
-  return words.some((word) => CONTACT_LINK_WORDS.has(word));
+  return linkWords(`${text} ${url.pathname}`).some((word) => CONTACT_LINK_WORDS.has(word));
 }
 
 /**
@@ -411,7 +512,7 @@ export function extractContactChannels(html: string, pageUrl: string): ContactCh
       }
       if (tel !== null) tels.push({ value: tel, start, end: builder.length });
       if (href !== null) anchors.push({ href, start, end: builder.length });
-      if (BLOCKS.has(node.tagName)) builder.space();
+      builder.edge(node.tagName);
       continue;
     }
     const { node } = step;
@@ -422,12 +523,12 @@ export function extractContactChannels(html: string, pageUrl: string): ContactCh
     if (!("tagName" in node)) continue;
     const element = node as Element;
     if (isHidden(element)) continue;
-    if (BLOCKS.has(element.tagName)) builder.space();
+    builder.edge(element.tagName);
 
     // A contact form needs a message box (TR-68 real-web check): a form with only text inputs was a
     // site search, a newsletter signup or a page-wide wrapper form (ASP.NET's form1) on real sites.
     if (openForms.length > 0 && element.tagName === "textarea") openForms[openForms.length - 1].messageBox = true;
-    const form = element.tagName === "form" ? { start: builder.length, messageBox: false, search: isSearchForm(element) } : null;
+    const form = element.tagName === "form" ? { start: builder.length, messageBox: false, search: isOtherForm(element) } : null;
     if (form !== null) openForms.push(form);
     const href = element.tagName === "a" ? attribute(element, "href") : null;
     const tel = href !== null ? telNumber(href) : null;
@@ -447,11 +548,14 @@ export function extractContactChannels(html: string, pageUrl: string): ContactCh
   const seenPhones = new Set<string>();
   for (const phone of found.sort((a, b) => a.start - b.start)) {
     const key = phoneKey(phone.value);
-    if (seenPhones.has(key)) continue;
+    if (seenPhones.has(key) || isFax(fullText, phone.start, phone.end)) continue;
     const context = around(phone.start, phone.end);
     if (context === "") continue;
     seenPhones.add(key);
-    phones.push({ value: phone.value, context });
+    // A phone link often shows the same number written for people: "(555) 555-0100", not "+15555550100".
+    const shown = fullText.slice(phone.start, phone.end).trim();
+    const sameNumber = TEL_VALUE.test(shown) && phoneKey(shown) === key;
+    phones.push({ value: sameNumber ? shown : phone.value, context });
     if (phones.length === sizes.phonesPerPage) break;
   }
 

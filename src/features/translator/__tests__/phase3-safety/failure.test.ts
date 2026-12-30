@@ -7,7 +7,7 @@ import {
   rowFor,
   runDiscovery,
 } from "../../__fixtures__/discover-harness";
-import { EMPTY_SEARCH_REPLY, FAKE_WEB_NOW, loadWebWorld, type WebWorld } from "../../__fixtures__/fake-web";
+import { EMPTY_SEARCH_REPLY, FAKE_WEB_NOW, loadWebWorld, withoutLinks, type WebWorld } from "../../__fixtures__/fake-web";
 import type { FetchFn } from "../../ai/post-ai";
 import {
   DISCOVERY_TEXT,
@@ -41,14 +41,15 @@ import type { PageFetcher, ResultEnvelope, WebSearchCall } from "../../discovery
  *
  * Found by this suite (TR-68) and fixed: a failed search used to leave the result "not
  * established" (searched, not found) with no word about the failure; a failed search now makes it
- * incomplete, with "Some web searches failed..." (`research.ts`, `result.ts`). A search cut off by
+ * a named gap when a whole step got no answer, and is always said (`research.ts`, `result.ts`). A search cut off by
  * the time limit is now counted and traced (`research-session.ts`).
  *
  * Do not skip or loosen these without the project lead's OK (docs/WAY-OF-WORKING.md, "Testing").
  */
 
 const { cost, time } = DISCOVERY_LIMITS;
-const T01 = loadWebWorld("t01-official-email");
+/** The contact page turns up only in a search, so what the searches do decides the answer. */
+const T01 = withoutLinks(loadWebWorld("t01-official-email"));
 
 let consoleSpies: MockInstance[];
 
@@ -79,34 +80,32 @@ const searchEntries = (result: ResultEnvelope) => result.trace.filter((entry) =>
 
 describe("failure: one business", () => {
   it.each(["upstream", "timeout", "empty"] as const)(
-    "failure: a web search failure (%s) gives incomplete, its reason and its message, never 'not found'",
+    "failure: a web search failure (%s) gives a named gap, its reason and its message, never 'not found'",
     async (code) => {
       const { result } = await researchWorld(T01, { webSearch: failingSearch(code) });
-      expect(result).toMatchObject({ targetStatus: "access_limited", reasonForStop: "all_steps_done", limitsHit: [] });
+      expect(result).toMatchObject({ targetStatus: "unresolved_at_limit", reasonForStop: "search_limit", limitsHit: ["searches"] });
       expect(searchEntries(result).every((entry) => entry.outcome === "failed")).toBe(true);
-      expect(result.explanation).toContain(RESULT_TEXT.searchesFailed);
-      expect(result.explanation).not.toContain(RESULT_TEXT.accessLimited);
+      expect(result.explanation).toContain("The web search didn't answer for");
       const { status, card } = screenOf(T01, result);
-      // The homepage's contact page still gives the business's inbox; the person's search is
-      // incomplete, never "not found", and why is said.
-      expect(status).toEqual({ kind: "next-best", text: DISCOVERY_TEXT.status.nextBest, detail: null });
-      expect(card.person).toBe(DISCOVERY_TEXT.card.contactIncomplete("Dana Ruiz"));
+      // The screen names the reason: the web search, not the limit its retries ran into.
+      expect(status).toEqual({ kind: "incomplete", text: DISCOVERY_TEXT.status.gap.searchFailed, detail: DISCOVERY_TEXT.status.gapDetail.searchFailed });
+      expect(card.person).toBe(DISCOVERY_TEXT.card.contactUnread("Dana Ruiz"));
       expect(card.explanation).toBe(result.explanation);
       // Every search failed: the route logs its fixed code, nothing else.
       expect(consoleCalls()).toEqual(["translator_ai_discover_upstream"]);
     },
   );
 
-  it("failure: one failed search among good ones still makes the result incomplete, and keeps what was found", async () => {
+  it("failure: one failed search among good ones is said, keeps what was found, and never makes the search look cut short", async () => {
     const world = loadWebWorld("t02-general-inbox");
     const harness = createDiscoverHarness(world);
     const webSearch = harness.deps.webSearch;
     harness.deps.webSearch = (request) => (request.query === '"Marcus Webb" "cholla-freight.example"' ? failingSearch("empty")(request) : webSearch(request));
     const { lines } = await harness.discover(world.business);
     const result = (lines.at(-1) as { result: ResultEnvelope }).result;
-    expect(result).toMatchObject({ targetStatus: "access_limited", pathwayStatus: "accepted_email", primaryRouteId: "route-1" });
+    expect(result).toMatchObject({ targetStatus: "not_established", pathwayStatus: "accepted_email", primaryRouteId: "route-1" });
     expect(result.routes[0]).toMatchObject({ value: "info@cholla-freight.example" });
-    expect(result.explanation).toBe(`${RESULT_TEXT.notFound("Marcus Webb")} ${RESULT_TEXT.nextBest.general} ${RESULT_TEXT.searchesFailed}`);
+    expect(result.explanation).toBe(`${RESULT_TEXT.notFound("Marcus Webb")} ${RESULT_TEXT.nextBest.general} ${RESULT_TEXT.someSearchesFailed(1)}`);
     expect(consoleCalls()).toEqual([]);
   });
 
@@ -120,20 +119,21 @@ describe("failure: one business", () => {
     expect(status).toBe(200);
     const result = (lines.at(-1) as { result: ResultEnvelope }).result;
     expect(result).toMatchObject({ targetStatus: "unresolved_at_limit", reasonForStop: "time_limit", limitsHit: ["time"] });
-    expect(result.explanation).toBe(`${RESULT_TEXT.notFound("Dana Ruiz")} ${RESULT_TEXT.noRoute} ${RESULT_TEXT.limit.time}`);
-    // Stopped at the limit: "Search incomplete", never "Not found".
-    expect(screenOf(T01, result).status).toEqual({ kind: "incomplete", text: DISCOVERY_TEXT.status.incomplete, detail: null });
-    expect(screenOf(T01, result).card).toMatchObject({ heading: DISCOVERY_TEXT.status.incomplete, person: DISCOVERY_TEXT.card.contactIncomplete("Dana Ruiz") });
+    expect(result.explanation).toContain(`${RESULT_TEXT.notFound("Dana Ruiz")} ${RESULT_TEXT.noRoute} ${RESULT_TEXT.limit.time}`);
+    // No search was ever answered: that is the reason shown, never "Not found".
+    const { searchFailed } = DISCOVERY_TEXT.status.gap;
+    expect(screenOf(T01, result).status).toEqual({ kind: "incomplete", text: searchFailed, detail: DISCOVERY_TEXT.status.gapDetail.searchFailed });
+    expect(screenOf(T01, result).card).toMatchObject({ heading: searchFailed, person: DISCOVERY_TEXT.card.contactUnread("Dana Ruiz") });
     expect(consoleCalls()).toEqual(["translator_ai_discover_timeout"]);
   });
 
-  it("failure: blocked page: a login and robots.txt are access limits, never 'not found', and the user is told what to do", async () => {
+  it("failure: blocked page: a login and robots.txt are access limits, and the user is told what to do", async () => {
     const world = loadWebWorld("t11-access-limited");
     const { result } = await researchWorld(world);
-    expect(result).toMatchObject({ targetStatus: "access_limited", reasonForStop: "all_steps_done" });
+    expect(result).toMatchObject({ targetStatus: "not_established", reasonForStop: "all_steps_done" });
     expect(result.trace.filter((entry) => entry.outcome === "access_limited").map((entry) => entry.accessLimit)).toEqual(["login_or_paywall", "robots"]);
-    expect(result.explanation.endsWith(RESULT_TEXT.accessLimited)).toBe(true);
-    expect(screenOf(world, result).card.explanation).toContain("visit the company's website yourself");
+    expect(result.explanation.endsWith(RESULT_TEXT.someOwnUnread)).toBe(true);
+    expect(screenOf(world, result).card.explanation).toContain("check its website yourself");
     expect(consoleCalls()).toEqual([]);
   });
 
@@ -148,10 +148,12 @@ describe("failure: one business", () => {
     });
     const { result } = await researchWorld(T01, { webSearch: unusable });
     const searches = searchEntries(result);
-    expect(searches.every((entry) => entry.outcome === "failed" && entry.retries === 1)).toBe(true);
+    expect(searches.every((entry) => entry.outcome === "failed")).toBe(true);
+    // The last one had no search left for its retry.
+    expect(searches.slice(0, -1).every((entry) => entry.retries === 1)).toBe(true);
     // Each failed step cost two searches, so the budget ran out: stopped at the limit, and said so.
     expect(result).toMatchObject({ targetStatus: "unresolved_at_limit", reasonForStop: "search_limit", limitsHit: ["searches"] });
-    expect(result.explanation.endsWith(RESULT_TEXT.limit.searches)).toBe(true);
+    expect(result.explanation).toContain(RESULT_TEXT.limit.searches);
     expect(consoleCalls()).toEqual(["translator_ai_discover_upstream"]);
   });
 
@@ -204,13 +206,13 @@ describe("failure: a run of several businesses", () => {
     const state = await runDiscovery(harness, confirm(initialDiscoveryState, rows));
     expect(state.runs[A]).toMatchObject({ status: "done", result: { targetStatus: "not_established" } });
     expect(state.runs[B]).toEqual({ status: "failed", company: BUSINESSES[1].company, message: DISCOVERY_TEXT.failure.network });
-    expect(state.runs[C]).toMatchObject({ status: "done", result: { targetStatus: "access_limited" } });
+    expect(state.runs[C]).toMatchObject({ status: "done", result: { targetStatus: "unresolved_at_limit" } });
     expect(state.runs[D]).toMatchObject({ status: "done", result: { targetStatus: "not_established" } });
-    // B's row says why, in words; C's says its search is incomplete.
+    // B's row says why, in words; C's says the web search didn't answer.
     expect(statusView(state.runs[B])).toEqual({ kind: "failed", text: DISCOVERY_TEXT.status.failed, detail: DISCOVERY_TEXT.failure.network });
     const cRun = state.runs[C];
     if (cRun.status !== "done") throw new Error("C has no result");
-    expect(cRun.result.explanation).toContain(RESULT_TEXT.searchesFailed);
+    expect(statusView(cRun).text).toBe(DISCOVERY_TEXT.status.gap.searchFailed);
     // Every business was tried: three reached the route, B's was lost on the way.
     expect(harness.bodies).toHaveLength(3);
   });
@@ -225,7 +227,7 @@ describe("failure: a run of several businesses", () => {
     // Run 2: B is lost on the way, and C's searches fail.
     state = await runDiscovery(lossyHarness(), confirm(state, [rows[1], rows[2]]));
     expect(state.runs[B]).toMatchObject({ status: "failed" });
-    expect(state.runs[C]).toMatchObject({ status: "done", result: { targetStatus: "access_limited" } });
+    expect(state.runs[C]).toMatchObject({ status: "done", result: { targetStatus: "unresolved_at_limit" } });
     // A's and D's results, and the downloaded ones, are exactly as they were.
     expect(state.runs[A]).toEqual(before.runs[A]);
     expect(state.runs[D]).toEqual(before.runs[D]);

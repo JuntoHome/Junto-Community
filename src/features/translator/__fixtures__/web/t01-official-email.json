@@ -57,7 +57,7 @@
     },
     {
       "url": "https://saguaro-metal.example/contact",
-      "html": "<html><body><h1>Contact</h1><p>Dana Ruiz, Owner: dana@saguaro-metal.example</p><p>Shop: info@saguaro-metal.example</p></body></html>"
+      "html": "<html><head><title>Contact</title></head><body><h1>Contact</h1><p>Dana Ruiz, Owner: dana@saguaro-metal.example</p><p>Shop: info@saguaro-metal.example</p></body></html>"
     }
   ],
   "otherSearches": "empty"

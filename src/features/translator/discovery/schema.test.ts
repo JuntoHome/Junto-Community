@@ -382,7 +382,7 @@ describe("the word lists", () => {
       "accepted",
       "not established after the full search",
       "unresolved at the limit",
-      "incomplete/access-limited",
+      "not every step got an answer",
       "not searched",
     ]);
   });

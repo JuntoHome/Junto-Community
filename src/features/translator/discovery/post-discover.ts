@@ -12,7 +12,7 @@
  *   go to `onProgress`; the first `result` or `error` line ends the request.
  * - **Failures.** `401` session-expired, `503` unavailable, `429` rate-limited, `400`, `403` and
  *   `413` bad-request, any other status server-error (each with the route's message when its one
- *   error line has one); an error line in the stream is server-error; a line that isn't JSON or
+ *   error line has one); an error line in the stream is no-credits (`no_credits`) or server-error; a line that isn't JSON or
  *   fails the schema is bad-reply; a rejected `fetch`, a broken stream, or a stream that ends
  *   without a result is network; anything after our own abort is aborted.
  * Privacy: sends the request as it is given and nothing else. Never stores or logs anything.
@@ -30,11 +30,12 @@ export const DISCOVER_ROUTE = "/api/translator/discover";
  * Why a request gave no result.
  * - `session-expired` (`401`), `unavailable` (`503`), `rate-limited` (`429`), `bad-request`
  *   (`400`, `403`, `413`), `server-error` (any other status, or an error line in the stream).
+ * - `no-credits`: the OpenAI account has none left (a `no_credits` error line, or `402`).
  * - `bad-reply`: a line that isn't JSON or doesn't pass the schema, the result included.
  * - `network`: no response, the stream broke, or it ended without a result.
  */
 export type DiscoverFailureKind =
-  "session-expired" | "unavailable" | "rate-limited" | "bad-request" | "server-error" | "bad-reply" | "network";
+  "session-expired" | "unavailable" | "rate-limited" | "bad-request" | "no-credits" | "server-error" | "bad-reply" | "network";
 
 export type PostDiscoverResult =
   | { kind: "ok"; result: ResultEnvelope }
@@ -52,6 +53,7 @@ const BAD_REPLY: PostDiscoverResult = { kind: "bad-reply", error: null };
 /** The kind for a status that isn't `200`. */
 function kindForStatus(status: number): DiscoverFailureKind {
   if (status === 401) return "session-expired";
+  if (status === 402) return "no-credits";
   if (status === 503) return "unavailable";
   if (status === 429) return "rate-limited";
   if (status === 400 || status === 403 || status === 413) return "bad-request";
@@ -86,7 +88,7 @@ function readLine(text: string, onProgress: (progress: DiscoveryProgress) => voi
     case "result":
       return { kind: "ok", result: line.data.result };
     case "error":
-      return { kind: "server-error", error: line.data.message };
+      return { kind: line.data.code === "no_credits" ? "no-credits" : "server-error", error: line.data.message };
   }
 }
 
