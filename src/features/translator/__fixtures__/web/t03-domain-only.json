@@ -1,0 +1,79 @@
+{
+  "description": "T03: domain-only search, no contact name in the row. Right answer: the trace holds the query \"@mesquite-print.example\" email exactly, quotes and @ intact; it finds nothing, so the business-name query \"Mesquite Print Shop\" email is tried too and finds the sales inbox on the company's own contact page.",
+  "business": {
+    "company": "Mesquite Print Shop",
+    "city": "Mesa",
+    "state": "AZ",
+    "website": "https://mesquite-print.example",
+    "contactName": null,
+    "contactTitle": null
+  },
+  "searches": [
+    {
+      "query": "\"@mesquite-print.example\" email",
+      "result": {
+        "reply": {
+          "sources": [],
+          "nothingFound": true
+        },
+        "sources": [],
+        "usage": {
+          "inputTokens": 4739,
+          "cachedInputTokens": 2432,
+          "outputTokens": 80
+        }
+      }
+    },
+    {
+      "query": "\"Mesquite Print Shop\" email",
+      "result": {
+        "reply": {
+          "sources": [
+            {
+              "url": "https://mesquite-print.example/contact",
+              "title": "Contact",
+              "publishedDate": "unknown",
+              "emailsSeen": [
+                "sales@mesquite-print.example"
+              ],
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "purpose"
+              ],
+              "quote": "The shop's sales inbox on its contact page.",
+              "firstParty": true,
+              "injectionNote": null
+            }
+          ],
+          "nothingFound": false
+        },
+        "sources": [
+          "https://mesquite-print.example/contact",
+          "https://citydirectory.example/mesa/printing"
+        ],
+        "usage": {
+          "inputTokens": 7151,
+          "cachedInputTokens": 2432,
+          "outputTokens": 149
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://mesquite-print.example",
+      "html": "<html><body><h1>Mesquite Print Shop</h1><p>Signs, banners and business cards.</p></body></html>"
+    },
+    {
+      "url": "https://mesquite-print.example/contact",
+      "html": "<html><body><h1>Contact</h1><p>Orders and quotes: <a href=\"mailto:sales@mesquite-print.example\">sales@mesquite-print.example</a></p></body></html>"
+    },
+    {
+      "url": "https://citydirectory.example/mesa/printing",
+      "html": "<html><body><h2>Printing in Mesa</h2><p>Mesquite Print Shop, Mesa AZ.</p></body></html>"
+    }
+  ],
+  "otherSearches": "empty"
+}

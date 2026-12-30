@@ -20,4 +20,6 @@ export const APP_LABELS = {
   editInForm: "Edit in form",
   /** The button on each result that opens the intro draft (TR-49). */
   draftIntro: "Draft intro",
+  /** The button on the Results step that looks up contact details for the ticked businesses (TR-66). */
+  findContacts: "Find contacts",
 } as const;

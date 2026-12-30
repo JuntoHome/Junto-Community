@@ -1,0 +1,179 @@
+{
+  "description": "T12: limits and retrieval failures. Searches time out, fail upstream and return text that isn't JSON; pages time out, are too large, are a PDF, return a server error or redirect too many times. One search does find a page with the email, but that page times out. Right answer: every failure is recorded with its code; the result tells apart stopped at the limit, incomplete/access-limited and searched, not found, and never accepts the unread page's email.",
+  "business": {
+    "company": "Juniper Industrial Supply",
+    "city": "Tempe",
+    "state": "AZ",
+    "website": "https://juniper-supply.example",
+    "contactName": "Kevin Walsh",
+    "contactTitle": "Purchasing Manager"
+  },
+  "searches": [
+    {
+      "query": "\"Kevin Walsh\" \"juniper-supply.example\"",
+      "result": {
+        "fails": "timeout"
+      }
+    },
+    {
+      "query": "\"@juniper-supply.example\" email",
+      "result": {
+        "fails": "upstream"
+      }
+    },
+    {
+      "query": "\"Juniper Industrial Supply\" email",
+      "result": {
+        "replyText": "Sure! I found several emails for this company.",
+        "sources": [],
+        "usage": {
+          "inputTokens": 7151,
+          "cachedInputTokens": 2432,
+          "outputTokens": 149
+        }
+      }
+    },
+    {
+      "query": "\"Kevin Walsh\" \"Juniper Industrial Supply\"",
+      "result": {
+        "reply": {
+          "sources": [
+            {
+              "url": "https://juniper-supply.example/purchasing",
+              "title": null,
+              "publishedDate": "unknown",
+              "emailsSeen": [
+                "k.walsh@juniper-supply.example"
+              ],
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address"
+              ],
+              "quote": "The purchasing page.",
+              "firstParty": true,
+              "injectionNote": null
+            },
+            {
+              "url": "https://juniper-supply.example/catalog.pdf",
+              "title": null,
+              "publishedDate": "unknown",
+              "emailsSeen": [],
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "identity"
+              ],
+              "quote": "The catalog.",
+              "firstParty": true,
+              "injectionNote": null
+            },
+            {
+              "url": "https://juniper-supply.example/old-contact",
+              "title": null,
+              "publishedDate": "unknown",
+              "emailsSeen": [],
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "identity"
+              ],
+              "quote": "An old contact page.",
+              "firstParty": true,
+              "injectionNote": null
+            },
+            {
+              "url": "https://juniper-supply.example/news",
+              "title": null,
+              "publishedDate": "unknown",
+              "emailsSeen": [],
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "identity"
+              ],
+              "quote": "Company news.",
+              "firstParty": true,
+              "injectionNote": null
+            },
+            {
+              "url": "https://juniper-supply.example/full-archive",
+              "title": "Archive",
+              "publishedDate": "unknown",
+              "emailsSeen": [],
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "identity"
+              ],
+              "quote": "A very large archive page.",
+              "firstParty": true,
+              "injectionNote": null
+            }
+          ],
+          "nothingFound": false
+        },
+        "sources": [
+          "https://juniper-supply.example/purchasing",
+          "https://juniper-supply.example/catalog.pdf",
+          "https://juniper-supply.example/old-contact",
+          "https://juniper-supply.example/news",
+          "https://juniper-supply.example/full-archive"
+        ],
+        "usage": {
+          "inputTokens": 8795,
+          "cachedInputTokens": 0,
+          "outputTokens": 284
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://juniper-supply.example",
+      "html": "<html><body><h1>Juniper Industrial Supply</h1><p>Fasteners, valves and safety gear.</p></body></html>"
+    },
+    {
+      "url": "https://juniper-supply.example/purchasing",
+      "fails": "timeout"
+    },
+    {
+      "url": "https://juniper-supply.example/catalog.pdf",
+      "contentType": "application/pdf"
+    },
+    {
+      "url": "https://juniper-supply.example/news",
+      "status": 500
+    },
+    {
+      "url": "https://juniper-supply.example/full-archive",
+      "sizeBytes": 5000000,
+      "html": "<html><body><h1>Archive</h1></body></html>"
+    },
+    {
+      "url": "https://juniper-supply.example/old-contact",
+      "status": 301,
+      "redirectTo": "https://juniper-supply.example/contact-1"
+    },
+    {
+      "url": "https://juniper-supply.example/contact-1",
+      "status": 301,
+      "redirectTo": "https://juniper-supply.example/contact-2"
+    },
+    {
+      "url": "https://juniper-supply.example/contact-2",
+      "status": 302,
+      "redirectTo": "https://juniper-supply.example/contact-3"
+    },
+    {
+      "url": "https://juniper-supply.example/contact-3",
+      "status": 302,
+      "redirectTo": "https://juniper-supply.example/contact-4"
+    },
+    {
+      "url": "https://juniper-supply.example/contact-4",
+      "html": "<html><body><h1>Contact</h1><p>sales@juniper-supply.example</p></body></html>"
+    }
+  ],
+  "otherSearches": "empty"
+}

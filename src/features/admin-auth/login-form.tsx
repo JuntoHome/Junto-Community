@@ -57,7 +57,7 @@ export function LoginForm({ className }: { className?: string }) {
         {pending ? "Logging in..." : "Log in"}
       </button>
 
-      <Link href="/admin/forgot-password" className="w-fit text-[15px] font-semibold">
+      <Link href="/admin/forgot-password" className="inline-flex min-h-11 items-center w-fit text-[15px] font-semibold">
         Forgot your password?
       </Link>
     </form>

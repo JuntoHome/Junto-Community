@@ -54,6 +54,16 @@ describe("runInterviewTurn", () => {
     expect(callAi.mock.calls[0][0].instructions).toBe(buildInterviewInstructions(EXAMPLE_SUMMARY, BUSINESS_OWNER_BRIEF, "revise"));
   });
 
+  it("tells the AI about Find contacts only when it is on", async () => {
+    const callAi = scripted(QUESTION, QUESTION);
+    await runInterviewTurn({ ...INPUT, findContacts: true }, callAi);
+    await runInterviewTurn({ ...INPUT, findContacts: false }, callAi);
+    const [on, off] = callAi.mock.calls.map(([{ instructions }]) => instructions);
+    expect(on).toBe(buildInterviewInstructions(EXAMPLE_SUMMARY, undefined, "criteria", true));
+    expect(on).toContain(`"${APP_LABELS.findContacts}"`);
+    expect(off).not.toContain(APP_LABELS.findContacts);
+  });
+
   it("builds the instructions with the current brief when there is one", async () => {
     const callAi = scripted(QUESTION);
     await runInterviewTurn({ ...INPUT, currentBrief: BUSINESS_OWNER_BRIEF }, callAi);

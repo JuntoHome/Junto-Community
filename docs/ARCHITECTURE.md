@@ -41,6 +41,7 @@ Versions from [package.json](../package.json).
 | `@vercel/analytics` | ^2.0 | Page views on public pages | `site-shell.tsx` |
 | `exceljs` | ^4.4 | Reads Translator workbooks and writes the Excel export, in the browser; loaded only when a workbook is parsed or exported | `features/translator/import/parse.ts`, `features/translator/export/workbook.ts`; also `scripts/translator/make-rs-fixture.ts` (TR-35), which writes the Reference Solutions sample |
 | `jszip` | ^3.10 | Opens the .xlsx ZIP to fix files ExcelJS can't read as written (already an ExcelJS dependency) | `features/translator/import/xlsx-compat.ts`; also `import/file-gate.test.ts` and `scripts/translator/make-rs-fixture.ts` (fixed ZIP dates, so the sample rebuilds byte-identical) |
+| `parse5` | 8.1.1 (exact) | Parses a fetched web page as a browser does (the HTML standard), so contact discovery reads only its visible text and never matches raw HTML with regular expressions. Added in TR-60; one dependency, `entities`, which decodes HTML entities | `features/translator/discovery/page-text.ts` only |
 | `openai` | 7.63.0 (exact) | The OpenAI SDK for the Translator's Phase 2 AI calls (interview and intro draft), on the server only. Added in TR-38, used since TR-39 | `features/translator/ai/client.ts` only |
 | `tailwindcss` | 4 | Styling; design tokens in the `@theme` block of `globals.css` | Class names |
 | `typescript`, `eslint` | 5, 9 | Type checking and linting | `tsconfig.json`, `eslint.config.mjs` |

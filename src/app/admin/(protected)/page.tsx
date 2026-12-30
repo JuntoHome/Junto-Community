@@ -135,7 +135,7 @@ export default async function AdminHomePage() {
           <div className="flex items-center justify-between gap-4 border-b border-sand px-6 py-4">
             <h2 className="font-serif text-xl font-bold text-navy">Recently updated</h2>
             {recent.length > 0 && (
-              <Link href="/admin/profiles" className="text-[15px] font-semibold">
+              <Link href="/admin/profiles" className="inline-block py-2.5 text-[15px] font-semibold">
                 All profiles <span aria-hidden="true">→</span>
               </Link>
             )}

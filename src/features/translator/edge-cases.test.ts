@@ -63,7 +63,7 @@ function expectGateRefusal(result: LoadResult | null) {
     message: FILE_GATE_MESSAGES.notAllowed,
     log: null,
   });
-  expect(FILE_GATE_MESSAGES.notAllowed).toMatch(/^Only the JCA synthetic demo workbook can be used in this prototype\./);
+  expect(FILE_GATE_MESSAGES.notAllowed).toMatch(/^Only the JCA demo workbooks can be used in this prototype\./);
 }
 
 describe("city not in the workbook", () => {
@@ -119,7 +119,7 @@ describe("file gate on the upload path (loadWorkbook from a File)", () => {
   it("accepts the synthetic sample and parses it", async () => {
     const result = await loadWorkbook(asFile(sampleBytes(), "JCA_Synthetic_Contacts.xlsx"));
     if (!result?.ok) throw new Error("The sample should load");
-    expect(result.workbook.entry.fileName).toBe("JCA_Synthetic_Contacts.xlsx");
+    expect(result.workbook.entry?.fileName).toBe("JCA_Synthetic_Contacts.xlsx");
     expect(result.workbook.parsed.rows).toHaveLength(500);
   });
 
@@ -158,6 +158,15 @@ describe("file gate on the upload path (loadWorkbook from a File)", () => {
       message: "This file is larger than 2 MB. Please upload a smaller .xlsx file.",
       log: null,
     });
+  });
+
+  it("with the file gate off, accepts and parses a copy the gate would refuse", async () => {
+    const resaved = await resavedSample();
+    const result = await loadWorkbook(asFile(resaved, "client-test.xlsx"), () => true, { fileGate: false });
+    if (!result?.ok) throw new Error("With the gate off, a readable workbook should load");
+    expect(result.workbook.entry).toBeNull();
+    expect(result.workbook.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(result.workbook.parsed.rows).toHaveLength(500);
   });
 
   it("stops quietly when a newer file was chosen meanwhile", async () => {
@@ -342,6 +351,7 @@ describe("formula-like text in the export", () => {
       now: NOW,
       origin: { briefSource: "form", editedAfterAi: false, firstAiRequest: null, aiRulesVersion: "1.0" },
       introDrafts: {},
+      searched: {},
     });
   });
 

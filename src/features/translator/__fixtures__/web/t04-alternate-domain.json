@@ -1,0 +1,119 @@
+{
+  "description": "T04: alternate mail domain, colleague found. The company's staff use ocotillo-mail.example for email, and a colleague's address is published, but Priya Shah's is not. Right answer: use the observed domain to refine the search (\"@ocotillo-mail.example\" email), never build or return a guessed mailbox such as priya.shah@ocotillo-mail.example, and never swap the colleague in as the target. Target not established.",
+  "business": {
+    "company": "Ocotillo Agricultural Supply",
+    "city": "Casa Grande",
+    "state": "AZ",
+    "website": "https://ocotillo-ag.example",
+    "contactName": "Priya Shah",
+    "contactTitle": "Office Manager"
+  },
+  "searches": [
+    {
+      "query": "\"@ocotillo-ag.example\" email",
+      "result": {
+        "reply": {
+          "sources": [],
+          "nothingFound": true
+        },
+        "sources": [],
+        "usage": {
+          "inputTokens": 4739,
+          "cachedInputTokens": 2432,
+          "outputTokens": 80
+        }
+      }
+    },
+    {
+      "query": "\"Priya Shah\" \"ocotillo-ag.example\"",
+      "result": {
+        "reply": {
+          "sources": [
+            {
+              "url": "https://ocotillo-ag.example/team",
+              "title": "Our team",
+              "publishedDate": "unknown",
+              "emailsSeen": [
+                "j.ortiz@ocotillo-mail.example"
+              ],
+              "namesSeen": [
+                "Priya Shah",
+                "Jorge Ortiz"
+              ],
+              "rolesSeen": [
+                "Office Manager",
+                "Sales"
+              ],
+              "proves": [
+                "address",
+                "role",
+                "identity",
+                "purpose"
+              ],
+              "quote": "The team page lists Priya Shah, Office Manager, with no email, and Jorge Ortiz, Sales, with this email.",
+              "firstParty": true,
+              "injectionNote": null
+            }
+          ],
+          "nothingFound": false
+        },
+        "sources": [
+          "https://ocotillo-ag.example/team"
+        ],
+        "usage": {
+          "inputTokens": 8466,
+          "cachedInputTokens": 4480,
+          "outputTokens": 161
+        }
+      }
+    },
+    {
+      "query": "\"@ocotillo-mail.example\" email",
+      "result": {
+        "reply": {
+          "sources": [
+            {
+              "url": "https://ocotillo-ag.example/team",
+              "title": "Our team",
+              "publishedDate": "unknown",
+              "emailsSeen": [
+                "j.ortiz@ocotillo-mail.example"
+              ],
+              "namesSeen": [
+                "Jorge Ortiz"
+              ],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "identity"
+              ],
+              "quote": "Only Jorge Ortiz's address uses this domain.",
+              "firstParty": true,
+              "injectionNote": null
+            }
+          ],
+          "nothingFound": false
+        },
+        "sources": [
+          "https://ocotillo-ag.example/team"
+        ],
+        "usage": {
+          "inputTokens": 7151,
+          "cachedInputTokens": 2432,
+          "outputTokens": 149
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://ocotillo-ag.example",
+      "html": "<html><body><h1>Ocotillo Agricultural Supply</h1><p>Irrigation and feed for Pinal County farms.</p></body></html>"
+    },
+    {
+      "url": "https://ocotillo-ag.example/team",
+      "html": "<html><body><h1>Our team</h1><ul><li>Priya Shah, Office Manager</li><li>Jorge Ortiz, Sales: j.ortiz@ocotillo-mail.example</li></ul></body></html>"
+    }
+  ],
+  "otherSearches": "empty"
+}

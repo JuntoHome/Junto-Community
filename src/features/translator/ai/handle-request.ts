@@ -7,6 +7,7 @@
  * reply, not a note. The only log is `translator_ai_<code>` with a fixed code.
  */
 import { AI_REQUEST_TIMEOUT_MS, withTimeout } from "./guardrails";
+import { isCrossOrigin, isJson, noStoreJson, readTextWithLimit } from "./http";
 import { runInterviewTurn } from "./interview";
 import { INTRO_TEXT, runIntroDraft } from "./intro";
 import { MAX_BODY_BYTES, parseAiRequest, type AiRequestProblem } from "./request-schema";
@@ -25,6 +26,8 @@ const ROUTE_TEXT = {
   messageTooLong: "Your message is too long. Keep it under 1,000 characters.",
   rateLimited: "You've sent a lot of requests. Wait a few minutes and try again.",
   timeout: "The AI took too long to answer. Try again, or use the form.",
+  /** The OpenAI account is out of credits. Trying again can't help, so it doesn't say to. */
+  noCredits: "The AI is unavailable because the OpenAI account has no credits. Ask your administrator to add some, or use the form.",
   noAnswer: "The AI couldn't answer right now. Try again, or use the form.",
   unusable: "The AI gave an answer I couldn't use. Your last criteria are kept. Try again or use the form.",
   /** Something on our side failed before the AI was called (the admin check, for example). */
@@ -36,6 +39,8 @@ export type AiRouteDeps = {
   getAdmin: () => Promise<{ userId: string } | null>;
   /** Whether Chat with AI is switched on (client.ts). */
   aiEnabled: () => boolean;
+  /** Whether Find contacts is switched on (client.ts), so the chat points to it only when it is there. */
+  discoveryEnabled: () => boolean;
   /** The AI call the capabilities use. */
   callAi: AiCall;
   /** True when this admin is over the limit. Counts the request. */
@@ -53,6 +58,9 @@ function logCode(code: LogCode): void {
   switch (code) {
     case "timeout":
       console.error("translator_ai_timeout");
+      return;
+    case "no_credits":
+      console.error("translator_ai_no_credits");
       return;
     case "upstream":
       console.error("translator_ai_upstream");
@@ -78,8 +86,7 @@ function logCode(code: LogCode): void {
   }
 }
 
-const json = (body: AiResponse, status: number) =>
-  Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+const json = (body: AiResponse, status: number) => noStoreJson(body, status);
 
 const fail = (error: string, status: number) => json({ ok: false, error }, status);
 
@@ -92,45 +99,12 @@ const PROBLEM_REPLY: Record<AiRequestProblem, [string, number]> = {
 
 const AI_FAILURE_REPLY: Record<InterviewErrorCode | IntroErrorCode, [string, number]> = {
   timeout: [ROUTE_TEXT.timeout, 504],
+  no_credits: [ROUTE_TEXT.noCredits, 402],
   upstream: [ROUTE_TEXT.noAnswer, 502],
   empty: [ROUTE_TEXT.noAnswer, 502],
   unusable: [ROUTE_TEXT.unusable, 502], // the reply didn't match the format twice (TR-42)
   intro_too_long: [INTRO_TEXT.tooLong, 502], // the intro draft was over MAX_INTRO_WORDS (TR-48)
 };
-
-/** True when the request carries an Origin header from another site. */
-function isCrossOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (origin === null) return false;
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? new URL(request.url).host;
-  try {
-    return new URL(origin).host !== host;
-  } catch {
-    return true; // "null" or garbage
-  }
-}
-
-const isJson = (request: Request) =>
-  request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "application/json";
-
-/** The body as text, or null when it is over `maxBytes`. Stops reading as soon as it is. */
-async function readTextWithLimit(request: Request, maxBytes: number): Promise<string | null> {
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder();
-  let size = 0;
-  let text = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return text + decoder.decode();
-    size += value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel();
-      return null;
-    }
-    text += decoder.decode(value, { stream: true });
-  }
-}
 
 export async function handleAiRequest(request: Request, deps: AiRouteDeps): Promise<Response> {
   try {
@@ -181,7 +155,9 @@ async function handle(request: Request, deps: AiRouteDeps): Promise<Response> {
 
   const input = parsed.request;
   const run: Promise<InterviewResult | IntroResult> =
-    input.kind === "interview" ? runInterviewTurn(input, deps.callAi) : runIntroDraft(input, deps.callAi);
+    input.kind === "interview"
+      ? runInterviewTurn({ ...input, findContacts: deps.discoveryEnabled() }, deps.callAi)
+      : runIntroDraft(input, deps.callAi);
   let result: InterviewResult | IntroResult;
   try {
     // The whole request, retry included. Each attempt has its own 12-second limit in the capability.

@@ -48,7 +48,7 @@ export { APP_LABELS } from "./app-labels";
 export { buildGreeting, GREETING_TEXT } from "./greeting";
 export { type BriefChange, chipMarks, type ChipMark, DIFF_TEXT, diffBriefs } from "./diff-brief";
 export { EXPLAIN_TEXT, explainChange, type ExplainInput } from "./explain-change";
-export { INTRO_TEXT, type IntroFields, MAX_INTRO_NOTE_CHARS, pickIntroFields, type PickedIntro } from "./intro";
+export { type ChosenContact, INTRO_TEXT, type IntroFields, MAX_INTRO_NOTE_CHARS, pickIntroFields, type PickedIntro } from "./intro";
 export {
   buildIntroRequest,
   type IntroAction,

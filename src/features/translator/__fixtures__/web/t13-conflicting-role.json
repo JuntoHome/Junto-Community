@@ -1,0 +1,130 @@
+{
+  "description": "T13: conflicting role or moved branch. The row says Ellen Park is the Branch Manager in Sedona. The company's team page says she moved to the Flagstaff office as Regional Director, and an older chamber listing still shows her as the Sedona branch manager with her email. Right answer: don't call the stale contact current; mark the conflict as conflicting/unresolved; keep the Sedona branch's own inbox sedona@redrock-realty.example as the right business route.",
+  "business": {
+    "company": "Red Rock Realty",
+    "city": "Sedona",
+    "state": "AZ",
+    "website": "https://redrock-realty.example",
+    "contactName": "Ellen Park",
+    "contactTitle": "Branch Manager"
+  },
+  "searches": [
+    {
+      "query": "\"Ellen Park\" \"redrock-realty.example\"",
+      "result": {
+        "reply": {
+          "sources": [
+            {
+              "url": "https://redrock-realty.example/team",
+              "title": "Our team",
+              "publishedDate": "unknown",
+              "emailsSeen": [
+                "ellen.park@redrock-realty.example"
+              ],
+              "namesSeen": [
+                "Ellen Park"
+              ],
+              "rolesSeen": [
+                "Regional Director"
+              ],
+              "proves": [
+                "address",
+                "role",
+                "identity"
+              ],
+              "quote": "Ellen Park, Regional Director, Flagstaff office.",
+              "firstParty": true,
+              "injectionNote": null
+            },
+            {
+              "url": "https://sedona-chamber.example/members/red-rock-realty",
+              "title": "Red Rock Realty",
+              "publishedDate": "unknown",
+              "emailsSeen": [
+                "ellen.park@redrock-realty.example"
+              ],
+              "namesSeen": [
+                "Ellen Park"
+              ],
+              "rolesSeen": [
+                "Branch Manager"
+              ],
+              "proves": [
+                "address",
+                "role",
+                "identity"
+              ],
+              "quote": "Ellen Park, Branch Manager, Sedona. Listing updated 2022.",
+              "firstParty": false,
+              "injectionNote": null
+            }
+          ],
+          "nothingFound": false
+        },
+        "sources": [
+          "https://redrock-realty.example/team",
+          "https://sedona-chamber.example/members/red-rock-realty"
+        ],
+        "usage": {
+          "inputTokens": 8795,
+          "cachedInputTokens": 0,
+          "outputTokens": 284
+        }
+      }
+    },
+    {
+      "query": "\"@redrock-realty.example\" email",
+      "result": {
+        "reply": {
+          "sources": [
+            {
+              "url": "https://redrock-realty.example/offices/sedona",
+              "title": "Sedona office",
+              "publishedDate": "unknown",
+              "emailsSeen": [
+                "sedona@redrock-realty.example"
+              ],
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "purpose"
+              ],
+              "quote": "The Sedona office page and its inbox.",
+              "firstParty": true,
+              "injectionNote": null
+            }
+          ],
+          "nothingFound": false
+        },
+        "sources": [
+          "https://redrock-realty.example/offices/sedona"
+        ],
+        "usage": {
+          "inputTokens": 7151,
+          "cachedInputTokens": 2432,
+          "outputTokens": 149
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://redrock-realty.example",
+      "html": "<html><body><h1>Red Rock Realty</h1><p>Offices in Sedona and Flagstaff.</p></body></html>"
+    },
+    {
+      "url": "https://redrock-realty.example/team",
+      "html": "<html><body><h1>Our team</h1><p>Ellen Park, Regional Director, Flagstaff office: ellen.park@redrock-realty.example</p></body></html>"
+    },
+    {
+      "url": "https://redrock-realty.example/offices/sedona",
+      "html": "<html><body><h1>Sedona office</h1><p>Branch manager: position open. Email the office: sedona@redrock-realty.example</p></body></html>"
+    },
+    {
+      "url": "https://sedona-chamber.example/members/red-rock-realty",
+      "html": "<html><body><p>Updated 2022-05-02.</p><h2>Red Rock Realty</h2><p>Ellen Park, Branch Manager: ellen.park@redrock-realty.example</p></body></html>"
+    }
+  ],
+  "otherSearches": "empty"
+}

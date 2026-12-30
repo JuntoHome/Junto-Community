@@ -2,7 +2,7 @@ import { type BriefSection, DIMENSION_NAMES, describeLines } from "../criteria/d
 import type { AllowedWorkbook } from "../import/allowlist";
 import type { RankResult } from "../ranking";
 import { type Counts, describeCounts } from "../ranking/counts";
-import { SYNTHETIC_NOTE } from "./labels";
+import type { ExportScope } from "./scope";
 
 /**
  * The Criteria sheet as plain data (TR-26): how the list was made, so it can be explained and
@@ -25,7 +25,7 @@ export type ExportSource = {
   layout: string;
   /** The sheet the rows were read from. */
   sheetName: string;
-  /** The SHA-256 the file gate matched in the allowlist (TR-07). */
+  /** The file's SHA-256, as the file gate computed it (TR-07). */
   sha256: AllowedWorkbook["sha256"];
 };
 
@@ -59,7 +59,6 @@ export type CriteriaSection = { heading: string | null; rows: CriteriaRow[] };
 // Every string the Criteria sheet shows. Plain language, no em-dashes.
 export const CRITERIA_TEXT = {
   title: "JCA Data Axle Translator: how this list was made",
-  synthetic: SYNTHETIC_NOTE,
   created: "Created",
   dateTime: "Date and time",
   source: "Source file",
@@ -82,8 +81,16 @@ export const CRITERIA_TEXT = {
   weights: "Weights",
   noPreferences: "No preferences, so all scores are 0.",
   counts: "Counts",
+  /** The heading and lines of a file with only part of the shortlist. */
+  part: "In this file",
+  partCount: "Businesses",
+  /** "3 of the 40 in your shortlist: the ones you selected" */
+  partOf: (n: number, total: number, kind: ExportScope["kind"]) =>
+    `${n} of the ${total} in your shortlist: ${kind === "selected" ? "the ones you selected" : "the ones your filters showed"}`,
+  partFilters: "Filters",
+  /** The last count line of such a file, whose other sheets don't have the whole shortlist. */
+  inShortlist: (n: number) => `${n.toLocaleString("en-US")} in your shortlist`,
   overrides: "Overrides",
-  pinned: "Pinned",
   omitted: "Omitted",
   none: "None",
   /** "1 record", "2 records": how many omitted rows are listed below. */
@@ -173,12 +180,9 @@ function scoringRows(rankResult: RankResult): CriteriaRow[] {
 }
 
 function overrideRows(rankResult: RankResult): CriteriaRow[] {
-  const { pinned } = rankResult.overrides;
   const omitted = rankResult.omittedRows;
-  const rows: CriteriaRow[] = [[CRITERIA_TEXT.pinned, pinned.length > 0 ? pinned.join(", ") : CRITERIA_TEXT.none]];
-  if (omitted.length === 0) return [...rows, [CRITERIA_TEXT.omitted, CRITERIA_TEXT.none]];
+  if (omitted.length === 0) return [[CRITERIA_TEXT.omitted, CRITERIA_TEXT.none]];
   return [
-    ...rows,
     [CRITERIA_TEXT.omitted, CRITERIA_TEXT.omittedCount(omitted.length)],
     ...omitted.map(({ record, displayScore }): CriteriaRow => {
       const { company, recordId } = record.normalized;
@@ -187,14 +191,28 @@ function overrideRows(rankResult: RankResult): CriteriaRow[] {
   ];
 }
 
+/** For a file with only part of the shortlist: how many of how many, which, and the filters in use. Otherwise no section. */
+function partSection(rankResult: RankResult, counts: Counts, scope: ExportScope | undefined): CriteriaSection[] {
+  if (!scope) return [];
+  const rows: CriteriaRow[] = [[CRITERIA_TEXT.partCount, CRITERIA_TEXT.partOf(rankResult.shortlist.length, counts.exported, scope.kind)]];
+  if (scope.filters.length > 0) rows.push([CRITERIA_TEXT.partFilters, scope.filters.join("; ")]);
+  return [{ heading: CRITERIA_TEXT.part, rows }];
+}
+
+/** The count lines as on screen. The last one says "in your shortlist and export", so a part of the list says only the first. */
+function countRows(counts: Counts, scope: ExportScope | undefined): CriteriaRow[] {
+  return describeCounts(counts).map((line): CriteriaRow => ["", scope && line.key === "exported" ? CRITERIA_TEXT.inShortlist(counts.exported) : line.text]);
+}
+
 /**
- * The Criteria sheet's sections for one ranking run, in order: title and synthetic note, Created,
+ * The Criteria sheet's sections for one ranking run, in order: the title, Created,
  * Source file, Criteria (ending with how they were set), Scoring, Counts, Overrides, Technical.
  *
  * - `counts`: `buildCounts()` for the same `rankResult`.
  * - `source`: the file the rows came from.
  * - `now`: when the file is made, shown in local time with its offset.
  * - `origin`: how the brief was made (TR-52), see `originRows()`.
+ * - `scope`: for a file with part of the shortlist, which part: "In this file", after Created.
  *
  * Criteria are the brief's summary lines (`describeLines()`, as on screen), then how they were
  * set: "Criteria set by", and for an AI brief "What you asked for" and "AI rules version". Weights show each
@@ -207,22 +225,22 @@ export function criteriaTable({
   source,
   now,
   origin,
+  scope,
 }: {
   rankResult: RankResult;
   counts: Counts;
   source: ExportSource;
   now: Date;
   origin: ExportBriefOrigin;
+  scope?: ExportScope;
 }): CriteriaSection[] {
   return [
     {
       heading: null,
-      rows: [
-        [CRITERIA_TEXT.title, ""],
-        [CRITERIA_TEXT.synthetic, ""],
-      ],
+      rows: [[CRITERIA_TEXT.title, ""]],
     },
     { heading: CRITERIA_TEXT.created, rows: [[CRITERIA_TEXT.dateTime, localDateTime(now)]] },
+    ...partSection(rankResult, counts, scope),
     {
       heading: CRITERIA_TEXT.source,
       rows: [
@@ -240,7 +258,7 @@ export function criteriaTable({
       ],
     },
     { heading: CRITERIA_TEXT.scoring, rows: scoringRows(rankResult) },
-    { heading: CRITERIA_TEXT.counts, rows: describeCounts(counts).map((line): CriteriaRow => ["", line.text]) },
+    { heading: CRITERIA_TEXT.counts, rows: countRows(counts, scope) },
     { heading: CRITERIA_TEXT.overrides, rows: overrideRows(rankResult) },
     { heading: CRITERIA_TEXT.technical, rows: [[CRITERIA_TEXT.briefJson, JSON.stringify(rankResult.brief)]] },
   ];

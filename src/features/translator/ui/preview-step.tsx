@@ -70,7 +70,7 @@ function Collapsible({ collapse, summary, children }: { collapse: boolean; summa
   if (!collapse) return children;
   return (
     <details>
-      <summary className="cursor-pointer py-2.5 font-semibold text-navy">{summary}</summary>
+      <summary className="cursor-pointer py-2.5 font-semibold text-ink">{summary}</summary>
       <div className="mt-2">{children}</div>
     </details>
   );
@@ -94,12 +94,12 @@ function TableScroll({ labelledBy, children }: { labelledBy: string; children: R
   );
 }
 
-const th = "px-4 py-2.5 text-[13px] font-bold tracking-[0.08em] text-muted uppercase";
-const td = "px-4 py-2.5 align-top text-[15px]";
+const th = "px-3 py-2.5 text-[13px] font-bold tracking-[0.08em] text-muted uppercase sm:px-4";
+const td = "px-3 py-2.5 align-top text-[15px] sm:px-4";
 
 function SectionHeading({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <h3 id={id} className="text-xl font-semibold tracking-tight text-navy">
+    <h3 id={id} className="text-xl font-semibold tracking-tight text-ink">
       {children}
     </h3>
   );
@@ -161,7 +161,7 @@ export function PreviewStep({
               {issues.length === 0 ? <Icon name="check" size={20} /> : "!"}
             </span>
             <p className="min-w-0">
-              <span className="block font-semibold text-navy">{TEXT.ready(summary.uniqueRecords)}</span>
+              <span className="block font-semibold text-ink">{TEXT.ready(summary.uniqueRecords)}</span>
               <span className="text-muted">{issues.length === 0 ? TEXT.noIssues : TEXT.withIssues(issues.length)}</span>
             </p>
           </div>
@@ -217,8 +217,9 @@ export function PreviewStep({
 
         <section aria-labelledby="preview-mapping" className={`${stepCard} flex min-w-0 flex-col gap-3`}>
           <SectionHeading id="preview-mapping">{TEXT.mappingHeading}</SectionHeading>
+          {/* Phones: two columns, with the status under the source, so nothing is hidden off to the side. */}
           <TableScroll labelledBy="preview-mapping">
-            <table className="w-full min-w-120 text-left">
+            <table className="w-full text-left sm:min-w-120">
               <thead className="border-b border-sand bg-ivory">
                 <tr>
                   <th scope="col" className={th}>
@@ -227,21 +228,28 @@ export function PreviewStep({
                   <th scope="col" className={th}>
                     {TEXT.mappingColumns.source}
                   </th>
-                  <th scope="col" className={th}>
+                  <th scope="col" className={`${th} max-sm:hidden`}>
                     {TEXT.mappingColumns.status}
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-sand">
-                {mapped.map((row) => (
-                  <tr key={row.field}>
-                    <td className={`${td} font-semibold text-navy`}>{row.fieldLabel}</td>
-                    <td className={`${td} text-ink`}>{row.source}</td>
-                    <td className={`${td} ${row.status === MAPPING_STATUS.found ? "text-green" : "font-semibold text-parchment-text"}`}>
-                      {row.status}
-                    </td>
-                  </tr>
-                ))}
+                {mapped.map((row) => {
+                  const statusColor = row.status === MAPPING_STATUS.found ? "text-green" : "font-semibold text-parchment-text";
+                  return (
+                    <tr key={row.field}>
+                      <td className={`${td} font-semibold text-ink`}>{row.fieldLabel}</td>
+                      <td className={`${td} wrap-break-word text-ink`}>
+                        {row.source}
+                        <span className={`mt-0.5 block sm:hidden ${statusColor}`}>
+                          <span className="sr-only">{TEXT.mappingColumns.status}: </span>
+                          {row.status}
+                        </span>
+                      </td>
+                      <td className={`${td} max-sm:hidden ${statusColor}`}>{row.status}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </TableScroll>
@@ -251,11 +259,10 @@ export function PreviewStep({
         </section>
       </div>
 
-      <section aria-labelledby="preview-issues" className={`${stepCard} flex min-w-0 flex-col gap-3`}>
-        <SectionHeading id="preview-issues">{TEXT.issuesHeading}</SectionHeading>
-        {issues.length === 0 ? (
-          <p className="text-muted">{TEXT.noIssues}</p>
-        ) : (
+      {/* Only when there is something to look at: the card at the top already says "No problems found." */}
+      {issues.length > 0 && (
+        <section aria-labelledby="preview-issues" className={`${stepCard} flex min-w-0 flex-col gap-3`}>
+          <SectionHeading id="preview-issues">{TEXT.issuesHeading}</SectionHeading>
           <Collapsible collapse={issues.length > MAX_OPEN_ISSUES} summary={TEXT.showAllIssues(issues.length)}>
             {/* Reasons may quote cell values: shown here, never logged. */}
             <TableScroll labelledBy="preview-issues">
@@ -295,10 +302,8 @@ export function PreviewStep({
               </table>
             </TableScroll>
           </Collapsible>
-        )}
-      </section>
-
-      {canContinue && <div className="flex">{continueButton}</div>}
+        </section>
+      )}
     </div>
   );
 }

@@ -17,13 +17,14 @@ export const AI_ROUTE = "/api/translator/ai";
  * Why a request didn't give a usable reply.
  * - `ai-failure`: the AI couldn't answer (`502`, `504`, or `200` with `ok: false`).
  * - `network`: no response, or one that isn't JSON.
- * - `session-expired` (`401`), `unavailable` (`503`), `too-long` (`413`), `rate-limited` (`429`),
- *   `bad-request` (`400`, `403`, or any other status).
+ * - `session-expired` (`401`), `no-credits` (`402`), `unavailable` (`503`), `too-long` (`413`),
+ *   `rate-limited` (`429`), `bad-request` (`400`, `403`, or any other status).
  */
 export type AiFailureKind =
   | "ai-failure"
   | "network"
   | "session-expired"
+  | "no-credits"
   | "unavailable"
   | "too-long"
   | "rate-limited"
@@ -41,6 +42,7 @@ export const countsAsAiFailure = (kind: AiFailureKind): boolean => kind === "ai-
 /** The kind for a status that isn't 2xx. */
 function kindForStatus(status: number): AiFailureKind {
   if (status === 401) return "session-expired";
+  if (status === 402) return "no-credits";
   if (status === 503) return "unavailable";
   if (status === 413) return "too-long";
   if (status === 429) return "rate-limited";
@@ -61,7 +63,7 @@ export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 /**
  * Posts `body` as JSON to the route and classifies the outcome (README "When the AI fails"):
  * `200` with `ok: true` is `ok`; `200` with `ok: false`, `502` and `504` are `ai-failure`; a
- * rejected `fetch` or a body that isn't JSON is `network`; `401`, `503`, `413`, `429` and
+ * rejected `fetch` or a body that isn't JSON is `network`; `401`, `402`, `503`, `413`, `429` and
  * `400`/`403` have their own kinds; anything after our own abort is `aborted`.
  */
 export async function postAi(fetchFn: FetchFn, body: unknown, signal: AbortSignal): Promise<PostAiResult> {

@@ -2,12 +2,16 @@
  * Only these six fields are sent to the AI for an intro. Do not add fields.
  *
  * Capability: draft a short introduction to one chosen business (TR-48).
- * - `pickIntroFields(row)` runs in the browser: it picks the six intro fields of one ranked row,
- *   field by field, and cleans each value. It is the second privacy boundary, after the file
- *   summary (TR-40).
+ * - `pickIntroFields(row, chosen?)` runs in the browser: it picks the six intro fields of one
+ *   ranked row, field by field, and cleans each value. It is the second privacy boundary, after
+ *   the file summary (TR-40). With a contact the search found (`chosen`, TR-67), the contact name
+ *   and title come from that person instead of the row. The fields are the same six: only where
+ *   the name and title come from changes. The contact's email, or any other route value, is never
+ *   taken; `chosen` has no place for one.
  * - `runIntroDraft()` runs on the server: it sends the fields as a data block, with the goal and
  *   the user's optional note, and checks the draft that comes back.
- * Input: one ranked row (pick); the intro fields, the intent and the optional note (draft).
+ * Input: one ranked row and, optionally, a chosen named contact (pick); the intro fields, the
+ * intent and the optional note (draft).
  * Output: `IntroFields` or why there are none; the draft text, or the code of what failed.
  * Privacy: never reads phone, email, website, record ID, address, ZIP, employees, employee range,
  * NAICS, other executives or source values. Never logs. Nothing is ever sent from the app: the
@@ -83,9 +87,20 @@ export type IntroSource = { record: { normalized: NormalizedRecord } };
 
 export type PickedIntro = { ok: true; intro: IntroFields } | { ok: false; error: string };
 
+/**
+ * A named person the contact search found (TR-67), chosen on the result card: their name and
+ * role, nothing else. Only a named-person route can give one (`introContactOf()` in
+ * `discovery/`); its email never comes along.
+ */
+export type ChosenContact = { name: string; role: string | null };
+
+/** One value cleaned and cut to 120 characters, or null when it is empty or dropped. */
+const cleanIntroValue = (value: string | null): string | null =>
+  value === null ? null : sanitizeSummaryValue(value, MAX_INTRO_VALUE_CHARS);
+
 /** A text value's display `value`, cleaned and cut to 120 characters, or null when unknown or dropped. */
 function introText(field: NormalizedRecord["company"]): string | null {
-  return field.known ? sanitizeSummaryValue(field.value, MAX_INTRO_VALUE_CHARS) : null;
+  return cleanIntroValue(field.known ? field.value : null);
 }
 
 /**
@@ -94,8 +109,12 @@ function introText(field: NormalizedRecord["company"]): string | null {
  * and control characters removed, spaces collapsed, anything that looks like an email, phone or
  * website dropped, cut to 120 characters). Unknown or dropped values are null. With no company
  * name left, there is nothing to introduce, so the result is the `noCompany` error.
+ *
+ * With `chosen`, the contact name and title are the chosen person's, cleaned the same way: a
+ * value that looks like an email, phone or website is dropped to null, and the row's own name is
+ * never used in its place, so a draft is never addressed to the wrong person.
  */
-export function pickIntroFields(row: IntroSource): PickedIntro {
+export function pickIntroFields(row: IntroSource, chosen?: ChosenContact): PickedIntro {
   const record = row.record.normalized;
   const company = introText(record.company);
   if (company === null) return { ok: false, error: INTRO_TEXT.noCompany };
@@ -104,8 +123,8 @@ export function pickIntroFields(row: IntroSource): PickedIntro {
     industry: introText(record.industry),
     city: introText(record.city),
     state: introText(record.state),
-    contactName: introText(record.name),
-    contactTitle: introText(record.title),
+    contactName: chosen ? cleanIntroValue(chosen.name) : introText(record.name),
+    contactTitle: chosen ? cleanIntroValue(chosen.role) : introText(record.title),
   };
   return { ok: true, intro };
 }

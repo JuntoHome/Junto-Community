@@ -14,7 +14,8 @@
  *
  * Which instructions: the chat on the Results step opens with `APP_LABELS.revisionOpening`, so a
  * chat whose first message is that line gets the "change a ranked list" instructions (prompt 2.1);
- * any other chat gets the interview's.
+ * any other chat gets the interview's. `findContacts` says whether Find contacts is on, so the AI
+ * points to it only when the patron has it (prompt 2.3).
  */
 import { APP_LABELS } from "./app-labels";
 import { AI_ATTEMPT_TIMEOUT_MS, withTimeout } from "./guardrails";
@@ -40,10 +41,10 @@ export function instructionsMode(messages: readonly ChatMessage[]): Instructions
 }
 
 export async function runInterviewTurn(
-  input: { summary: FileSummary; messages: ChatMessage[]; currentBrief?: SearchBrief },
+  input: { summary: FileSummary; messages: ChatMessage[]; currentBrief?: SearchBrief; findContacts?: boolean },
   callAi: AiCall, // real client in the route, fake in tests
 ): Promise<InterviewResult> {
-  const instructions = buildInterviewInstructions(input.summary, input.currentBrief, instructionsMode(input.messages));
+  const instructions = buildInterviewInstructions(input.summary, input.currentBrief, instructionsMode(input.messages), input.findContacts);
   const attempt = (messages: ChatMessage[]) =>
     withTimeout(callAi({ instructions, messages, format: FORMAT }), AI_ATTEMPT_TIMEOUT_MS, () => TIMED_OUT);
 

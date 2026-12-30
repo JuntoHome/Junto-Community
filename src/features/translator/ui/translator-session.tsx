@@ -10,7 +10,7 @@ const CLEARED = "Everything was cleared.";
 /**
  * One Translator session (TR-28). `key` remounts the wizard, which throws away every piece of
  * its state at once: the file and its bytes, the parsed rows, the criteria, both briefs, the
- * pins and omits, the results and the export status. Nothing is cleared by hand, so state added
+ * omits, the results and the export status. Nothing is cleared by hand, so state added
  * later is cleared too. `files` is what the user chose, to load straight into the new session.
  * `cleared` is true after Start over, so the new session moves focus to the Upload heading.
  */
@@ -26,14 +26,20 @@ type Session = { key: number; files: readonly File[] | null; cleared: boolean };
  * readers hear "Everything was cleared." The wizard uses it too, through `onAnnounce` (TR-43).
  * `aiEnabled` comes from the server page and is passed to every new wizard, so Start over
  * resets a session that turned the AI off (TR-50) to the server's value. `simulateAiFailure` is
- * the TR-50 test mode, also decided on the server.
+ * the TR-50 test mode, and `discoveryEnabled` whether Find contacts may run (TR-66), both also
+ * decided on the server. `fileGateEnabled` is false when `TRANSLATOR_FILE_GATE=off`: then any
+ * workbook is accepted, not only the allowlisted ones.
  */
 export function TranslatorSession({
   aiEnabled,
+  discoveryEnabled = false,
   simulateAiFailure = false,
+  fileGateEnabled = true,
 }: {
   aiEnabled: boolean;
+  discoveryEnabled?: boolean;
   simulateAiFailure?: boolean;
+  fileGateEnabled?: boolean;
 }) {
   const [session, setSession] = useState<Session>({ key: 0, files: null, cleared: false });
   const [announcement, setAnnouncement] = useState("");
@@ -61,7 +67,9 @@ export function TranslatorSession({
       <TranslatorWizard
         key={session.key}
         aiEnabled={aiEnabled}
+        discoveryEnabled={discoveryEnabled}
         simulateAiFailure={simulateAiFailure}
+        fileGateEnabled={fileGateEnabled}
         initialFiles={session.files}
         focusOnMount={session.cleared}
         onStartOver={startOver}

@@ -21,7 +21,7 @@ export function ForgotPasswordForm({ className }: { className?: string }) {
           If that email belongs to an admin, a link to choose a new password is on its way. Check your inbox, and
           your spam folder if it isn&apos;t there in a few minutes.
         </p>
-        <Link href="/admin/login" className="w-fit text-[15px] font-semibold">
+        <Link href="/admin/login" className="inline-flex min-h-11 items-center w-fit text-[15px] font-semibold">
           Back to log in
         </Link>
       </div>
@@ -55,7 +55,7 @@ export function ForgotPasswordForm({ className }: { className?: string }) {
         {pending ? "Sending..." : "Send reset link"}
       </button>
 
-      <Link href="/admin/login" className="w-fit text-[15px] font-semibold">
+      <Link href="/admin/login" className="inline-flex min-h-11 items-center w-fit text-[15px] font-semibold">
         Back to log in
       </Link>
     </form>

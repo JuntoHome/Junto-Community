@@ -33,6 +33,8 @@ export const INTRO_PANEL_TEXT = {
     contactTitle: "Contact title",
   } satisfies Record<keyof IntroFields, string>,
   notInFile: "Not in file",
+  /** "Addressed to Dana Ruiz (found on the company's website: saguaro.example/contact)", for a contact the search found (TR-67). */
+  addressedTo: (name: string, foundOn: string) => `Addressed to ${name} (${foundOn})`,
   noteLabel: "Your note (optional)",
   notePlaceholder: "For example: I run a small fabrication shop and want to introduce our services.",
   noteSent: "Your note is sent too, if you write one.",

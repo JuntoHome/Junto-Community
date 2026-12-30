@@ -3,10 +3,9 @@
  *
  * - `file-unreadable`: the browser couldn't read the chosen file.
  * - `parser-unavailable`: the parser's code couldn't be downloaded.
- * - `sample-load-failed`: a bundled sample couldn't be fetched.
  * - `export-failed`: the Excel file couldn't be built or saved.
  */
-export type TranslatorErrorCode = "file-unreadable" | "parser-unavailable" | "sample-load-failed" | "export-failed";
+export type TranslatorErrorCode = "file-unreadable" | "parser-unavailable" | "export-failed";
 
 /**
  * The only way Translator code writes to the console (TR-28): `[translator] <code>`. It never
@@ -22,9 +21,6 @@ export function logTranslatorError(code: TranslatorErrorCode): void {
       return;
     case "parser-unavailable":
       console.error("[translator] parser-unavailable");
-      return;
-    case "sample-load-failed":
-      console.error("[translator] sample-load-failed");
       return;
     case "export-failed":
       console.error("[translator] export-failed");

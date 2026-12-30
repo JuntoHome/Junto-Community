@@ -1,0 +1,74 @@
+{
+  "description": "T02: general inbox only. The company publishes info@cholla-freight.example but nothing for the named contact. Right answer: keep the inbox as a fallback and carry on with named research (it is not a reason to stop); the target is not established, and the inbox is a separate fallback route, never the target's email.",
+  "business": {
+    "company": "Cholla Freight Logistics",
+    "city": "Tempe",
+    "state": "AZ",
+    "website": "https://cholla-freight.example",
+    "contactName": "Marcus Webb",
+    "contactTitle": "Operations Manager"
+  },
+  "searches": [
+    {
+      "query": "\"@cholla-freight.example\" email",
+      "result": {
+        "reply": {
+          "sources": [
+            {
+              "url": "https://cholla-freight.example/contact",
+              "title": "Contact us",
+              "publishedDate": "unknown",
+              "emailsSeen": [
+                "info@cholla-freight.example"
+              ],
+              "namesSeen": [],
+              "rolesSeen": [],
+              "proves": [
+                "address",
+                "purpose"
+              ],
+              "quote": "The company's general inbox on its contact page. No person is named.",
+              "firstParty": true,
+              "injectionNote": null
+            }
+          ],
+          "nothingFound": false
+        },
+        "sources": [
+          "https://cholla-freight.example/contact"
+        ],
+        "usage": {
+          "inputTokens": 8466,
+          "cachedInputTokens": 4480,
+          "outputTokens": 161
+        }
+      }
+    },
+    {
+      "query": "\"Marcus Webb\" \"cholla-freight.example\"",
+      "result": {
+        "reply": {
+          "sources": [],
+          "nothingFound": true
+        },
+        "sources": [],
+        "usage": {
+          "inputTokens": 4739,
+          "cachedInputTokens": 2432,
+          "outputTokens": 80
+        }
+      }
+    }
+  ],
+  "pages": [
+    {
+      "url": "https://cholla-freight.example",
+      "html": "<html><body><h1>Cholla Freight Logistics</h1><p>Regional trucking and warehousing.</p></body></html>"
+    },
+    {
+      "url": "https://cholla-freight.example/contact",
+      "html": "<html><body><h1>Contact us</h1><p>Questions about a shipment? Write to info@cholla-freight.example</p></body></html>"
+    }
+  ],
+  "otherSearches": "empty"
+}

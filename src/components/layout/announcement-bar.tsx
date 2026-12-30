@@ -32,7 +32,8 @@ export async function AnnouncementBar() {
           </p>
           <Link
             href={event.path}
-            className="shrink-0 text-gold-light underline underline-offset-2 hover:text-white"
+            // 44px tall to tap; the negative margin keeps the bar its usual height.
+            className="-my-2 inline-flex min-h-11 shrink-0 items-center text-gold-light underline underline-offset-2 hover:text-white"
           >
             <span className="hidden sm:inline">{site.announcementLinkLabel}</span>
             <span className="sm:hidden">Details</span>

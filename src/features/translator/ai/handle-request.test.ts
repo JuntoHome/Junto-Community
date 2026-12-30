@@ -41,6 +41,7 @@ function fakeDeps(overrides: Partial<AiRouteDeps> = {}) {
   const deps: AiRouteDeps = {
     getAdmin: async () => ({ userId: "admin-1" }),
     aiEnabled: () => true,
+    discoveryEnabled: () => true,
     callAi,
     rateLimit: () => false,
     ...overrides,
@@ -105,6 +106,12 @@ describe("handleAiRequest: who may call it", () => {
       "Please log in as a JCA admin to use the AI assistant.",
     );
     expect(deps.callAi).not.toHaveBeenCalled();
+  });
+
+  it.each([[true], [false]])("tells the AI about Find contacts only when discovery is on (%s)", async (on) => {
+    const callAi = vi.fn<AiCall>(answerInFormat);
+    await handleAiRequest(post(INTERVIEW), fakeDeps({ callAi, discoveryEnabled: () => on }));
+    expect(callAi.mock.calls[0][0].instructions.includes('"Find contacts"')).toBe(on);
   });
 
   it("returns 403 for a request from another site", async () => {
@@ -310,6 +317,17 @@ describe("handleAiRequest: calling the AI", () => {
       "The AI couldn't answer right now. Try again, or use the form.",
     );
     expect(logged()).toEqual([[log]]);
+  });
+
+  it.each([["interview", INTERVIEW], ["intro", INTRO]] as const)("returns 402 and says so when the account has no credits (%s)", async (_, body) => {
+    const deps = fakeDeps({ callAi: vi.fn(async () => ({ ok: false as const, code: "no_credits" as const })) });
+    await expectFailure(
+      await handleAiRequest(post(body), deps),
+      402,
+      "The AI is unavailable because the OpenAI account has no credits. Ask your administrator to add some, or use the form.",
+    );
+    expect(logged()).toEqual([["translator_ai_no_credits"]]);
+    expect(deps.callAi).toHaveBeenCalledTimes(1);
   });
 
   it("returns 502 and logs only the code when the AI call throws", async () => {

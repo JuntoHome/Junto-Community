@@ -83,7 +83,7 @@ export function SubscribeForm({
                 aria-describedby={error ? errorId : undefined}
                 className={cn(
                   "h-14 rounded-md border bg-navy-deep/70 px-4 text-base text-white transition-colors",
-                  "focus:border-gold-light focus:outline-none",
+                  "focus:border-gold-light focus:ring-3 focus:ring-gold-light/40 focus:outline-none",
                   error ? "border-red-300" : "border-white/25 hover:border-white/40",
                 )}
               />

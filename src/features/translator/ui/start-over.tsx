@@ -49,7 +49,7 @@ export function StartOver({ confirm, onStartOver }: { confirm: boolean; onStartO
         ref={buttonRef}
         type="button"
         onClick={open}
-        className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[15px] font-semibold text-slate transition-colors hover:bg-white hover:text-navy max-sm:text-sm"
+        className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-[15px] font-semibold text-slate transition-colors hover:bg-white hover:text-ink hover:shadow-xs max-sm:text-sm"
       >
         <Icon name="refresh" size={15} />
         {TEXT.button}

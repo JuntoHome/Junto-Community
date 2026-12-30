@@ -4,13 +4,16 @@ import { refreshSession } from "@/lib/supabase/session";
 /** Flyer URLs that must keep working in any casing, mapped to their canonical path. */
 const CANONICAL_PATHS = ["/BI101"];
 
-/** The Translator's AI route (admins only), so a logged-in admin's expired token is renewed before it runs. */
-const TRANSLATOR_AI_PATH = "/api/translator/ai";
+/**
+ * The Translator's API routes (admins only): the AI route (Phase 2) and contact discovery (TR-65),
+ * so a logged-in admin's expired token is renewed before they run.
+ */
+const TRANSLATOR_API_PATHS = ["/api/translator/ai", "/api/translator/discover"];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   // Admin-only paths: keep the login session fresh, and skip the redirects below.
-  if (pathname.startsWith("/admin") || pathname.startsWith("/preview/") || pathname === TRANSLATOR_AI_PATH) {
+  if (pathname.startsWith("/admin") || pathname.startsWith("/preview/") || TRANSLATOR_API_PATHS.includes(pathname)) {
     return refreshSession(request);
   }
 
@@ -34,7 +37,8 @@ export const config = {
     // The admin area and its previews, to keep the login session fresh. Public pages never touch auth.
     "/admin/:path*",
     "/preview/:path*",
-    // The Translator's AI route checks the admin itself (getAdmin), so it needs the same fresh session.
+    // The Translator's API routes check the admin themselves (getAdmin), so they need the same fresh session.
     "/api/translator/ai",
+    "/api/translator/discover",
   ],
 };

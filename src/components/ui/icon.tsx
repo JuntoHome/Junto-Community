@@ -63,8 +63,18 @@ const paths = {
   arrowRight: <path d="M5 12h14M12.5 5.5L19 12l-6.5 6.5" />,
   filter: <path d="M3 5h18l-7 8.5V20l-4-2v-4.5z" />,
   download: <path d="M12 4v11M7 10.5l5 5 5-5M4 20h16" />,
+  columns: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16M15 4v16" />
+    </>
+  ),
+  external: <path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />,
+  trash: <path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10.5 11v5.5M13.5 11v5.5" />,
   upload: <path d="M12 16V5M7 9.5L12 4.5l5 5M4 20h16" />,
   chevronDown: <path d="M6 9.5l6 6 6-6" />,
+  chevronLeft: <path d="M14.5 6l-6 6 6 6" />,
+  chevronRight: <path d="M9.5 6l6 6-6 6" />,
   sparkles: (
     <>
       <path d="M11 4l1.9 5.1L18 11l-5.1 1.9L11 18l-1.9-5.1L4 11l5.1-1.9z" />
@@ -72,6 +82,8 @@ const paths = {
     </>
   ),
   check: <path d="M5 12.5l4.5 4.5L19 7" />,
+  sort: <path d="M7 4v16M3.5 7.5L7 4l3.5 3.5M17 20V4M13.5 16.5L17 20l3.5-3.5" />,
+  gauge: <path d="M4 18a8 8 0 1 1 16 0M12 18l4-5" />,
   globe: (
     <>
       <circle cx="12" cy="12" r="9" />
@@ -101,6 +113,30 @@ const paths = {
     <>
       <circle cx="12" cy="12" r="9" />
       <path d="M12 11v5.5M12 7.6v.1" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M16 16l4.5 4.5" />
+    </>
+  ),
+  mail: (
+    <>
+      <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
+      <path d="M4 7l8 6 8-6" />
+    </>
+  ),
+  copy: (
+    <>
+      <rect x="8.5" y="8.5" width="11" height="11" rx="2" />
+      <path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+    </>
+  ),
+  alert: (
+    <>
+      <path d="M12 4l9 16H3z" />
+      <path d="M12 10v4.5M12 17.4v.1" />
     </>
   ),
 } as const;

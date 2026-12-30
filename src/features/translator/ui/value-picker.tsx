@@ -167,7 +167,7 @@ export function ValuePicker({
                 <label htmlFor={ids.search} className="sr-only">
                   {TEXT.filter}
                 </label>
-                <div className="flex items-center gap-2 rounded-xl border border-field px-3 focus-within:border-navy">
+                <div className="flex items-center gap-2 rounded-xl border border-field px-3 focus-within:border-navy focus-within:ring-2 focus-within:ring-gold/50">
                   <Icon name="filter" size={16} className="shrink-0 text-subtle" />
                   <input
                     id={ids.search}
@@ -229,7 +229,7 @@ export function ValuePicker({
                       type="button"
                       onClick={() => onChange([])}
                       disabled={picked.size === 0}
-                      className="min-h-10 cursor-pointer rounded-full px-3 text-[15px] font-semibold text-navy hover:bg-ivory disabled:cursor-not-allowed disabled:text-subtle disabled:hover:bg-transparent"
+                      className="min-h-10 cursor-pointer rounded-full px-3 text-[15px] font-semibold text-ink hover:bg-ivory disabled:cursor-not-allowed disabled:text-subtle disabled:hover:bg-transparent"
                     >
                       {TEXT.clear}
                       <span className="sr-only"> {legend}</span>
@@ -258,7 +258,7 @@ export function ValuePicker({
                     type="button"
                     onClick={() => toggle(option.key, false)}
                     aria-label={TEXT.remove(option.label)}
-                    className="group inline-flex min-h-8 max-w-full cursor-pointer items-center gap-1 rounded-full bg-mist py-1 pr-1 pl-3 text-sm font-medium text-navy transition-colors hover:bg-fog"
+                    className="group inline-flex min-h-8 max-w-full cursor-pointer items-center gap-1 rounded-full bg-mist py-1 pr-1 pl-3 text-sm font-medium text-ink transition-colors hover:bg-fog"
                   >
                     <span className="min-w-0 wrap-anywhere">{option.label}</span>
                     <span

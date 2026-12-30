@@ -24,12 +24,15 @@ type CopyState = { kind: "idle" | "copied" | "manual"; count: number };
  *
  * It shows, always, the agreed "what will be sent" line and under it the six values exactly as
  * they would be sent (`Not in file` for a null), then the optional note, Write draft, and the
- * editable draft with Copy. There is no send button and no `mailto:`: the user copies the draft
+ * editable draft with Copy. Opened from "Use for intro draft" on a result card (TR-67), the contact
+ * name and title are the found person's, and a line above the list says who the draft is
+ * addressed to and where they were found (`addressedTo`). There is no send button and no `mailto:`: the user copies the draft
  * and sends it themselves.
  */
 export function IntroPanel({
   recordId,
   intro,
+  addressedTo = null,
   intent,
   session,
   aiNotice,
@@ -43,6 +46,8 @@ export function IntroPanel({
   recordId: string;
   /** From `pickIntroFields()`: exactly what the request will carry. */
   intro: IntroFields;
+  /** "Addressed to Dana Ruiz (found on ...)" when the intro uses a contact the search found (TR-67). */
+  addressedTo?: string | null;
   /** The confirmed brief's intent, sent with the request (not put in the note). */
   intent: BriefIntent;
   session: IntroDrafts;
@@ -95,11 +100,11 @@ export function IntroPanel({
       aria-labelledby={ids.title}
       aria-modal="true"
       onClose={onClose}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl border border-sand bg-white p-0 text-ink shadow-xl backdrop:bg-navy-deep/60"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl border border-sand bg-white p-0 text-ink shadow-xl backdrop:bg-ink/50"
     >
       <div className="flex flex-col gap-5 p-5 sm:p-6">
         <div className="flex items-start justify-between gap-4">
-          <h2 id={ids.title} className="text-2xl font-semibold tracking-tight wrap-break-word text-navy">
+          <h2 id={ids.title} className="text-2xl font-semibold tracking-tight wrap-break-word text-ink">
             {TEXT.title(intro.company)}
           </h2>
           <button
@@ -111,13 +116,16 @@ export function IntroPanel({
           </button>
         </div>
 
+        {addressedTo && <p className="text-base font-semibold wrap-break-word text-ink">{addressedTo}</p>}
+
         <section className="flex flex-col gap-3 rounded-lg border border-sand bg-ivory p-4">
-          <p className="font-semibold text-navy">{TEXT.whatIsSent}</p>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-base">
+          <p className="font-semibold text-ink">{TEXT.whatIsSent}</p>
+          {/* One column on phones, so a value has the full width and doesn't break mid-word. */}
+          <dl className="grid gap-x-6 gap-y-0.5 text-base sm:grid-cols-[auto_1fr] sm:gap-y-1.5">
             {FIELD_ORDER.map((field) => (
               <div key={field} className="contents">
                 <dt className="font-semibold text-slate">{TEXT.labels[field]}</dt>
-                <dd className="min-w-0 wrap-break-word">
+                <dd className="min-w-0 wrap-break-word max-sm:mb-2">
                   {intro[field] ?? <span className="text-subtle italic">{TEXT.notInFile}</span>}
                 </dd>
               </div>
@@ -126,7 +134,7 @@ export function IntroPanel({
         </section>
 
         <div className="flex flex-col gap-2">
-          <label htmlFor={ids.note} className="font-semibold text-navy">
+          <label htmlFor={ids.note} className="font-semibold text-ink">
             {TEXT.noteLabel}
           </label>
           <textarea
@@ -157,7 +165,7 @@ export function IntroPanel({
           </button>
         </div>
         {/* Always rendered, so the count and the limit message are announced when they appear. */}
-        <p role="status" className={aiNotice ? "text-base font-semibold text-navy" : "sr-only"}>
+        <p role="status" className={aiNotice ? "text-base font-semibold text-ink" : "sr-only"}>
           {aiNotice}
         </p>
 
@@ -172,7 +180,7 @@ export function IntroPanel({
 
         {draft && (
           <div className="flex flex-col gap-2">
-            <label htmlFor={ids.draft} className="font-semibold text-navy">
+            <label htmlFor={ids.draft} className="font-semibold text-ink">
               {TEXT.draftLabel}
             </label>
             <p id={ids.fill} className="text-base text-ink">

@@ -175,8 +175,11 @@ describe("INTRO_PANEL_TEXT", () => {
     expect(INTRO_PANEL_TEXT.noteSent).toBe("Your note is sent too, if you write one.");
     expect(INTRO_PANEL_TEXT.title("Synthetic Company 0001")).toBe("Draft an intro for Synthetic Company 0001");
     expect(INTRO_PANEL_TEXT.toFillIn(3)).toBe("3 to fill in");
+    expect(INTRO_PANEL_TEXT.addressedTo("Dana Ruiz", "found on the company's website: saguaro-metal.example/contact")).toBe(
+      "Addressed to Dana Ruiz (found on the company's website: saguaro-metal.example/contact)",
+    );
     const texts = Object.values(INTRO_PANEL_TEXT).flatMap((text) =>
-      typeof text === "function" ? [text(3 as never)] : typeof text === "string" ? [text] : Object.values(text),
+      typeof text === "function" ? [(text as (...args: never[]) => string)(3 as never, 3 as never)] : typeof text === "string" ? [text] : Object.values(text),
     );
     for (const text of texts) expect(text).not.toMatch(/[\u2013\u2014]/);
   });

@@ -112,7 +112,7 @@ export function ChipGroups({
             tabIndex={-1}
             className={cn(
               "focus:outline-none",
-              panel ? "text-[13px] font-bold tracking-[0.08em] text-muted uppercase" : "text-base font-semibold text-navy",
+              panel ? "text-[13px] font-bold tracking-[0.08em] text-muted uppercase" : "text-base font-semibold text-ink",
             )}
           >
             {CHIP_GROUP_NAMES[group]}

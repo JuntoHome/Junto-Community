@@ -8,7 +8,7 @@ export function AdminHeader() {
     <header className="border-b border-sand bg-white">
       <Container className="flex min-h-16 items-center justify-between gap-4">
         <AdminBrand />
-        <Link href="/" className="text-[15px] font-semibold">
+        <Link href="/" className="inline-flex min-h-11 items-center text-[15px] font-semibold">
           View site
         </Link>
       </Container>

@@ -482,9 +482,10 @@ export function ProfileForm({
         </Section>
 
         <Section title="Profile text">
-          <details className="rounded-lg bg-parchment px-4 py-3 text-[15px] text-parchment-text">
-            <summary className="cursor-pointer font-semibold">Formatting tips</summary>
-            <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5">
+          <details className="rounded-lg bg-parchment text-[15px] text-parchment-text">
+            {/* The padding is on the summary, so the whole bar opens it. */}
+            <summary className="cursor-pointer px-4 py-3 font-semibold">Formatting tips</summary>
+            <ul className="flex list-disc flex-col gap-1.5 pr-4 pb-3 pl-9">
               <li>Leave a blank line between paragraphs.</li>
               <li>
                 Start a line with <code className={code}>- </code> to make a bullet point.
@@ -600,7 +601,7 @@ export function ProfileForm({
               {pending && intent === button.intent ? button.pendingLabel : button.label}
             </button>
           ))}
-          <Link href={cancelHref} className="font-semibold">
+          <Link href={cancelHref} className="inline-flex min-h-11 items-center font-semibold">
             Cancel
           </Link>
         </div>

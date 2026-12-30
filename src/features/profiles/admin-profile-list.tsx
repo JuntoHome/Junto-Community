@@ -64,20 +64,26 @@ function Updated({ profile, adminEmail }: { profile: ProfileSummary; adminEmail:
   );
 }
 
+/**
+ * About 44px tall, so each one is easy to tap. Padding, not flex: a flex link would drop the
+ * spaces between its text and the screen reader spans ("Viewon site").
+ */
+const actionLink = "inline-block py-2.5";
+
 /** Edit, then Preview for a draft or View on site once published. The name links to the edit page too; this makes it obvious. */
 function Actions({ profile, className }: { profile: ProfileSummary; className?: string }) {
   return (
     <div className={cn("flex gap-5 text-[15px] font-semibold whitespace-nowrap", className)}>
-      <Link href={editPath(profile)}>
+      <Link href={editPath(profile)} className={actionLink}>
         Edit<span className="sr-only"> {profile.name}</span>
       </Link>
       {profile.status === "published" ? (
-        <a href={`${PROFILES_PATH}/${profile.slug}`} target="_blank" rel="noopener noreferrer">
+        <a href={`${PROFILES_PATH}/${profile.slug}`} target="_blank" rel="noopener noreferrer" className={actionLink}>
           View<span className="sr-only"> {profile.name}</span> on site <span aria-hidden="true">↗</span>
           <span className="sr-only"> (opens in a new tab)</span>
         </a>
       ) : (
-        <a href={`${PREVIEW_PATH}/${profile.id}`} target={`preview-${profile.id}`}>
+        <a href={`${PREVIEW_PATH}/${profile.id}`} target={`preview-${profile.id}`} className={actionLink}>
           Preview<span className="sr-only"> {profile.name}</span> <span aria-hidden="true">↗</span>
           <span className="sr-only"> (opens in a new tab)</span>
         </a>
