@@ -343,7 +343,7 @@ const filesImporting = (paths: readonly string[], test: (module: string) => bool
   paths.filter((path) => importedModules(readSource(path)).some(test)).map(repoPath);
 
 /** The fixed codes the discover route may log (`handle-discover-request.ts`). */
-const DISCOVER_LOG_CODES = ["bad_request", "rate_limited", "timeout", "cost_cap", "upstream", "server_error"].map(
+const DISCOVER_LOG_CODES = ["bad_request", "rate_limited", "timeout", "cost_cap", "no_credits", "upstream", "server_error"].map(
   (code) => `translator_ai_discover_${code}`,
 );
 

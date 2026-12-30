@@ -13,7 +13,7 @@
 import { sanitizeSummaryValue } from "../ai/guardrails";
 import type { NormalizedRecord } from "../normalize/types";
 import { DISCOVERY_LIMITS } from "./limits";
-import { splitContact } from "./names";
+import { firstPerson, splitContact } from "./names";
 import { normalizeWebsite, type DiscoveryInput } from "./schema";
 
 // The reasons a business can't be researched. Plain language, no em-dashes.
@@ -32,7 +32,23 @@ export type PickedDiscoveryFields = { ok: true; fields: DiscoveryInput } | { ok:
  * dropped, cut to 120 characters), or null when unknown or dropped.
  */
 function fieldText(field: NormalizedRecord["company"]): string | null {
-  return field.known ? sanitizeSummaryValue(field.value, DISCOVERY_LIMITS.sizes.fieldChars) : null;
+  return field.known ? cleaned(field.value) : null;
+}
+
+const cleaned = (text: string) => sanitizeSummaryValue(text, DISCOVERY_LIMITS.sizes.fieldChars);
+
+/**
+ * The contact's name and title. Some files hold "Dana Ruiz, Owner" and even notes in the name
+ * column, so the cell is split first and each part is cleaned on its own: a date or a phone number
+ * in the notes drops the notes, never the name. A part that itself looks like contact data is
+ * still dropped.
+ */
+function contactOf(record: NormalizedRecord): { name: string | null; title: string | null } {
+  const { name, title } = splitContact(record.name.known ? record.name.value : null, fieldText(record.title));
+  return {
+    name: name === null ? null : cleaned(firstPerson(name)),
+    title: title === null ? null : cleaned(title),
+  };
 }
 
 /** The website as `https://host` (`normalizeWebsite()`), or null when unknown or not safe to research. */
@@ -49,8 +65,7 @@ export function pickDiscoveryFields(row: DiscoverySource): PickedDiscoveryFields
   const record = row.record.normalized;
   const company = fieldText(record.company);
   if (company === null) return { ok: false, reason: FIELDS_TEXT.noCompany };
-  // Some files hold "Dana Ruiz, Owner" in the name column: as one phrase it would match no page.
-  const contact = splitContact(fieldText(record.name), fieldText(record.title));
+  const contact = contactOf(record);
   const fields: DiscoveryInput = {
     company,
     city: fieldText(record.city),

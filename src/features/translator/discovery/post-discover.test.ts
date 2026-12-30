@@ -131,6 +131,11 @@ describe("postDiscover: reading the stream", () => {
     for (const text of bad) expect((await run(streaming([text]))).outcome).toEqual({ kind: "bad-reply", error: null });
   });
 
+  it("a no_credits error line is no-credits, with the route's message", async () => {
+    const { outcome } = await run(streaming([line({ type: "error", code: "no_credits", message: "No credits." })]));
+    expect(outcome).toEqual({ kind: "no-credits", error: "No credits." });
+  });
+
   it("a stream that ends without a result is network (the connection was cut)", async () => {
     const { outcome, seen } = await run(streaming([line(progress(1, "website"))]));
     expect(seen).toHaveLength(1);

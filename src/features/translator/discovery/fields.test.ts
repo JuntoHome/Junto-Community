@@ -137,6 +137,13 @@ describe("pickDiscoveryFields: other rows", () => {
     expect(picked(rsWith({ name: known("Demo Person 602 555 0101") })).contactName).toBeNull();
   });
 
+  it("a date or a phone number in the notes drops the notes, never the name", () => {
+    const cell = "Dana Ruiz and Omar Webb, owners (Ruiz: operations; Webb: VP, sales). Both since the news of 2026-02-01";
+    expect(picked(rsWith({ name: known(cell), title: blank }))).toMatchObject({ contactName: "Dana Ruiz", contactTitle: "owners" });
+    const phone = picked(rsWith({ name: known("Dana Ruiz, Owner, 602 555 0101"), title: blank }));
+    expect(phone).toMatchObject({ contactName: "Dana Ruiz", contactTitle: null });
+  });
+
   it("unknown values become null", () => {
     const fields = picked(rsWith({ city: blank, state: blank, name: blank, title: blank, website: blank }));
     expect(fields).toStrictEqual({ company: "Synthetic Fixture Co 001", city: null, state: null, website: null, contactName: null, contactTitle: null });

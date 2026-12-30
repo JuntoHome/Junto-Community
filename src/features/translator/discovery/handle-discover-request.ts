@@ -15,6 +15,9 @@
  * When the browser goes away (Stop, leaving the page: the stream is cancelled or the request
  * aborted), research stops at once, as at the time limit, so a stopped business stops costing, and
  * nothing more is sent or logged.
+ * When the OpenAI account has no credits and no search of this business was answered, research stops
+ * at once with a `no_credits` error line, which stops the run. When some were answered (the credits
+ * ran out part way), the business keeps what they found, and the next one stops the run.
  * Privacy: one business per request; keeps nothing between requests; never logs the body, the
  * business, a query, a page or a result. The only log is `translator_ai_discover_<code>`.
  */
@@ -38,6 +41,8 @@ export const DISCOVER_ROUTE_TEXT = Object.freeze({
   badRequest: "The request couldn't be read. Refresh the page and try again.",
   bodyTooLarge: "This request is too large. Refresh the page and try again.",
   rateLimited: "You've started a lot of contact searches. Wait a few minutes and try again.",
+  /** The OpenAI account is out of credits: every business would fail, until some are added. */
+  noCredits: "Finding contacts is unavailable because the OpenAI account has no credits. Ask your administrator to add some, then try again.",
   /** Something on our side failed: a dependency threw, or the result didn't pass its check. */
   serverError: "Something went wrong on our side. Try again in a moment.",
 });
@@ -62,7 +67,7 @@ export type DiscoverRouteDeps = {
 };
 
 /** Codes that may be logged. Nothing else is ever written to the console. */
-type LogCode = "bad_request" | "rate_limited" | "timeout" | "cost_cap" | "upstream" | "server_error";
+type LogCode = "bad_request" | "rate_limited" | "timeout" | "cost_cap" | "no_credits" | "upstream" | "server_error";
 
 /**
  * Writes `translator_ai_discover_<code>`. One string literal per code, never built from a value,
@@ -82,6 +87,9 @@ function logCode(code: LogCode): void {
     case "cost_cap":
       console.error("translator_ai_discover_cost_cap");
       return;
+    case "no_credits":
+      console.error("translator_ai_discover_no_credits");
+      return;
     case "upstream":
       console.error("translator_ai_discover_upstream");
       return;
@@ -99,6 +107,8 @@ const REFUSAL: Readonly<Record<DiscoverErrorCode, [number, string]>> = Object.fr
   bad_request: [400, DISCOVER_ROUTE_TEXT.badRequest],
   too_large: [413, DISCOVER_ROUTE_TEXT.bodyTooLarge],
   rate_limited: [429, DISCOVER_ROUTE_TEXT.rateLimited],
+  // Only ever sent as an error line in the stream.
+  no_credits: [402, DISCOVER_ROUTE_TEXT.noCredits],
   server_error: [500, DISCOVER_ROUTE_TEXT.serverError],
 });
 
@@ -204,7 +214,8 @@ function streamResearch(business: DiscoveryInput, deps: DiscoverRouteDeps, reque
 
 /**
  * Named research, the Next Best Option when needed, then the checked result line. Logs a limit's
- * code. Null when the browser went away (`signal`): nobody is left to read a result.
+ * code. The `no_credits` error line instead when the account has none left and no search was
+ * answered. Null when the browser went away (`signal`): nobody is left to read a result.
  */
 async function research(
   business: DiscoveryInput,
@@ -212,14 +223,27 @@ async function research(
   send: (line: DiscoverLine) => void,
   signal: AbortSignal,
 ): Promise<DiscoverLine | null> {
+  const noCredits = new AbortController();
+  let answered = false;
+  const webSearch: WebSearchCall = async (request) => {
+    const result = await deps.webSearch(request);
+    if (result.ok) answered = true;
+    else if (result.code === "no_credits" && !answered) noCredits.abort();
+    return result;
+  };
+  const outOfCredits = (): DiscoverLine => {
+    logCode("no_credits");
+    return errorLine("no_credits");
+  };
+
   const researchDeps: ResearchDeps = {
-    webSearch: deps.webSearch,
+    webSearch,
     fetchPage: deps.fetchPage,
     now: deps.now,
     model: deps.model,
     wait: deps.wait,
     freeMailDomains: deps.freeMailDomains,
-    signal,
+    signal: AbortSignal.any([signal, noCredits.signal]),
   };
   const started = Date.parse(deps.now());
   const named = await researchBusiness(business, {
@@ -228,11 +252,13 @@ async function research(
   });
 
   if (signal.aborted) return null;
+  if (noCredits.signal.aborted) return outOfCredits();
 
   // One time limit for the whole business: the Next Best Option gets what named research left.
   const left = DISCOVERY_LIMITS.time.businessTimeoutMs - Math.max(0, Date.parse(deps.now()) - started);
   const nextBest: NextBestOption | null = left > 0 ? await findNextBestOption(business, named, { ...researchDeps, limits: { timeMs: left } }) : null;
   if (signal.aborted) return null;
+  if (noCredits.signal.aborted) return outOfCredits();
 
   const envelope = buildResultEnvelope(named, nextBest, { input: business, now: deps.now() });
   const line = discoverLineSchema.parse({ type: "result", result: envelope });

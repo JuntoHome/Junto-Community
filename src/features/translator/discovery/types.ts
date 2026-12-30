@@ -63,7 +63,7 @@ export type WebSearchUsage = {
   outputTokens: number;
 };
 
-/** Why a web search call failed: Phase 2's codes (`timeout`, `upstream`, `empty`). */
+/** Why a web search call failed: Phase 2's codes (`timeout`, `no_credits`, `upstream`, `empty`). */
 export type WebSearchErrorCode = AiErrorCode;
 
 export type WebSearchResult =

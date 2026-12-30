@@ -37,6 +37,7 @@ describe("postAi", () => {
     ["504", 504, { ok: false, error: "The AI took too long to answer." }, "ai-failure", "The AI took too long to answer."],
     ["500", 500, { ok: false }, "ai-failure", null],
     ["401", 401, { ok: false, error: "Please log in as a JCA admin to use the AI assistant." }, "session-expired", "Please log in as a JCA admin to use the AI assistant."],
+    ["402", 402, { ok: false, error: "The AI is unavailable because the OpenAI account has no credits." }, "no-credits", "The AI is unavailable because the OpenAI account has no credits."],
     ["503", 503, { ok: false, error: "The AI assistant is not available right now. Use the form instead." }, "unavailable", "The AI assistant is not available right now. Use the form instead."],
     ["413", 413, { ok: false, error: "This conversation is too long. Start a new chat to keep going." }, "too-long", "This conversation is too long. Start a new chat to keep going."],
     ["429", 429, { ok: false, error: "You've sent a lot of requests. Wait a few minutes and try again." }, "rate-limited", "You've sent a lot of requests. Wait a few minutes and try again."],
@@ -74,7 +75,7 @@ describe("postAi", () => {
   it("counts only ai-failure and network as the AI failing", () => {
     expect(countsAsAiFailure("ai-failure")).toBe(true);
     expect(countsAsAiFailure("network")).toBe(true);
-    for (const kind of ["session-expired", "unavailable", "too-long", "rate-limited", "bad-request"] as const) {
+    for (const kind of ["session-expired", "no-credits", "unavailable", "too-long", "rate-limited", "bad-request"] as const) {
       expect(countsAsAiFailure(kind)).toBe(false);
     }
   });

@@ -30,6 +30,14 @@ describe("visible emails", () => {
     expect(textOf(scrambled)).toBe("Email Info@example.com or us");
   });
 
+  it("keeps a link or button apart from the words right beside it", () => {
+    const html = `<a href="mailto:hr@acme.example">hr@acme.example</a><a href="/values">Our values</a>`;
+    expect(textOf(html)).toBe("hr@acme.example Our values");
+    expect(emailsOf(html)).toEqual([["hr@acme.example", "text"], ["hr@acme.example", "mailto"]]);
+    expect(textOf(`<button>Email</button><a>jane@acme.example</a>, or (<a>call</a>)`)).toBe("Email jane@acme.example, or (call)");
+    expect(extractContactChannels(`<a href="tel:6025550142">602-555-0142</a><a>24 hours</a>`, PAGE).phones.map((phone) => phone.value)).toEqual(["602-555-0142"]);
+  });
+
   it("changes no real address, and no other word", () => {
     for (const text of ["jane@acme.example", "info@example.com", "bets@lucky.bet", "Vasb rknzcyr.pbz"]) expect(unscrambled(text)).toBe(text);
   });

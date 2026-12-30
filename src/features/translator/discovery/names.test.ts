@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { companyNames, domainFitsCompany, domainStartsLikeCompany, personNames, searchName, splitContact, titleParts } from "./names";
+import { companyNames, domainFitsCompany, domainStartsLikeCompany, firstPerson, personNames, searchName, splitContact, titleParts } from "./names";
 
 /** Names as rows really hold them (2026-12-25). Every name is invented. */
 
@@ -60,5 +60,19 @@ describe("a company's names", () => {
     expect(domainStartsLikeCompany("acmemfg.example", "Acme Manufacturing")).toBe(true);
     expect(domainFitsCompany("acmemfg.example", "Acme Manufacturing")).toBe(false);
     expect(domainStartsLikeCompany("mixers.example", "Acme Manufacturing")).toBe(false);
+  });
+});
+
+describe("names with notes after them (2026-12-30)", () => {
+  it("a title ends where its sentence does", () => {
+    expect(splitContact("Dana Ruiz, Owner (since May). Omar Webb, President, runs the plant", null)).toEqual({ name: "Dana Ruiz", title: "Owner" });
+    expect(splitContact("Dana Ruiz, Owner; also on the board", null)).toEqual({ name: "Dana Ruiz", title: "Owner" });
+    expect(splitContact("Dana Ruiz, Sr. Manager", null)).toEqual({ name: "Dana Ruiz", title: "Sr. Manager" });
+  });
+
+  it("the first of two whole names", () => {
+    expect(firstPerson("Dana Ruiz and Omar Webb")).toBe("Dana Ruiz");
+    expect(firstPerson("Dana Ruiz / Omar Webb")).toBe("Dana Ruiz");
+    for (const name of ["Dana Ruiz", "Dana and Omar Ruiz", "Dana Anderson"]) expect(firstPerson(name)).toBe(name);
   });
 });

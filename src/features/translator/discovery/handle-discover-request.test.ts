@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
-import { createDiscoverHarness, DISCOVER_HARNESS_ORIGIN, DISCOVER_PATH, parseLines } from "../__fixtures__/discover-harness";
+import { createDiscoverHarness, DISCOVER_HARNESS_ORIGIN, DISCOVER_PATH, parseLines, rowFor, runDiscovery } from "../__fixtures__/discover-harness";
 import { FAKE_WEB_NOW, loadWebWorld, type WebWorld } from "../__fixtures__/fake-web";
+import { discoveryReducer, initialDiscoveryState, statusView, type DiscoveryAction } from "./discovery-session";
 import { DISCOVER_REQUESTS_PER_WINDOW, DISCOVER_ROUTE_TEXT, handleDiscoverRequest } from "./handle-discover-request";
 import { DISCOVERY_LIMITS } from "./limits";
 import { findNextBestOption } from "./next-best-option";
@@ -311,6 +312,39 @@ describe("logging", () => {
     const reply = await send(harness, jsonInit(requestFor(T02)));
     expect(reply.lines.at(-1)).toMatchObject({ type: "result" });
     expect(errorLogs()).toEqual(["translator_ai_discover_upstream"]);
+  });
+
+  it("no credits: one search, no retry, a no_credits error line and its log", async () => {
+    const noCredits = vi.fn<WebSearchCall>(async () => ({ ok: false, code: "no_credits" }));
+    const reply = await send(createDiscoverHarness(T02, { webSearch: noCredits }), jsonInit(requestFor(T02)));
+    expect(reply.status).toBe(200);
+    expect(reply.lines.at(-1)).toEqual({ type: "error", code: "no_credits", message: DISCOVER_ROUTE_TEXT.noCredits });
+    expect(reply.lines.some((line) => line.type === "result")).toBe(false);
+    expect(noCredits).toHaveBeenCalledTimes(1);
+    expect(errorLogs()).toEqual(["translator_ai_discover_no_credits"]);
+  });
+
+  it("credits that run out part way: what the answered searches found is kept", async () => {
+    const harness = createDiscoverHarness(T02);
+    const fake = harness.web.webSearch;
+    let calls = 0;
+    harness.deps.webSearch = async (request) => (++calls === 1 ? fake(request) : { ok: false, code: "no_credits" });
+    const reply = await send(harness, jsonInit(requestFor(T02)));
+    expect(calls).toBeGreaterThan(1);
+    expect(reply.lines.at(-1)).toMatchObject({ type: "result" });
+    expect(errorLogs()).toEqual([]);
+  });
+
+  it("no credits: the run stops, and every business shows why", async () => {
+    const noCredits = vi.fn<WebSearchCall>(async () => ({ ok: false, code: "no_credits" }));
+    const harness = createDiscoverHarness(T02, { webSearch: noCredits });
+    const rows = [1, 2, 3, 4, 5, 6].map((n) => rowFor(T02.business, `SYN-000${n}`, n));
+    const shown = rows.map((row) => ({ recordId: row.record.normalized.recordId, rank: row.rank }));
+    const actions: DiscoveryAction[] = [...rows.map((row) => ({ type: "toggle" as const, row, shown })), { type: "open-confirm", shown }, { type: "confirm", shown }];
+    const state = await runDiscovery(harness, actions.reduce(discoveryReducer, initialDiscoveryState));
+    // Only the businesses already searching (3 at once) ever asked.
+    expect(noCredits.mock.calls.length).toBeLessThanOrEqual(DISCOVERY_LIMITS.run.businessesAtOnce);
+    expect(Object.values(state.runs).map((entry) => statusView(entry).detail)).toEqual(Array(6).fill(DISCOVER_ROUTE_TEXT.noCredits));
   });
 
   it("logs cost_cap when research stopped at the cost cap", async () => {

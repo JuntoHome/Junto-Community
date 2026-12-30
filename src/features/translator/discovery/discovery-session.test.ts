@@ -692,9 +692,9 @@ describe("what the screen shows", () => {
   });
 
   it("every failure kind gets a message, and only the shared ones stop the queue", () => {
-    const kinds = ["session-expired", "unavailable", "rate-limited", "bad-request", "server-error", "bad-reply", "network"] as const;
+    const kinds = ["session-expired", "unavailable", "rate-limited", "no-credits", "bad-request", "server-error", "bad-reply", "network"] as const;
     const outcomes = kinds.map((kind) => discoverOutcome({ kind, error: null }));
-    expect(outcomes.map((outcome) => outcome.type === "failed" && outcome.stopRun)).toEqual([true, true, true, false, false, false, false]);
+    expect(outcomes.map((outcome) => outcome.type === "failed" && outcome.stopRun)).toEqual([true, true, true, true, false, false, false, false]);
     for (const outcome of outcomes) expect(outcome.type === "failed" && outcome.message.length > 0).toBe(true);
     // The route's own message wins.
     expect(discoverOutcome({ kind: "rate-limited", error: "Wait." })).toMatchObject({ message: "Wait." });

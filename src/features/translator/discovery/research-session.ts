@@ -47,12 +47,13 @@ import {
 } from "./evidence-check";
 import { DISCOVERY_PROMPT_VERSION } from "./instructions";
 import { DISCOVERY_LIMITS } from "./limits";
-import { companyNames, companyWords, domainFitsCompany, domainStartsLikeCompany, wordsOf } from "./names";
+import { companyNames, companyWords, domainFitsCompany, domainStartsLikeCompany, personNames, wordsOf } from "./names";
 import { contactLinkRank, extractContactChannels, extractPageText, pageDate, pageTitle, PHONE_IN_TEXT, phoneKey, unscrambled } from "./page-text";
 import type { ResearchSource } from "./reply-schema";
 import { runResearchStep } from "./run-step";
 import { parsePublicUrl } from "./schema";
 import { businessDomain } from "./steps";
+import { readStates, stateCode } from "./us-states";
 import type {
   DiscoveryInput,
   EvidenceLabel,
@@ -185,8 +186,17 @@ export type AccessLimitedPage = {
   keyPage: boolean;
 };
 
+/** Whether the row's own website fits the row, and the other states its addresses are in. */
+export type SiteWhereabouts = {
+  /** A page writes the row's state or the contact's name. */
+  agrees: boolean;
+  /** Two-letter codes of the states in the site's addresses, other than the row's. */
+  otherStates: string[];
+};
+
 /** What an earlier session found, for a session that carries on from it. */
 export type PriorResearch = {
+  siteWhereabouts: SiteWhereabouts;
   addresses: readonly FoundAddress[];
   channels: readonly FoundChannel[];
   knownDomains: readonly KnownDomain[];
@@ -321,6 +331,8 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
   let ownPagesRead = 0;
   let ownPagesFailed = 0;
   let contactPagesRead = 0;
+  /** What the pages of the row's own website say about who and where the business is (`noteWhereabouts()`). */
+  const whereabouts: SiteWhereabouts = { agrees: prior?.siteWhereabouts.agrees ?? false, otherStates: [...(prior?.siteWhereabouts.otherStates ?? [])] };
   /** Domains to look at, in the order seen, and those already looked at. */
   const candidateDomains = new Set<string>();
   const checkedDomains = new Set<string>();
@@ -544,6 +556,21 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
     }
   };
 
+  /**
+   * Notes whether a page of the row's own website fits the row: it writes the row's state, or shows
+   * the contact's name. Otherwise the states of its addresses are kept: a site whose addresses are
+   * all in other states may be another company with the same name (seen live, 2026-12-30).
+   */
+  const noteWhereabouts = (text: string) => {
+    const state = input.state === null ? null : stateCode(input.state);
+    if (state === null || input.website === null || whereabouts.agrees) return;
+    const { addresses: states, named } = readStates(text);
+    const words = ` ${wordsOf(text).join(" ")} `;
+    const showsContact = input.contactName !== null && personNames(input.contactName).some((name) => wordsOf(name).length >= 2 && words.includes(` ${wordsOf(name).join(" ")} `));
+    whereabouts.agrees = showsContact || states.includes(state) || named.includes(state);
+    for (const other of states) if (other !== state && !whereabouts.otherStates.includes(other)) whereabouts.otherStates.push(other);
+  };
+
   /** Reads one new page: the fetch, then `keepPage()`. */
   const readPage = async (stage: ResearchStage, url: string, key: string): Promise<ReadPage> => keepPage(stage, url, key, await fetchOne(url, key));
 
@@ -572,6 +599,7 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
     if (injection && result.ok) entry.reason = EVIDENCE_TEXT.possibleInjection(result.finalUrl);
     trace.push(entry);
     if (!result.ok && !onOwnWebsite(url) && SITE_REFUSED.includes(result.code)) refusedSites.add(siteOf(key));
+    if (result.ok && pageText !== null && !injection && onOwnWebsite(result.finalUrl)) noteWhereabouts(pageText.text);
     if (onOwnWebsite(url)) {
       if (result.ok) ownPagesRead += 1;
       else ownPagesFailed += 1;
@@ -869,6 +897,7 @@ export function createResearchSession(input: DiscoveryInput, deps: ResearchDeps,
       siteDomain,
       /** Pages of the business's own site were tried and none could be read: a real gap in the search. */
       ownSiteUnread: ownPagesFailed > 0 && ownPagesRead === 0,
+      siteWhereabouts: { agrees: whereabouts.agrees, otherStates: [...whereabouts.otherStates] },
       accessLimits: [...accessLimits.values()].map((page) => ({ ...page })),
       knownDomains: knownDomains.map((known) => ({ ...known })),
       trace: trace.map((entry) => ({ ...entry })),

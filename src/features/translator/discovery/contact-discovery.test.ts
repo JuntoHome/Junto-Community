@@ -4,7 +4,7 @@ import { looksLikePersonsAddress } from "./evidence-check";
 import { findNextBestOption } from "./next-best-option";
 import { readResearchReply } from "./reply-schema";
 import { researchBusiness, type ResearchDeps } from "./research";
-import { buildResultEnvelope } from "./result";
+import { buildResultEnvelope, RESULT_TEXT } from "./result";
 import type { ResultEnvelope } from "./types";
 
 /**
@@ -187,4 +187,33 @@ it("one unusable source in a reply is left out, and the rest are kept", () => {
   const reply = readResearchReply({ sources: [source, { ...source, url: "not an address" }], nothingFound: false });
   expect(reply?.sources.map((kept) => [kept.url, kept.publishedDate])).toEqual([["https://bizlist.example/agave", "unknown"]]);
   expect(readResearchReply({ sources: [{ ...source, url: "not an address" }], nothingFound: false })).toBeNull();
+});
+
+describe("a website that belongs to another company (2026-12-30)", () => {
+  const elsewhere = (extra = ""): Page => ({ url: HOME.url, html: `<h1>Agave Mixers Manufacturing</h1><p>100 Example Way, Decatur, IL 62526. 217-555-0142. info@agave-mixers.example</p>${extra}` });
+
+  it("nothing on it is verified, and the explanation says why", async () => {
+    const result = await discover([elsewhere()]);
+    expect(result).toMatchObject({ targetStatus: "not_established", pathwayStatus: "qualified_lead_only", primaryRouteId: null, otherRouteIds: [] });
+    expect(result.leadIds).toHaveLength(result.routes.length);
+    expect(routeOf(result, "info@agave-mixers.example")?.nextAction).toBe(RESULT_TEXT.nextAction.leadOtherCompany);
+    expect(result.explanation).toContain(RESULT_TEXT.otherCompany(["Illinois"], "Arizona"));
+  });
+
+  it.each([
+    ["it also has an address in the row's state", "<p>Plant: 200 Example Way, Mesa, AZ 85201</p>"],
+    ["it names the row's state", "<p>Proudly serving Arizona</p>"],
+    ["it names the row's contact", "<p>Dana Ruiz founded the company</p>"],
+  ])("is the row's own when %s", async (_, extra) => {
+    const result = await discover([elsewhere(extra)]);
+    expect(result.pathwayStatus).toBe("accepted_email");
+    expect(result.explanation).not.toContain("another company");
+  });
+
+  it("a site with no address, or a row with no state, is given the benefit of the doubt", async () => {
+    const silent = await discover([{ url: HOME.url, html: "<h1>Agave Mixers Manufacturing</h1><p>info@agave-mixers.example</p>" }]);
+    expect(silent.pathwayStatus).toBe("accepted_email");
+    const stateless = await discover([elsewhere()], {}, { state: null } as never);
+    expect(stateless.pathwayStatus).toBe("accepted_email");
+  });
 });

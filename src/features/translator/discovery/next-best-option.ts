@@ -48,6 +48,7 @@ import {
   type FoundSource,
   type ResearchBudget,
   type ResearchDeps,
+  type SiteWhereabouts,
 } from "./research-session";
 import { nextBestQueries } from "./steps";
 import type { KnownDomain } from "./evidence-check";
@@ -388,6 +389,8 @@ export type NextBestOption = {
   /** Pages it couldn't read (named research's are in `NamedResearch`). */
   accessLimits: AccessLimitedPage[];
   knownDomains: KnownDomain[];
+  /** Named research's, with what its own pages add. */
+  siteWhereabouts: SiteWhereabouts;
   /** Its own trace entries, after named research's. */
   trace: SearchTraceEntry[];
   /** Its own searches, pages, tokens and cost. */
@@ -407,6 +410,7 @@ function reuseOnly(named: NamedResearch, ran: boolean, reasonForStop: NextBestSt
     channels: named.channels.map((channel) => ({ ...channel })),
     accessLimits: [],
     knownDomains: named.knownDomains.map((known) => ({ ...known })),
+    siteWhereabouts: { agrees: named.siteWhereabouts.agrees, otherStates: [...named.siteWhereabouts.otherStates] },
     trace: [],
     searchesUsed: 0,
     pagesRead: 0,
@@ -460,6 +464,7 @@ export async function findNextBestOption(input: DiscoveryInput, named: NamedRese
     channels: found.channels,
     accessLimits: found.accessLimits,
     knownDomains: found.knownDomains,
+    siteWhereabouts: found.siteWhereabouts,
     trace: found.trace,
     searchesUsed: found.searchesUsed,
     pagesRead: found.pagesRead,
